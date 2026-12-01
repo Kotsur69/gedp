@@ -16,6 +16,7 @@ import { AMEI_PATTERN } from "@/server/import/structure-columns";
 import { downloadExportAction, previewExportAction } from "./actions";
 import { ExportPreviewPanel } from "./export-preview";
 import { CHOICE_CARD, CONTROL, SECONDARY_BUTTON } from "./form-styles";
+import { saveFile } from "./save-file";
 import { PEOPLE_OPTIONS_ID, PeopleScopeField, type PeopleScopeState } from "./people-scope-field";
 
 // HR export form (HR-08 + HR-12): WHAT (data types), WHICH YEAR, WHO, format -> "Pokaż podgląd"
@@ -51,21 +52,6 @@ function toRequest(
     case "all":
       return { ...base, people: { kind: "all" } };
   }
-}
-
-function saveFile(fileName: string, mimeType: string, base64: string): void {
-  const binary = atob(base64);
-  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.hidden = true;
-  // Attached, and revoked a tick later: some browsers cancel a download whose URL is revoked at once.
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export function ExportForm({ years, defaultYear, departments, people }: ExportFormProps) {

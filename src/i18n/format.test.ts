@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LOCALE, isLocale, LOCALES, localizedPath, resolveLocale } from "./config";
-import { FIRST_DAY_OF_WEEK, formatDate } from "./format";
+import { FIRST_DAY_OF_WEEK, formatDate, formatDateTime } from "./format";
 
 describe("locale config (NFR-01)", () => {
   it("defaults to Polish and supports exactly pl + en", () => {
@@ -66,6 +66,13 @@ describe("date format (NFR-06)", () => {
 
   it("rejects an invalid date instead of printing 'Invalid Date'", () => {
     expect(() => formatDate(new Date("nope"), "pl")).toThrow(RangeError);
+  });
+
+  it("[HR-09] date and time in company time, 24-hour clock", () => {
+    // 23:30:05 UTC on 31 Dec = 00:30:05 on 1 Jan in Warsaw (winter, UTC+1).
+    expect(formatDateTime(new Date("2026-12-31T23:30:05Z"), "pl")).toBe("01.01.2027 00:30:05");
+    expect(formatDateTime(new Date("2027-07-01T12:04:09Z"), "en")).toBe("1 Jul 2027 14:04:09");
+    expect(() => formatDateTime(new Date("nope"), "pl")).toThrow(RangeError);
   });
 
   it("[G2-13] calendar weeks start on Monday", () => {
