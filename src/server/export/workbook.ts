@@ -1,11 +1,12 @@
 import "server-only";
 import ExcelJS from "exceljs";
 import type { ExportFormat } from "@/domain/data-export";
-import type { Cell, ExportSheet } from "./sheets";
+import type { Cell, SheetTable } from "./sheets";
 
 // Export file writers (HR-08) on exceljs, the library the import already uses (never the `xlsx`
 // package). .xlsx = one worksheet per data type. CSV = one data type, UTF-8 with BOM and ";" as the
 // separator, so Excel with Polish regional settings opens it with Polish characters and real columns.
+// Shared by the HR data export and the reports (RPT-05): both hand over plain SheetTables.
 
 export const CSV_DELIMITER = ";";
 
@@ -28,7 +29,7 @@ export function escapeCsvCell(value: Cell): string | number {
   return FORMULA_START.test(value) ? `'${value}` : value;
 }
 
-function columnWidth(sheet: ExportSheet, column: number): number {
+function columnWidth(sheet: SheetTable, column: number): number {
   const longest = sheet.rows.reduce(
     (max, row) => Math.max(max, String(row[column] ?? "").length),
     sheet.headers[column]?.length ?? 0,
@@ -36,7 +37,7 @@ function columnWidth(sheet: ExportSheet, column: number): number {
   return Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, longest + 2));
 }
 
-function addWorksheet(workbook: ExcelJS.Workbook, sheet: ExportSheet): void {
+function addWorksheet(workbook: ExcelJS.Workbook, sheet: SheetTable): void {
   const worksheet = workbook.addWorksheet(sheet.name, { views: [{ state: "frozen", ySplit: 1 }] });
   worksheet.columns = sheet.headers.map((header, index) => ({ header, key: header, width: columnWidth(sheet, index) }));
   const header = worksheet.getRow(1);
@@ -49,14 +50,14 @@ function addWorksheet(workbook: ExcelJS.Workbook, sheet: ExportSheet): void {
   }
 }
 
-export async function buildXlsx(sheets: readonly ExportSheet[]): Promise<Uint8Array> {
+export async function buildXlsx(sheets: readonly SheetTable[]): Promise<Uint8Array> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "GEDP";
   for (const sheet of sheets) addWorksheet(workbook, sheet);
   return new Uint8Array(await workbook.xlsx.writeBuffer());
 }
 
-export async function buildCsv(sheet: ExportSheet): Promise<Uint8Array> {
+export async function buildCsv(sheet: SheetTable): Promise<Uint8Array> {
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet(sheet.name);
   worksheet.addRow([...sheet.headers]);
@@ -71,7 +72,7 @@ export async function buildCsv(sheet: ExportSheet): Promise<Uint8Array> {
   return new Uint8Array(buffer);
 }
 
-export async function buildFile(format: ExportFormat, sheets: readonly ExportSheet[]): Promise<Uint8Array> {
+export async function buildFile(format: ExportFormat, sheets: readonly SheetTable[]): Promise<Uint8Array> {
   if (format === "xlsx") return buildXlsx(sheets);
   const [sheet] = sheets;
   if (sheets.length !== 1 || !sheet) throw new Error("CSV export takes exactly one data type");

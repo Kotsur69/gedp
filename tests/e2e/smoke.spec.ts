@@ -74,6 +74,15 @@ async function openScreen(page: Page, path: string, headingId: string, name: str
   await expectNoHorizontalOverflow(page, name);
 }
 
+/** RPT-01..04: every report renders, with its scope line, inside the viewport. */
+async function openReports(page: Page, scope: string): Promise<void> {
+  for (const report of ["status", "completeness", "overdue", "progress"]) {
+    await openScreen(page, `/reports?report=${report}`, "screen-title", `report ${report}`);
+    await expect(page.locator("h2#report-title:visible")).toBeVisible();
+    await expect(page.getByText(scope)).toBeVisible();
+  }
+}
+
 test.describe("[NFR-03] cross-browser and phone-width smoke", () => {
   test.describe.configure({ timeout: SMOKE_TIMEOUT_MS });
 
@@ -98,14 +107,16 @@ test.describe("[NFR-03] cross-browser and phone-width smoke", () => {
 
     await openScreen(page, "/goal-centre/development", "development-goals-title", "development goals");
     await openScreen(page, "/goal-centre/team", "team-title", "Mój zespół");
+    await openReports(page, "Zakres: Twoja struktura");
 
     expect(errors, "no console errors").toEqual([]);
   });
 
-  test("HR import screen", async ({ page }) => {
+  test("HR import screen and reports", async ({ page }) => {
     const errors = trackErrors(page);
     await signInAs(page, isHrAdmin, "an active HR admin");
     await openScreen(page, "/admin/import", "import-title", "HR import");
+    await openReports(page, "Zakres: wszyscy");
     expect(errors, "no console errors").toEqual([]);
   });
 });

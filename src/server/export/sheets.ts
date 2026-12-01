@@ -20,12 +20,16 @@ import {
 
 export type Cell = string | number | null;
 
-export interface ExportSheet {
-  dataType: ExportDataType;
+/** One table of a file: what the workbook writers need (workbook.ts). */
+export interface SheetTable {
   /** Worksheet name (Excel: at most 31 characters). */
   name: string;
   headers: readonly string[];
   rows: Cell[][];
+}
+
+export interface ExportSheet extends SheetTable {
+  dataType: ExportDataType;
 }
 
 export type SheetDb = Pick<

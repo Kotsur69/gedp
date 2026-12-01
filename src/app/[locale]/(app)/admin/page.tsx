@@ -10,7 +10,8 @@ export function generateMetadata() {
 
 // "Administrator" (HOME-12): HR only; anyone else gets 404. Entry point of the HR panel; sections
 // are added here as they are built (today: the structure import, HR-01..03, employees, HR-04 + WF-09, cycles, HR-05,
-// content, HR-06, documents, WF-08, the data export, HR-08 + HR-12, and the audit log, HR-09 + SEC-04).
+// content, HR-06, documents, WF-08, the data export, HR-08 + HR-12, the audit log, HR-09 + SEC-04,
+// and the reports, RPT-01..05, which live at /reports because managers use them too).
 export default function AdminPage() {
   return (
     <Suspense fallback={null}>
@@ -21,7 +22,7 @@ export default function AdminPage() {
 
 async function GuardedAdmin() {
   await requireTab("administrator");
-  const t = await getTranslations("admin");
+  const [t, tReports] = await Promise.all([getTranslations("admin"), getTranslations("reports")]);
   return (
     <section
       aria-labelledby="screen-title"
@@ -92,6 +93,15 @@ async function GuardedAdmin() {
           >
             <span className="block font-semibold text-ink">{t("sections.audit")}</span>
             <span className="mt-1 block text-sm text-ink-soft">{t("audit.cardHint")}</span>
+          </Link>
+        </li>
+        <li>
+          <Link
+            href="/reports"
+            className="block rounded-2xl border border-line bg-surface p-5 transition duration-200 hover:border-accent focus-visible:border-accent motion-reduce:transition-none"
+          >
+            <span className="block font-semibold text-ink">{t("sections.reports")}</span>
+            <span className="mt-1 block text-sm text-ink-soft">{tReports("cardHint")}</span>
           </Link>
         </li>
       </ul>

@@ -94,46 +94,65 @@ function latest(first: Date, rest: readonly Date[]): Date {
   return rest.reduce((max, date) => (date > max ? date : max), first);
 }
 
+/** Rows of many documents, grouped once; closingInput/summarizeDocuments read them per document. */
+export interface GroupedCompletionRows {
+  rules: ClosingRules;
+  templates: CompletionRows["templates"];
+  acks: Map<number, CompletionRows["acks"][number][]>;
+  performanceGoals: Map<number, CompletionRows["performanceGoals"][number][]>;
+  developmentGoals: Map<number, CompletionRows["developmentGoals"][number][]>;
+}
+
+export function groupCompletionRows(rows: CompletionRows): GroupedCompletionRows {
+  return {
+    rules: rows.rules,
+    templates: rows.templates,
+    acks: groupByDocument(rows.acks),
+    performanceGoals: groupByDocument(rows.performanceGoals),
+    developmentGoals: groupByDocument(rows.developmentGoals),
+  };
+}
+
+/** Pure: what checkClosingConditions looks at for one document (shared with the RPT-02 report). */
+export function closingInput(documentId: number, rows: GroupedCompletionRows): ClosingDocument {
+  const ackByTemplate = new Map((rows.acks.get(documentId) ?? []).map((ack) => [ack.templateId, ack]));
+  return {
+    groupGoals: rows.templates.map((template) => {
+      const ack = ackByTemplate.get(template.id);
+      return { type: template.type, isAcknowledged: ack !== undefined, commitment: ack?.hsCommitment ?? null };
+    }),
+    performanceGoals: rows.performanceGoals.get(documentId) ?? [],
+    developmentGoals: rows.developmentGoals.get(documentId) ?? [],
+    cycle: rows.rules,
+  };
+}
+
 /** Pure: completion (closing conditions met / total) and last update per document. */
 export function summarizeDocuments(
   documents: readonly { id: number; updatedAt: Date }[],
   rows: CompletionRows,
 ): Map<number, DocumentSummary> {
-  const acks = groupByDocument(rows.acks);
-  const performance = groupByDocument(rows.performanceGoals);
-  const development = groupByDocument(rows.developmentGoals);
+  const grouped = groupCompletionRows(rows);
 
   return new Map(
     documents.map((document) => {
-      const docAcks = acks.get(document.id) ?? [];
-      const ackByTemplate = new Map(docAcks.map((ack) => [ack.templateId, ack]));
-      const docPerformance = performance.get(document.id) ?? [];
-      const docDevelopment = development.get(document.id) ?? [];
-      const input: ClosingDocument = {
-        groupGoals: rows.templates.map((template) => {
-          const ack = ackByTemplate.get(template.id);
-          return { type: template.type, isAcknowledged: ack !== undefined, commitment: ack?.hsCommitment ?? null };
-        }),
-        performanceGoals: docPerformance,
-        developmentGoals: docDevelopment,
-        cycle: rows.rules,
-      };
       const lastUpdatedAt = latest(document.updatedAt, [
-        ...docAcks.map((ack) => ack.acknowledgedAt),
-        ...docPerformance.map((goal) => goal.updatedAt),
-        ...docDevelopment.map((goal) => goal.updatedAt),
+        ...(grouped.acks.get(document.id) ?? []).map((ack) => ack.acknowledgedAt),
+        ...(grouped.performanceGoals.get(document.id) ?? []).map((goal) => goal.updatedAt),
+        ...(grouped.developmentGoals.get(document.id) ?? []).map((goal) => goal.updatedAt),
       ]);
-      return [document.id, { completion: closingProgress(input), lastUpdatedAt }];
+      return [document.id, { completion: closingProgress(closingInput(document.id, grouped)), lastUpdatedAt }];
     }),
   );
 }
 
-type CompletionReader = Pick<
+export type CompletionReader = Pick<
   PrismaClient,
   "cycle" | "groupGoalTemplate" | "groupGoalAck" | "performanceGoal" | "developmentGoal"
 >;
 
-async function loadCompletionRows(
+/** Everything the closing conditions need for `documentIds` of one cycle, in five queries. */
+export async function loadCompletionRows(
   db: CompletionReader,
   cycleId: number,
   documentIds: readonly number[],

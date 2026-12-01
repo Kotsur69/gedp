@@ -71,6 +71,13 @@ async function GuardedTeam({ searchParams }: Props) {
             labels={{ mine: t("goalCentre.myGoals"), team: t("goalCentre.myTeam") }}
           />
         </div>
+        <Link
+          href="/reports"
+          className="mt-4 inline-flex min-h-11 items-center gap-1 rounded-lg font-semibold text-accent underline-offset-4 hover:underline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          {t("reports.teamLink")}
+          <ChevronRightIcon className="size-4" />
+        </Link>
         {!cycle && <p className="mt-4 text-ink-soft">{t("goalCentre.noCycle")}</p>}
       </Panel>
 
