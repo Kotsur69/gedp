@@ -10,7 +10,8 @@ import type { WorkflowAction } from "@/domain/document-status";
 // "Zatwierdź" and "Zwróć do poprawy" for the validator. The server decides; these only ask.
 // Send stays reachable while blocked (aria-disabled + described by the missing-conditions list),
 // so keyboard and screen-reader users hear why. A return opens an inline form whose comment is
-// required here AND on the server.
+// required here AND on the server. With unfinished drafts left, "Wyślij do walidacji" first asks
+// for confirmation, because sending locks the drafts.
 
 type Props = {
   documentId: number;
@@ -19,18 +20,29 @@ type Props = {
   isSendBlocked: boolean;
   /** id of the missing-conditions list next to the button. */
   missingListId?: string;
+  /** id of the unfinished-drafts warning; when set, sending asks for confirmation first. */
+  draftWarningId?: string;
   commentMaxLength: number;
 };
 
 type Outcome = { kind: "done"; action: WorkflowAction } | { kind: "error"; code: WorkflowActionErrorCode } | null;
 type CommentErrorCode = "COMMENT_REQUIRED" | "COMMENT_TOO_LONG";
 
-export function WorkflowControls({ documentId, actions, isSendBlocked, missingListId, commentMaxLength }: Props) {
+export function WorkflowControls({
+  documentId,
+  actions,
+  isSendBlocked,
+  missingListId,
+  draftWarningId,
+  commentMaxLength,
+}: Props) {
   const t = useTranslations("workflow");
   const tCommon = useTranslations("common");
   const [isPending, startTransition] = useTransition();
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [isReturnOpen, setIsReturnOpen] = useState(false);
+  const [isSendConfirmOpen, setIsSendConfirmOpen] = useState(false);
+  const sendConfirmRef = useRef<HTMLDivElement>(null);
   const [comment, setComment] = useState("");
   const [commentError, setCommentError] = useState<CommentErrorCode | null>(null);
   const commentRef = useRef<HTMLTextAreaElement>(null);
@@ -49,6 +61,7 @@ export function WorkflowControls({ documentId, actions, isSendBlocked, missingLi
     setOutcome(null);
     startTransition(async () => {
       const result = await transitionDocumentAction({ documentId, action, comment: text });
+      setIsSendConfirmOpen(false);
       if (result.ok) {
         setOutcome({ kind: "done", action });
         setIsReturnOpen(false);
@@ -77,6 +90,14 @@ export function WorkflowControls({ documentId, actions, isSendBlocked, missingLi
     returnToggleRef.current?.focus();
   }
 
+  function handleSendClick() {
+    if (isSendBlocked) return;
+    if (draftWarningId === undefined) return submit("SEND");
+    setIsSendConfirmOpen(true);
+    // Focus moves to the question, which reads the warning; nothing is sent until "Wyślij mimo to".
+    requestAnimationFrame(() => sendConfirmRef.current?.focus());
+  }
+
   const describedBy = commentError ? `${commentHelpId} ${commentErrorId}` : commentHelpId;
 
   return (
@@ -84,12 +105,10 @@ export function WorkflowControls({ documentId, actions, isSendBlocked, missingLi
       <div className={`flex flex-wrap gap-3 ${actions.length > 0 ? "" : "hidden"}`}>
         {actions.includes("SEND") && (
           <GoalActionButton
-            onClick={() => {
-              if (!isSendBlocked) submit("SEND");
-            }}
+            onClick={handleSendClick}
             isBusy={isPending}
             isDisabled={isSendBlocked}
-            describedBy={isSendBlocked ? missingListId : undefined}
+            describedBy={isSendBlocked ? missingListId : draftWarningId}
           >
             {t("sendForValidation")}
           </GoalActionButton>
@@ -112,6 +131,29 @@ export function WorkflowControls({ documentId, actions, isSendBlocked, missingLi
           </button>
         )}
       </div>
+
+      {isSendConfirmOpen && draftWarningId && (
+        <div
+          ref={sendConfirmRef}
+          role="group"
+          tabIndex={-1}
+          aria-labelledby={`${formId}-send-confirm`}
+          aria-describedby={draftWarningId}
+          className="max-w-2xl rounded-2xl border border-line bg-canvas p-4 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent sm:p-5"
+        >
+          <p id={`${formId}-send-confirm`} className="font-semibold text-ink">
+            {t("confirmSendWithDrafts")}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <GoalActionButton onClick={() => submit("SEND")} isBusy={isPending}>
+              {t("sendAnyway")}
+            </GoalActionButton>
+            <GoalActionButton variant="secondary" onClick={() => setIsSendConfirmOpen(false)}>
+              {tCommon("cancel")}
+            </GoalActionButton>
+          </div>
+        </div>
+      )}
 
       {isReturnOpen && (
         <div id={formId} className="max-w-2xl rounded-2xl border border-line bg-canvas p-4 sm:p-5">

@@ -6,6 +6,7 @@ import {
   checkClosingConditions,
   CLOSING_CONDITION_COUNT,
   closingProgress,
+  countUnfinishedDrafts,
   type ClosingCycleConfig,
   type ClosingDocument,
   type MissingCondition,
@@ -267,5 +268,25 @@ describe("closingProgress (WF-21 completion in the team view)", () => {
       met: CLOSING_CONDITION_COUNT,
       total: CLOSING_CONDITION_COUNT,
     });
+  });
+});
+
+describe("countUnfinishedDrafts", () => {
+  it("counts drafts of Parts 2 and 3; goals in the plan and cancelled goals are not drafts", () => {
+    const document: ClosingDocument = {
+      ...complete,
+      performanceGoals: [...complete.performanceGoals, { state: "SZKIC", weight: null }, { state: "ANULOWANY", weight: 10 }],
+      developmentGoals: [{ state: "W_PLANIE" }, { state: "SZKIC" }, { state: "SZKIC" }],
+    };
+    expect(countUnfinishedDrafts(document)).toEqual({ performance: 1, development: 2 });
+  });
+
+  it("is zero for a document without drafts", () => {
+    expect(countUnfinishedDrafts(complete)).toEqual({ performance: 0, development: 0 });
+  });
+
+  it("drafts never block sending: a complete document with drafts still passes WF-C1..C5", () => {
+    const withDraft: ClosingDocument = { ...complete, performanceGoals: [...complete.performanceGoals, { state: "SZKIC", weight: null }] };
+    expect(checkClosingConditions(withDraft).ok).toBe(true);
   });
 });

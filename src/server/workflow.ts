@@ -15,7 +15,14 @@ import {
   type Transition,
   type WorkflowAction,
 } from "@/domain/document-status";
-import { checkClosingConditions, type ClosingDocument, type MissingCondition } from "@/domain/closing-conditions";
+import {
+  checkClosingConditions,
+  countUnfinishedDrafts,
+  NO_UNFINISHED_DRAFTS,
+  type ClosingDocument,
+  type MissingCondition,
+  type UnfinishedDrafts,
+} from "@/domain/closing-conditions";
 import { writeAudit } from "@/server/audit";
 import { notifyWorkflowTransition, type MailRecipientReader, type NotifyOptions } from "@/server/mail/workflow-mail";
 import {
@@ -334,6 +341,8 @@ export interface DocumentWorkflowView {
   actions: WorkflowAction[];
   /** Only when the viewer can send: unmet closing conditions, in slide order. */
   missing: MissingCondition[];
+  /** Only when the viewer can send: drafts that sending would lock unfinished (zeros otherwise). */
+  unfinishedDrafts: UnfinishedDrafts;
   /** WF-04: the viewer validates this document and may change its goals right now. */
   canValidatorEditGoals: boolean;
   /** Oldest first. */
@@ -353,7 +362,7 @@ export async function loadDocumentWorkflow(
     cycleStatus === "OTWARTY"
       ? availableActions(access.status, { isOwner, isValidator: access.permissions.validate })
       : [];
-  const [rows, missing] = await Promise.all([
+  const [rows, sendCheck] = await Promise.all([
     db.documentStatusHistory.findMany({
       where: { documentId },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -367,15 +376,19 @@ export async function loadDocumentWorkflow(
       },
     }),
     actions.includes("SEND")
-      ? loadClosingDocument(db, documentId, access.cycleId).then((document) => checkClosingConditions(document).missing)
-      : Promise.resolve([]),
+      ? loadClosingDocument(db, documentId, access.cycleId).then((document) => ({
+          missing: checkClosingConditions(document).missing,
+          unfinishedDrafts: countUnfinishedDrafts(document),
+        }))
+      : Promise.resolve({ missing: [], unfinishedDrafts: NO_UNFINISHED_DRAFTS }),
   ]);
   return {
     documentId,
     status: access.status,
     isOwner,
     actions,
-    missing,
+    missing: sendCheck.missing,
+    unfinishedDrafts: sendCheck.unfinishedDrafts,
     canValidatorEditGoals:
       access.permissions.validate && canValidatorEditGoals(access.status, cycleStatus === "OTWARTY"),
     history: rows.map(({ author, ...row }) => ({ ...row, authorName: `${author.firstName} ${author.lastName}` })),

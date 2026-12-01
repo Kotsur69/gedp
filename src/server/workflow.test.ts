@@ -445,6 +445,18 @@ describe("loadDocumentWorkflow", () => {
     ]);
   });
 
+  it("the owner who can send learns how many drafts sending would lock", async () => {
+    const fake = createFakeDb(seed());
+    const view = await loadDocumentWorkflow(fake.as(viewer(A)), viewer(A), DOC_A, "OTWARTY");
+    expect(view.unfinishedDrafts).toEqual({ performance: 1, development: 0 });
+  });
+
+  it("no draft warning for a viewer who cannot send", async () => {
+    const fake = createFakeDb(seed("DO_WALIDACJI"));
+    const view = await loadDocumentWorkflow(fake.as(viewer(M1)), viewer(M1), DOC_A, "OTWARTY");
+    expect(view.unfinishedDrafts).toEqual({ performance: 0, development: 0 });
+  });
+
   it("the validator gets approve and return; history comes oldest first with the author's name", async () => {
     const fake = createFakeDb(seed());
     await transitionDocument(fake.as(viewer(A)), viewer(A), { documentId: DOC_A, action: "SEND" });

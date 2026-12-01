@@ -55,8 +55,14 @@ export async function DocumentStatusPanel({ workflow, titleId }: Props) {
     getLocale(),
     getMessages(),
   ]);
-  const { status, isOwner, actions, missing, history } = workflow;
+  const { status, isOwner, actions, missing, unfinishedDrafts, history } = workflow;
   const missingListId = `${titleId}-missing`;
+  const draftWarningId = `${titleId}-drafts`;
+  const draftItems = [
+    unfinishedDrafts.performance > 0 && t("draftsPerformance", { count: unfinishedDrafts.performance }),
+    unfinishedDrafts.development > 0 && t("draftsDevelopment", { count: unfinishedDrafts.development }),
+  ].filter((item): item is string => typeof item === "string");
+  const hasDraftWarning = actions.includes("SEND") && missing.length === 0 && draftItems.length > 0;
   const ownerNotice = isOwner ? OWNER_NOTICE[status] : undefined;
   const returnComment = isOwner && status === "ZWROCONY" ? lastReturnComment(history) : null;
   const statusLabel = (value: DocumentStatus) => tGlossary(`documentStatus.${value}`);
@@ -92,7 +98,15 @@ export async function DocumentStatusPanel({ workflow, titleId }: Props) {
         <div className="mt-4 max-w-3xl">
           <p className="leading-relaxed text-ink-soft">{t("sendHint")}</p>
           {missing.length === 0 ? (
-            <p className="mt-3 text-sm font-semibold text-accent">{t("readyToSend")}</p>
+            <>
+              <p className="mt-3 text-sm font-semibold text-accent">{t("readyToSend")}</p>
+              {/* Drafts never block sending, but sending locks them: warn and ask to confirm. */}
+              {hasDraftWarning && (
+                <p id={draftWarningId} className="mt-3 rounded-xl bg-notice-surface px-4 py-3 text-sm leading-relaxed text-notice">
+                  {t("draftsWarning", { items: draftItems.join(", ") })}
+                </p>
+              )}
+            </>
           ) : (
             // Slide 5: "Brakuje: ..." next to the blocked send button, which is described by it.
             <div id={missingListId} className="mt-3 rounded-xl bg-notice-surface px-4 py-3 text-sm text-notice">
@@ -115,6 +129,7 @@ export async function DocumentStatusPanel({ workflow, titleId }: Props) {
           actions={actions}
           isSendBlocked={missing.length > 0}
           missingListId={missing.length > 0 ? missingListId : undefined}
+          draftWarningId={hasDraftWarning ? draftWarningId : undefined}
           commentMaxLength={WORKFLOW_COMMENT_MAX_LENGTH}
         />
       </NextIntlClientProvider>

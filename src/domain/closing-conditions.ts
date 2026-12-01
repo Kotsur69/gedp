@@ -133,6 +133,27 @@ export function checkClosingConditions(document: ClosingDocument): ClosingCondit
   return { ok: missing.length === 0, missing };
 }
 
+/** Drafts of Parts 2 and 3: they never block sending, but sending locks them unfinished. */
+export interface UnfinishedDrafts {
+  performance: number;
+  development: number;
+}
+
+export const NO_UNFINISHED_DRAFTS: UnfinishedDrafts = { performance: 0, development: 0 };
+
+/**
+ * Drafts left in the document, for the warning before "Wyślij do walidacji". Sending with drafts
+ * stays allowed (HR has not ruled on it), the owner is only asked to confirm.
+ */
+export function countUnfinishedDrafts(
+  document: Pick<ClosingDocument, "performanceGoals" | "developmentGoals">,
+): UnfinishedDrafts {
+  return {
+    performance: document.performanceGoals.filter((goal) => goal.state === "SZKIC").length,
+    development: document.developmentGoals.filter((goal) => goal.state === "SZKIC").length,
+  };
+}
+
 export interface ClosingProgress {
   met: number;
   total: number;
