@@ -107,8 +107,8 @@ const personCells = (scope: ResolvedScope, person: ExportEmployee): Cell[] => [
   person.department,
 ];
 
-function employeeRows(scope: ResolvedScope): Cell[][] {
-  return scope.people.map((p) => [
+function employeeRows(people: readonly ExportEmployee[]): Cell[][] {
+  return people.map((p) => [
     p.amei, p.email, p.firstName, p.lastName, p.manager?.amei ?? null, p.department, p.position, p.location,
     yesNo(p.isWhiteCollar), yesNo(p.isActive), isoDate(p.hireDate), yesNo(p.isHrAdmin), p.validatorOverride?.amei ?? null,
   ]);
@@ -227,13 +227,18 @@ async function statusHistoryRows(db: SheetDb, scope: ResolvedScope): Promise<Cel
 }
 
 const LOADERS: Readonly<Record<ExportDataType, (db: SheetDb, scope: ResolvedScope) => Cell[][] | Promise<Cell[][]>>> = {
-  employees: (_db, scope) => employeeRows(scope),
+  employees: (_db, scope) => employeeRows(scope.people),
   documents: documentRows,
   groupGoals: groupGoalRows,
   performanceGoals: performanceGoalRows,
   developmentGoals: developmentGoalRows,
   statusHistory: statusHistoryRows,
 };
+
+/** The employee sheet alone: it depends on the people, not on a cycle (GDPR export, SEC-04). */
+export function employeeSheet(people: readonly ExportEmployee[]): ExportSheet {
+  return { dataType: "employees", name: SHEET_NAMES.employees, headers: HEADERS.employees, rows: employeeRows(people) };
+}
 
 /** Loads the selected data types, one sheet each, in the order given. */
 export async function loadSheets(

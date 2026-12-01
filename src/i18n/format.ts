@@ -20,3 +20,16 @@ export function formatDate(date: Date, locale: Locale): string {
   if (Number.isNaN(date.getTime())) throw new RangeError("formatDate: invalid date");
   return new Intl.DateTimeFormat(INTL_LOCALE[locale], { ...DATE_OPTIONS[locale], timeZone: TIME_ZONE }).format(date);
 }
+
+/** Date and time of an event (audit log, HR-09): the NFR-06 date followed by 24-hour hh:mm:ss. */
+export function formatDateTime(date: Date, locale: Locale): string {
+  if (Number.isNaN(date.getTime())) throw new RangeError("formatDateTime: invalid date");
+  const time = new Intl.DateTimeFormat(INTL_LOCALE[locale], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+    timeZone: TIME_ZONE,
+  }).format(date);
+  return `${formatDate(date, locale)} ${time}`;
+}
