@@ -7,8 +7,10 @@ import { requireEmployee } from "@/server/current-employee";
 import { MAX_IMPORT_FILE_BYTES } from "@/server/import/table";
 import { ImportGuide } from "./import-guide";
 import { ImportScreen } from "./import-screen";
+import { ImportTabs } from "./import-tabs";
 
 // HR import of the employee structure (HR-01..03): upload -> preview diff -> confirm or reject.
+// The second tab, goals and documents (HR-11, HR-12), lives in ./goals.
 // HR only: anyone else gets the 403 boundary (forbidden.tsx). The Server Actions check HR again,
 // so the screen is never the only gate. Plain layout for now; the design pass comes with the shell.
 
@@ -38,12 +40,15 @@ async function GuardedImport() {
     common: { yes: common.yes, no: common.no },
   };
   return (
-    <NextIntlClientProvider messages={messages}>
-      <ImportScreen
-        maxFileBytes={MAX_IMPORT_FILE_BYTES}
-        maxFileMb={MAX_IMPORT_FILE_BYTES / BYTES_PER_MB}
-        guide={<ImportGuide />}
-      />
-    </NextIntlClientProvider>
+    <>
+      <ImportTabs active="structure" />
+      <NextIntlClientProvider messages={messages}>
+        <ImportScreen
+          maxFileBytes={MAX_IMPORT_FILE_BYTES}
+          maxFileMb={MAX_IMPORT_FILE_BYTES / BYTES_PER_MB}
+          guide={<ImportGuide />}
+        />
+      </NextIntlClientProvider>
+    </>
   );
 }

@@ -24,7 +24,8 @@ const ameiSchema = z
   .transform((value) => value.toUpperCase())
   .pipe(z.string().regex(AMEI_PATTERN));
 
-const peopleSchema = z.discriminatedUnion("kind", [
+/** WHO of a bulk operation (HR-12); shared with the goals import scope (import/goals-options.ts). */
+export const peopleSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("one"), amei: ameiSchema }),
   z.object({
     kind: z.literal("selected"),

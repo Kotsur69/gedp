@@ -1,0 +1,346 @@
+{
+  "year": 2027,
+  "fixtures": [
+    {
+      "file": "valid.xlsx",
+      "errors": [],
+      "fileErrors": []
+    },
+    {
+      "file": "weight-invalid.xlsx",
+      "errors": [
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 2,
+          "column": "waga_proc",
+          "code": "WEIGHT_INVALID"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 3,
+          "column": "waga_proc",
+          "code": "WEIGHT_INVALID"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 4,
+          "column": "waga_proc",
+          "code": "WEIGHT_INVALID"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 5,
+          "column": "waga_proc",
+          "code": "WEIGHT_INVALID"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "file": "due-date.xlsx",
+      "errors": [
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 2,
+          "column": "termin",
+          "code": "DATE_OUTSIDE_CYCLE"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 3,
+          "column": "termin",
+          "code": "DATE_INVALID"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "file": "target-type.xlsx",
+      "errors": [
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 2,
+          "column": "typ_wartosci",
+          "code": "TARGET_TYPE_INVALID"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 3,
+          "column": "typ_wartosci",
+          "code": "TARGET_TYPE_INVALID"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 4,
+          "column": "wartosc_docelowa",
+          "code": "TARGET_NOT_NUMBER"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "file": "competency.xlsx",
+      "errors": [
+        {
+          "sheet": "Cele rozwojowe",
+          "line": 2,
+          "column": "kompetencja",
+          "code": "COMPETENCY_INVALID"
+        },
+        {
+          "sheet": "Cele rozwojowe",
+          "line": 3,
+          "column": "kompetencja",
+          "code": "COMPETENCY_INACTIVE"
+        },
+        {
+          "sheet": "Cele rozwojowe",
+          "line": 4,
+          "column": "data_zakonczenia",
+          "code": "END_BEFORE_START"
+        },
+        {
+          "sheet": "Cele rozwojowe",
+          "line": 5,
+          "column": "data_rozpoczecia",
+          "code": "DATE_OUTSIDE_CYCLE"
+        },
+        {
+          "sheet": "Cele rozwojowe",
+          "line": 6,
+          "column": "obszar_rozwoju",
+          "code": "AREA_INVALID"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "file": "unknown-employee.xlsx",
+      "errors": [
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 2,
+          "column": "amei",
+          "code": "UNKNOWN_EMPLOYEE"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 3,
+          "column": "amei",
+          "code": "INVALID_AMEI"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 4,
+          "column": "amei",
+          "code": "REQUIRED"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "file": "unknown-cycle.xlsx",
+      "errors": [
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 2,
+          "column": "rok",
+          "code": "UNKNOWN_CYCLE"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 3,
+          "column": "rok",
+          "code": "INVALID_YEAR"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 4,
+          "column": "rok",
+          "code": "CYCLE_NOT_OPEN"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "file": "required-fields.xlsx",
+      "errors": [
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 2,
+          "column": "tytul",
+          "code": "TITLE_REQUIRED"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 3,
+          "column": "waga_proc",
+          "code": "WEIGHT_REQUIRED"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "file": "document-not-draft.xlsx",
+      "errors": [
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 2,
+          "column": null,
+          "code": "DOCUMENT_NOT_DRAFT"
+        },
+        {
+          "sheet": "Cele Grupy",
+          "line": 2,
+          "column": null,
+          "code": "DOCUMENT_NOT_DRAFT"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "file": "duplicate-row.xlsx",
+      "errors": [
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 3,
+          "column": null,
+          "code": "DUPLICATE_ROW"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 5,
+          "column": null,
+          "code": "DUPLICATE_ROW"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "file": "goal-id.xlsx",
+      "errors": [
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 2,
+          "column": "id_celu",
+          "code": "GOAL_NOT_FOUND"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 3,
+          "column": "id_celu",
+          "code": "GOAL_ID_INVALID"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 4,
+          "column": "id_celu",
+          "code": "GOAL_CANCELLED"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 5,
+          "column": "tytul",
+          "code": "AMBIGUOUS_GOAL"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "file": "state-progress.xlsx",
+      "errors": [
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 2,
+          "column": "stan",
+          "code": "STATE_INVALID"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 3,
+          "column": "postep_proc",
+          "code": "PROGRESS_INVALID"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 4,
+          "column": "stan",
+          "code": "STATE_DOWNGRADE"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "file": "group-goals.xlsx",
+      "errors": [
+        {
+          "sheet": "Cele Grupy",
+          "line": 2,
+          "column": "zobowiazanie_bhp",
+          "code": "COMMITMENT_REQUIRED"
+        },
+        {
+          "sheet": "Cele Grupy",
+          "line": 3,
+          "column": "potwierdzono",
+          "code": "ACK_IRREVERSIBLE"
+        },
+        {
+          "sheet": "Cele Grupy",
+          "line": 4,
+          "column": "zobowiazanie_bhp",
+          "code": "COMMITMENT_NOT_ALLOWED"
+        },
+        {
+          "sheet": "Cele Grupy",
+          "line": 5,
+          "column": "typ_celu",
+          "code": "GOAL_TYPE_INVALID"
+        },
+        {
+          "sheet": "Cele Grupy",
+          "line": 6,
+          "column": "potwierdzono",
+          "code": "INVALID_BOOLEAN"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "file": "too-many-goals.xlsx",
+      "errors": [
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 52,
+          "column": null,
+          "code": "TOO_MANY_GOALS"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "file": "missing-column.xlsx",
+      "errors": [],
+      "fileErrors": [
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 1,
+          "column": "tytul",
+          "code": "MISSING_COLUMN"
+        }
+      ]
+    },
+    {
+      "file": "no-data-sheets.xlsx",
+      "errors": [],
+      "fileErrors": [
+        {
+          "sheet": null,
+          "line": null,
+          "column": null,
+          "code": "NO_DATA_SHEETS"
+        }
+      ]
+    }
+  ]
+}

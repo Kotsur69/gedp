@@ -49,8 +49,8 @@ type FieldName = keyof typeof FIELD_LABEL_KEYS;
 
 const isFieldName = (field: string): field is FieldName => Object.hasOwn(FIELD_LABEL_KEYS, field);
 
-const CELL = "border-b border-line px-3 py-2 align-top";
-const HEAD = `${CELL} text-left font-semibold text-ink`;
+export const CELL = "border-b border-line px-3 py-2 align-top";
+export const HEAD = `${CELL} text-left font-semibold text-ink`;
 
 function useValueFormatter() {
   const tFields = useTranslations("admin.employeeFields");
@@ -66,7 +66,8 @@ function useValueFormatter() {
 
 type TableShellProps = { title: string; total: number; shown: number; children: ReactNode };
 
-function TableShell({ title, total, shown, children }: TableShellProps) {
+/** Titled table with "none" for an empty one and "shown X of Y" when trimmed; shared with the goals tab. */
+export function TableShell({ title, total, shown, children }: TableShellProps) {
   const t = useTranslations("admin.import");
   return (
     <section className="mt-8">
