@@ -155,6 +155,18 @@
       "documents": "{year} documents",
       "goalCentre": "{year} Goal Centre"
     },
+    "statisticsSection": {
+      "filtersLabel": "Statistics filters",
+      "documentsChartTitle": "Document status",
+      "goalCentreChartTitle": "Goal progress",
+      "totalPeople": "{count, plural, one {# person} other {# people}}",
+      "totalGoals": "{count, plural, one {# goal} other {# goals}}",
+      "emptyPeople": "No people in this scope.",
+      "emptyGoals": "No goals in plan in this scope.",
+      "noFiltersSelected": "Enable at least one filter above to display charts.",
+      "openReports": "Open detailed reports",
+      "chartSummary": "{title} – {scope}: {total}"
+    },
     "yearInfoLabel": "About the year",
     "yearInfo": "This is the GEDP cycle year chosen in the header. Change it with the year selector to see the goals and document of another year.",
     "announcement": {

@@ -50,6 +50,17 @@
   --color-notice: color-mix(in oklab, var(--am-orange) 55%, var(--am-black));
   --color-notice-surface: color-mix(in oklab, var(--am-orange) 14%, var(--am-white));
 
+  /* Chart series (derived from Branding/paleta_kolorow.md; distinct luminance & hue for a11y). */
+  --color-chart-approved: var(--am-purple);
+  --color-chart-validation: var(--am-magenta);
+  --color-chart-returned: var(--am-coral);
+  --color-chart-draft: var(--am-orange);
+  --color-chart-none: color-mix(
+    in oklab,
+    var(--am-purple) 16%,
+    color-mix(in oklab, var(--am-black) 28%, var(--am-white))
+  );
+
   /* Surfaces */
   --color-canvas: color-mix(in oklab, var(--am-magenta) 4%, var(--am-white));
   --color-wash-cool: color-mix(in oklab, var(--am-magenta) 25%, var(--am-white));
@@ -143,6 +154,12 @@ body {
     --color-danger: color-mix(in oklab, var(--am-coral) 62%, var(--am-white));
     --color-notice: color-mix(in oklab, var(--am-orange) 62%, var(--am-white));
     --color-notice-surface: color-mix(in oklab, var(--am-orange) 18%, var(--color-surface));
+
+    --color-chart-approved: color-mix(in oklab, var(--am-purple) 62%, var(--am-white));
+    --color-chart-validation: color-mix(in oklab, var(--am-magenta) 72%, var(--am-white));
+    --color-chart-returned: color-mix(in oklab, var(--am-coral) 78%, var(--am-white));
+    --color-chart-draft: color-mix(in oklab, var(--am-orange) 82%, var(--am-white));
+    --color-chart-none: color-mix(in oklab, var(--am-white) 38%, var(--color-surface));
 
     --color-canvas: color-mix(
       in oklab,

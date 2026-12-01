@@ -4,6 +4,7 @@ import { CollapsibleIntro } from "@/components/home/collapsible-intro";
 import { HomeTiles } from "@/components/home/home-tiles";
 import { IntroMarkdown } from "@/components/home/intro-markdown";
 import { StartAnnouncement } from "@/components/home/start-announcement";
+import { Statistics, type StatisticsLabels } from "@/components/home/Statistics";
 import { TaskCarousel, type TaskCardData } from "@/components/home/task-carousel";
 import { screenMetadata } from "@/components/shell/empty-tab";
 import { InfoIcon } from "@/components/shell/icons";
@@ -14,14 +15,15 @@ import { loadUnseenStartAnnouncement } from "@/server/content";
 import { getSelectedCycle } from "@/server/cycles";
 import { db } from "@/server/db";
 import { buildHomeTasks, loadOwnDocumentSummary, loadPublishedContent, type HomeTask } from "@/server/home";
+import { loadHomeStatistics, type HomeStatisticsData } from "@/server/home-statistics";
 import { summarizeDocumentsToValidate } from "@/server/workflow";
 
 export function generateMetadata() {
   return screenMetadata("gedpCycle");
 }
 
-// "Cykl GEDP" tab, the start page (HOME-01, 10, 11, 13, 14). Per-person data, so it renders
-// dynamically inside Suspense (cacheComponents). Statistics (HOME-15) come with file 07.
+// "Cykl GEDP" tab, the start page (HOME-01, 10, 11, 13, 14, 15). Per-person data, so it renders
+// dynamically inside Suspense (cacheComponents).
 export default async function Home() {
   const t = await getTranslations("common");
   return (
@@ -38,13 +40,17 @@ async function Dashboard() {
     getLocale(),
     getTranslations(),
   ]);
-  const [intro, announcement, document, toValidate] = await Promise.all([
+  const [intro, announcement, document, toValidate, statistics] = await Promise.all([
     loadPublishedContent(db(), "TEKST_POWITALNY", locale),
     loadUnseenStartAnnouncement(db(), employee.id, locale),
     cycle ? loadOwnDocumentSummary(db(), employee.id, cycle.year) : null,
     cycle ? summarizeDocumentsToValidate(db(), employee, cycle.year) : undefined,
+    cycle ? loadHomeStatistics(db(), employee, cycle.year) : null,
   ]);
-  const tasks = await toTaskCards(buildHomeTasks({ cycle, document, toValidate }), cycle?.year ?? null, locale);
+  const [tasks, statisticsLabels] = await Promise.all([
+    toTaskCards(buildHomeTasks({ cycle, document, toValidate }), cycle?.year ?? null, locale),
+    statistics ? buildStatisticsLabels(statistics) : null,
+  ]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -129,8 +135,89 @@ async function Dashboard() {
           )}
         </div>
       </Panel>
+
+      {statistics && statisticsLabels && (
+        <Panel labelledBy="statistics">
+          <Statistics data={statistics} labels={statisticsLabels} />
+        </Panel>
+      )}
     </div>
   );
+}
+
+async function buildStatisticsLabels(statistics: HomeStatisticsData): Promise<StatisticsLabels> {
+  const [tHome, tReports, tGlossary] = await Promise.all([
+    getTranslations("home"),
+    getTranslations("reports"),
+    getTranslations("glossary"),
+  ]);
+  const documentsChartTitle = tHome("statisticsSection.documentsChartTitle");
+  const goalCentreChartTitle = tHome("statisticsSection.goalCentreChartTitle");
+  const myOrganisation = tHome("myOrganisation");
+  const myDirectReports = tHome("myDirectReports");
+  const totalPeopleOrg = tHome("statisticsSection.totalPeople", {
+    count: statistics.documents.organisation.total,
+  });
+  const totalPeopleDirect = tHome("statisticsSection.totalPeople", {
+    count: statistics.documents.directReports.total,
+  });
+  const totalGoalsOrg = tHome("statisticsSection.totalGoals", {
+    count: statistics.goalCentre.organisation.total,
+  });
+  const totalGoalsDirect = tHome("statisticsSection.totalGoals", {
+    count: statistics.goalCentre.directReports.total,
+  });
+
+  return {
+    heading: tHome("statistics"),
+    filtersLabel: tHome("statisticsSection.filtersLabel"),
+    documentsFilter: tHome("statisticsFilters.documents", { year: statistics.year }),
+    goalCentreFilter: tHome("statisticsFilters.goalCentre", { year: statistics.year }),
+    documentsChartTitle,
+    goalCentreChartTitle,
+    myOrganisation,
+    myDirectReports,
+    emptyPeople: tHome("statisticsSection.emptyPeople"),
+    emptyGoals: tHome("statisticsSection.emptyGoals"),
+    noFiltersSelected: tHome("statisticsSection.noFiltersSelected"),
+    openReports: tHome("statisticsSection.openReports"),
+    status: {
+      NONE: tReports("statusNone"),
+      SZKIC: tGlossary("documentStatus.SZKIC"),
+      DO_WALIDACJI: tGlossary("documentStatus.DO_WALIDACJI"),
+      ZWROCONY: tGlossary("documentStatus.ZWROCONY"),
+      ZATWIERDZONY: tGlossary("documentStatus.ZATWIERDZONY"),
+    },
+    goalProgress: {
+      DO_ROZPOCZECIA: tGlossary("goalProgress.TO_START"),
+      W_TRAKCIE: tGlossary("goalProgress.ONGOING"),
+      UKONCZONY: tGlossary("goalProgress.COMPLETED"),
+    },
+    totalPeopleOrg,
+    totalPeopleDirect,
+    totalGoalsOrg,
+    totalGoalsDirect,
+    chartSummaryOrgDocuments: tHome("statisticsSection.chartSummary", {
+      title: documentsChartTitle,
+      scope: myOrganisation,
+      total: totalPeopleOrg,
+    }),
+    chartSummaryDirectDocuments: tHome("statisticsSection.chartSummary", {
+      title: documentsChartTitle,
+      scope: myDirectReports,
+      total: totalPeopleDirect,
+    }),
+    chartSummaryOrgGoals: tHome("statisticsSection.chartSummary", {
+      title: goalCentreChartTitle,
+      scope: myOrganisation,
+      total: totalGoalsOrg,
+    }),
+    chartSummaryDirectGoals: tHome("statisticsSection.chartSummary", {
+      title: goalCentreChartTitle,
+      scope: myDirectReports,
+      total: totalGoalsDirect,
+    }),
+  };
 }
 
 /** Turns task rules into translated card content (a new HomeTaskKind fails the switch at compile time). */

@@ -155,6 +155,18 @@
       "documents": "Dokumenty {year}",
       "goalCentre": "Centrum celów {year}"
     },
+    "statisticsSection": {
+      "filtersLabel": "Filtry statystyk",
+      "documentsChartTitle": "Status dokumentów",
+      "goalCentreChartTitle": "Postęp celów",
+      "totalPeople": "{count, plural, one {# osoba} few {# osoby} many {# osób} other {# osoby}}",
+      "totalGoals": "{count, plural, one {# cel} few {# cele} many {# celów} other {# celów}}",
+      "emptyPeople": "Brak osób w tym zakresie.",
+      "emptyGoals": "Brak celów w planie w tym zakresie.",
+      "noFiltersSelected": "Włącz co najmniej jeden filtr powyżej, aby zobaczyć wykresy.",
+      "openReports": "Otwórz szczegółowe raporty",
+      "chartSummary": "{title} – {scope}: {total}"
+    },
     "yearInfoLabel": "Informacja o roku",
     "yearInfo": "To rok cyklu GEDP wybrany w nagłówku. Zmień go selektorem roku, aby zobaczyć cele i dokument z innego roku.",
     "announcement": {
