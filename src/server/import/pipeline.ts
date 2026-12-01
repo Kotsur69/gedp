@@ -3,10 +3,10 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { ImportKind, Prisma, PrismaClient } from "@/generated/prisma/client";
 import { writeAudit } from "@/server/audit";
-import { ForbiddenError, type Viewer } from "@/server/permissions";
+import { ForbiddenError, requireActiveHrAdmin, type Viewer } from "@/server/permissions";
 import { readTable, type ImportFile, type RawTable } from "./table";
 
-// Generic import pipeline (HR-01..03, reused by the goals/documents import HR-11):
+// Generic import pipeline (HR-01..03; the goals/documents import HR-11/HR-12 is a second handler):
 //
 //   read file -> handler.plan (parse + validate + diff, READ-ONLY) -> preview for HR
 //   -> HR confirms ("import valid rows" or "reject all")
@@ -23,6 +23,8 @@ export type ImportValue = string | number | boolean | null;
 export type ImportRecord = Readonly<Record<string, ImportValue>>;
 
 export interface ImportIssue {
+  /** Worksheet the issue is in, for multi-sheet imports (goals and documents). */
+  sheet?: string;
   /** Spreadsheet line (header = 1); null for problems with the file as a whole. */
   line: number | null;
   /** Header of the offending column, if one column is to blame. */
@@ -42,6 +44,8 @@ export interface FieldChange {
 }
 
 export interface PlannedChange<TRecord extends ImportRecord> {
+  /** Source worksheet, for multi-sheet imports. */
+  sheet?: string;
   /** Source line; null for records not in the file (deactivations). */
   line: number | null;
   /** Business key, e.g. AMEI. */
@@ -50,6 +54,16 @@ export interface PlannedChange<TRecord extends ImportRecord> {
   after: TRecord;
   /** Field-level difference; for new records every field of `after`. */
   fields: readonly FieldChange[];
+}
+
+/** A row left out on purpose because it is outside the scope HR chose (HR-12); never written. */
+export interface SkippedRow {
+  sheet: string | null;
+  line: number;
+  /** Business key as written (e.g. AMEI), for the "pominiete" list. */
+  key: string;
+  /** Stable machine code, translated by the UI. */
+  reason: string;
 }
 
 export interface ImportPlan<TRecord extends ImportRecord> {
@@ -63,6 +77,10 @@ export interface ImportPlan<TRecord extends ImportRecord> {
   errors: readonly ImportIssue[];
   /** Problems that block the whole file (missing column, no rows...). */
   fileErrors: readonly ImportIssue[];
+  /** Rows outside the chosen scope (imports with a scope only). */
+  skipped?: readonly SkippedRow[];
+  /** The normalised options the plan was made with; part of the fingerprint, stored in import_batch.scope. */
+  appliedScope?: Readonly<Record<string, unknown>>;
 }
 
 export interface ImportPreview<TRecord extends ImportRecord> extends ImportPlan<TRecord> {
@@ -76,9 +94,11 @@ export interface ImportPreview<TRecord extends ImportRecord> extends ImportPlan<
 /** Read access a handler needs for planning: the root client or a transaction client. */
 export type ImportDb = Prisma.TransactionClient;
 
-export interface PlanContext {
+export interface PlanContext<TOptions = undefined> {
   /** The HR user running the import (verified active HR in the database). */
   actorId: number;
+  /** Handler-specific options (e.g. the HR-12 scope), already validated by the caller. */
+  options?: TOptions;
 }
 
 export interface ApplyContext {
@@ -92,18 +112,24 @@ export interface TransactionOptions {
   maxWait?: number;
 }
 
-/** One kind of import. Plug a new parser in by implementing this. */
-export interface ImportHandler<TRecord extends ImportRecord> {
+/**
+ * One kind of import. Plug a new parser in by implementing this. `TInput` is what the file is read
+ * into (one table by default; a workbook for multi-sheet imports), `TOptions` what HR chose besides
+ * the file (nothing by default).
+ */
+export interface ImportHandler<TRecord extends ImportRecord, TInput = RawTable, TOptions = undefined> {
   readonly kind: ImportKind;
+  /** Reads the uploaded bytes; defaults to readTable (first sheet / CSV). Throws ImportFileError. */
+  read?(file: ImportFile): Promise<TInput>;
   /** Options for the confirm transaction (e.g. HIERARCHY_TX_OPTIONS for structure imports). */
   readonly txOptions?: TransactionOptions;
   /**
    * Called first in the confirm transaction: lock whatever the plan is computed from, so no other
    * change commits between planning and writing.
    */
-  lockForWrite?(tx: Prisma.TransactionClient): Promise<void>;
+  lockForWrite?(tx: Prisma.TransactionClient, input: TInput): Promise<void>;
   /** Parses, validates and diffs against the database. MUST NOT write. */
-  plan(db: ImportDb, table: RawTable, ctx: PlanContext): Promise<ImportPlan<TRecord>>;
+  plan(db: ImportDb, input: TInput, ctx: PlanContext<TOptions>): Promise<ImportPlan<TRecord>>;
   /** Writes created / changed / deactivated records and audits each one. Runs in the confirm tx. */
   apply(tx: Prisma.TransactionClient, plan: ImportPlan<TRecord>, ctx: ApplyContext): Promise<void>;
 }
@@ -155,14 +181,9 @@ function requireHr(actor: Viewer): void {
   if (!actor.isHrAdmin) throw new ForbiddenError("edit", "Only HR may import data");
 }
 
-/** Re-checks the viewer against the database: a demoted or deactivated HR user may not import. */
-async function requireActiveHr(db: ImportDb, actor: Viewer): Promise<void> {
-  requireHr(actor);
-  const current = await db.employee.findFirst({
-    where: { id: actor.id, isActive: true, isHrAdmin: true },
-    select: { id: true },
-  });
-  if (!current) throw new ForbiddenError("edit", "Only active HR may import data");
+/** Reads the file the way the handler wants it. */
+function readInput<TInput>(handler: { read?(file: ImportFile): Promise<TInput> }, file: ImportFile): Promise<TInput> {
+  return handler.read ? handler.read(file) : (readTable(file) as Promise<TInput>);
 }
 
 /** Keeps only the base name (no client path), capped, for import_batch and the audit. */
@@ -171,38 +192,43 @@ function safeFileName(fileName: string): string {
   return base.replace(/\p{Cc}/gu, "").slice(-MAX_FILE_NAME_LENGTH);
 }
 
-/** Step 1: read and plan the file, write nothing. */
-export async function previewImport<TRecord extends ImportRecord>(
+/**
+ * Step 1: read and plan the file, write nothing. The live HR check is the central permission
+ * module's (requireActiveHrAdmin): a demoted or deactivated HR user may not import.
+ */
+export async function previewImport<TRecord extends ImportRecord, TInput = RawTable, TOptions = undefined>(
   db: PrismaClient,
-  handler: ImportHandler<TRecord>,
+  handler: ImportHandler<TRecord, TInput, TOptions>,
   actor: Viewer,
   file: ImportFile,
+  options?: TOptions,
 ): Promise<ImportPreview<TRecord>> {
-  await requireActiveHr(db, actor);
-  const table = await readTable(file);
-  return toPreview(file, await handler.plan(db, table, { actorId: actor.id }));
+  await requireActiveHrAdmin(db, actor);
+  const input = await readInput(handler, file);
+  return toPreview(file, await handler.plan(db, input, { actorId: actor.id, options }));
 }
 
 /** Step 2: HR's decision. REJECT_ALL writes nothing; IMPORT_VALID_ROWS writes the valid rows. */
-export async function confirmImport<TRecord extends ImportRecord>(
+export async function confirmImport<TRecord extends ImportRecord, TInput = RawTable, TOptions = undefined>(
   db: PrismaClient,
-  handler: ImportHandler<TRecord>,
+  handler: ImportHandler<TRecord, TInput, TOptions>,
   actor: Viewer,
   file: ImportFile,
   request: ConfirmRequest,
+  options?: TOptions,
 ): Promise<ConfirmResult> {
   requireHr(actor);
   const { mode, fingerprint, scope } = confirmRequestSchema.parse(request);
   if (mode === "REJECT_ALL") return { status: "REJECTED" };
 
-  const table = await readTable(file);
+  const input = await readInput(handler, file);
   const fileName = safeFileName(file.fileName);
   return db.$transaction(async (tx) => {
     // One import at a time, so two HR users cannot both apply a plan computed on the same state.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${IMPORT_LOCK_KEY})`;
-    await handler.lockForWrite?.(tx);
-    await requireActiveHr(tx, actor);
-    const preview = toPreview(file, await handler.plan(tx, table, { actorId: actor.id }));
+    await handler.lockForWrite?.(tx, input);
+    await requireActiveHrAdmin(tx, actor);
+    const preview = toPreview(file, await handler.plan(tx, input, { actorId: actor.id, options }));
     if (preview.fingerprint !== fingerprint) throw new ImportStaleError();
     if (preview.fileErrors.length > 0) throw new ImportBlockedError(preview.fileErrors);
 
@@ -212,7 +238,7 @@ export async function confirmImport<TRecord extends ImportRecord>(
         fileName,
         authorId: actor.id,
         kind: handler.kind,
-        scope: (scope ?? undefined) as Prisma.InputJsonValue | undefined,
+        scope: (scope ?? preview.appliedScope ?? undefined) as Prisma.InputJsonValue | undefined,
         ...counts,
       },
       select: { id: true },
@@ -223,7 +249,13 @@ export async function confirmImport<TRecord extends ImportRecord>(
       entity: "import_batch",
       entityId: batch.id,
       action: "IMPORT",
-      after: { fileName, kind: handler.kind, fileSha256: sha256(file.bytes), ...counts },
+      after: {
+        fileName,
+        kind: handler.kind,
+        fileSha256: sha256(file.bytes),
+        ...counts,
+        ...(preview.skipped ? { skippedCount: preview.skipped.length } : {}),
+      },
     });
     return { status: "IMPORTED" as const, batchId: batch.id, counts };
   }, handler.txOptions);
@@ -243,7 +275,8 @@ export function toPreview<TRecord extends ImportRecord>(
   file: ImportFile,
   plan: ImportPlan<TRecord>,
 ): ImportPreview<TRecord> {
-  const errorRowCount = new Set(plan.errors.map((e) => e.line)).size;
+  // Line numbers repeat across worksheets, so a row is identified by sheet + line.
+  const errorRowCount = new Set(plan.errors.map((e) => `${e.sheet ?? ""}:${e.line}`)).size;
   // Plans are built deterministically, so JSON of the same plan is byte-identical.
   const fingerprint = createHash("sha256").update(sha256(file.bytes)).update(JSON.stringify(plan)).digest("hex");
   return { ...plan, fileName: safeFileName(file.fileName), errorRowCount, fingerprint };

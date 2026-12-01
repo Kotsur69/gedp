@@ -1,0 +1,253 @@
+{
+  "employees": [
+    {
+      "id": 1,
+      "amei": "AM0090001",
+      "name": "Anna Nowak",
+      "department": "Produkcja"
+    },
+    {
+      "id": 2,
+      "amei": "AM0090002",
+      "name": "Piotr Kowalczyk",
+      "department": "Produkcja"
+    },
+    {
+      "id": 3,
+      "amei": "AM0090003",
+      "name": "Ewa Zielińska",
+      "department": "HR"
+    },
+    {
+      "id": 4,
+      "amei": "AM0090004",
+      "name": "Tomasz Wójcik",
+      "department": "Finanse"
+    },
+    {
+      "id": 5,
+      "amei": "AM0090005",
+      "name": "Monika Krawczyk",
+      "department": "Finanse"
+    }
+  ],
+  "cycles": [
+    {
+      "id": 1,
+      "year": 2027,
+      "status": "OTWARTY",
+      "targetTypes": [
+        {
+          "id": 1,
+          "code": "TEKST",
+          "namePl": "Tekst",
+          "nameEn": "Text",
+          "isNumeric": false,
+          "isActive": true
+        },
+        {
+          "id": 2,
+          "code": "LICZBA",
+          "namePl": "Liczba",
+          "nameEn": "Number",
+          "isNumeric": true,
+          "isActive": true
+        },
+        {
+          "id": 3,
+          "code": "PROCENT",
+          "namePl": "Procent",
+          "nameEn": "Percent",
+          "isNumeric": true,
+          "isActive": false
+        }
+      ],
+      "competencies": [
+        {
+          "id": 11,
+          "namePl": "Komunikacja",
+          "nameEn": "Communication",
+          "isActive": true
+        },
+        {
+          "id": 12,
+          "namePl": "Przywództwo zespołu",
+          "nameEn": "Team leadership",
+          "isActive": false
+        }
+      ],
+      "developmentAreas": [
+        {
+          "id": 21,
+          "namePl": "Obecna rola",
+          "nameEn": "Current role",
+          "isActive": true
+        },
+        {
+          "id": 22,
+          "namePl": "Przyszła rola",
+          "nameEn": "Future role",
+          "isActive": true
+        }
+      ],
+      "groupGoalTemplates": [
+        {
+          "id": 31,
+          "type": "PRZYWODZTWO"
+        },
+        {
+          "id": 32,
+          "type": "WARTOSCI"
+        },
+        {
+          "id": 33,
+          "type": "BHP"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "year": 2026,
+      "status": "ZAMKNIETY",
+      "targetTypes": [],
+      "competencies": [],
+      "developmentAreas": [],
+      "groupGoalTemplates": []
+    }
+  ],
+  "documents": [
+    {
+      "id": 1001,
+      "employeeId": 1,
+      "cycleId": 1,
+      "status": "SZKIC",
+      "performanceGoals": [
+        {
+          "id": 101,
+          "title": "Obniżyć koszty energii",
+          "description": "Mniej energii na tonę",
+          "measures": "kWh/t",
+          "dueDate": "2027-12-31",
+          "targetTypeId": 1,
+          "target": "Raport",
+          "weight": 40,
+          "progress": 0,
+          "state": "W_PLANIE"
+        },
+        {
+          "id": 102,
+          "title": "Szkolenie zespołu",
+          "description": null,
+          "measures": null,
+          "dueDate": null,
+          "targetTypeId": 1,
+          "target": null,
+          "weight": 10,
+          "progress": 0,
+          "state": "SZKIC"
+        },
+        {
+          "id": 104,
+          "title": "Stary cel",
+          "description": null,
+          "measures": null,
+          "dueDate": null,
+          "targetTypeId": 1,
+          "target": null,
+          "weight": null,
+          "progress": 0,
+          "state": "ANULOWANY"
+        }
+      ],
+      "developmentGoals": [
+        {
+          "id": 201,
+          "competencyId": 11,
+          "developmentAreaId": 21,
+          "actionTitle": "Kurs Excel",
+          "actionDescription": null,
+          "startDate": "2027-02-01",
+          "endDate": "2027-06-30",
+          "progress": 0,
+          "state": "SZKIC"
+        }
+      ],
+      "acks": [
+        {
+          "templateId": 31,
+          "hsCommitment": null
+        }
+      ]
+    },
+    {
+      "id": 1002,
+      "employeeId": 2,
+      "cycleId": 1,
+      "status": "SZKIC",
+      "performanceGoals": [
+        {
+          "id": 105,
+          "title": "Raport miesięczny",
+          "description": null,
+          "measures": null,
+          "dueDate": null,
+          "targetTypeId": 1,
+          "target": null,
+          "weight": null,
+          "progress": 0,
+          "state": "SZKIC"
+        },
+        {
+          "id": 106,
+          "title": "Raport miesięczny",
+          "description": null,
+          "measures": null,
+          "dueDate": null,
+          "targetTypeId": 1,
+          "target": null,
+          "weight": null,
+          "progress": 0,
+          "state": "SZKIC"
+        }
+      ],
+      "developmentGoals": [],
+      "acks": []
+    },
+    {
+      "id": 1003,
+      "employeeId": 3,
+      "cycleId": 1,
+      "status": "DO_WALIDACJI",
+      "performanceGoals": [
+        {
+          "id": 103,
+          "title": "Wdrożyć system",
+          "description": null,
+          "measures": null,
+          "dueDate": null,
+          "targetTypeId": 1,
+          "target": null,
+          "weight": null,
+          "progress": 0,
+          "state": "SZKIC"
+        }
+      ],
+      "developmentGoals": [],
+      "acks": []
+    },
+    {
+      "id": 1005,
+      "employeeId": 5,
+      "cycleId": 1,
+      "status": "ZATWIERDZONY",
+      "performanceGoals": [],
+      "developmentGoals": [],
+      "acks": [
+        {
+          "templateId": 33,
+          "hsCommitment": "Zgłaszam każde zagrożenie"
+        }
+      ]
+    }
+  ]
+}

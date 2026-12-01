@@ -27,6 +27,18 @@ export interface RawTable {
   rows: readonly RawRow[];
 }
 
+/** One named worksheet of a multi-sheet import (goals and documents, HR-11). */
+export interface RawSheet {
+  /** Worksheet name as written in the workbook (trimmed). */
+  name: string;
+  table: RawTable;
+}
+
+export interface RawWorkbook {
+  /** Every worksheet in workbook order; a sheet with an empty line 1 has no headers and no rows. */
+  sheets: readonly RawSheet[];
+}
+
 export type ImportFileErrorCode =
   | "UNSUPPORTED_FORMAT"
   | "FILE_TOO_LARGE"
@@ -34,7 +46,8 @@ export type ImportFileErrorCode =
   | "UNREADABLE"
   | "NO_HEADER"
   | "TOO_MANY_ROWS"
-  | "TOO_MANY_COLUMNS";
+  | "TOO_MANY_COLUMNS"
+  | "TOO_MANY_SHEETS";
 
 /** The file as a whole cannot be read; nothing in it is imported. */
 export class ImportFileError extends Error {
@@ -54,6 +67,8 @@ export const MAX_IMPORT_LINES = MAX_IMPORT_ROWS * 2;
 export const MAX_IMPORT_COLUMNS = 100;
 /** Declared size of all files inside an .xlsx (it is a ZIP); stops decompression bombs. */
 export const MAX_XLSX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
+/** Worksheets read from one multi-sheet workbook; more is a crafted file, not an HR export. */
+export const MAX_IMPORT_SHEETS = 20;
 
 const UTF8_BOM = "﻿";
 const CSV_DELIMITERS = [";", ",", "\t"] as const;
@@ -147,7 +162,51 @@ export function declaredUnzippedSize(bytes: Uint8Array): number | null {
   return null;
 }
 
+/**
+ * Reads EVERY worksheet of an .xlsx file (goals and documents import, one sheet per data type).
+ * The row limit applies to the whole workbook, not per sheet. CSV holds one table, so it is refused.
+ */
+export async function readWorkbook(file: ImportFile): Promise<RawWorkbook> {
+  if (formatOf(file.fileName) !== "xlsx") {
+    throw new ImportFileError("UNSUPPORTED_FORMAT", `"${file.fileName}" must be an Excel workbook (.xlsx), one sheet per data type`);
+  }
+  if (file.bytes.byteLength > MAX_IMPORT_FILE_BYTES) {
+    throw new ImportFileError("FILE_TOO_LARGE", `File is larger than ${MAX_IMPORT_FILE_BYTES / 1024 / 1024} MB`);
+  }
+  const workbook = await loadXlsx(file.bytes);
+  if (workbook.worksheets.length > MAX_IMPORT_SHEETS) {
+    throw new ImportFileError("TOO_MANY_SHEETS", `Workbook has more than ${MAX_IMPORT_SHEETS} worksheets`);
+  }
+  const sheets: RawSheet[] = [];
+  let rowBudget = MAX_IMPORT_ROWS;
+  for (const sheet of workbook.worksheets) {
+    // Kept, not dropped: the importer then reports its missing columns or lists it as skipped.
+    if (isHeaderEmpty(sheet)) {
+      sheets.push({ name: sheet.name.trim(), table: { headers: [], rows: [] } });
+      continue;
+    }
+    const table = sheetToTable(sheet, rowBudget);
+    rowBudget -= table.rows.length;
+    sheets.push({ name: sheet.name.trim(), table });
+  }
+  if (sheets.length === 0) throw new ImportFileError("NO_HEADER", "Excel workbook has no worksheet");
+  return { sheets };
+}
+
+function isHeaderEmpty(sheet: ExcelJS.Worksheet): boolean {
+  const header = sheet.getRow(1);
+  if (header.cellCount > MAX_IMPORT_COLUMNS) throw tooManyColumns();
+  return Array.from({ length: header.cellCount }, (_, i) => cellText(header.getCell(i + 1).value)).every((h) => h === "");
+}
+
 async function readXlsxSheet(bytes: Uint8Array): Promise<ExcelJS.Worksheet> {
+  const workbook = await loadXlsx(bytes);
+  const sheet = workbook.worksheets[0];
+  if (!sheet) throw new ImportFileError("NO_HEADER", "Excel workbook has no worksheet");
+  return sheet;
+}
+
+async function loadXlsx(bytes: Uint8Array): Promise<ExcelJS.Workbook> {
   const unzipped = declaredUnzippedSize(bytes);
   if (unzipped === null) {
     throw new ImportFileError("UNREADABLE", "File has the .xlsx extension but is not an Excel workbook");
@@ -161,12 +220,11 @@ async function readXlsxSheet(bytes: Uint8Array): Promise<ExcelJS.Worksheet> {
   } catch (error: unknown) {
     throw new ImportFileError("UNREADABLE", `Excel workbook could not be read: ${errorMessage(error)}`);
   }
-  const sheet = workbook.worksheets[0];
-  if (!sheet) throw new ImportFileError("NO_HEADER", "Excel workbook has no worksheet");
-  return sheet;
+  return workbook;
 }
 
-function sheetToTable(sheet: ExcelJS.Worksheet): RawTable {
+/** `maxRows`: rows still allowed (a multi-sheet workbook shares one budget). */
+function sheetToTable(sheet: ExcelJS.Worksheet, maxRows: number = MAX_IMPORT_ROWS): RawTable {
   const headerRow = sheet.getRow(1);
   const width = headerRow.cellCount;
   if (width > MAX_IMPORT_COLUMNS) throw tooManyColumns();
@@ -180,7 +238,7 @@ function sheetToTable(sheet: ExcelJS.Worksheet): RawTable {
     const row = sheet.getRow(line);
     const cells = Array.from({ length: width }, (_, i) => cellText(row.getCell(i + 1).value));
     if (cells.every((c) => c === "")) continue;
-    if (rows.length === MAX_IMPORT_ROWS) throw tooManyLines();
+    if (rows.length >= maxRows) throw tooManyLines();
     rows.push({ line, cells });
   }
   return { headers, rows };
