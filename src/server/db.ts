@@ -8,13 +8,23 @@ const globalForDb = globalThis as unknown as { gedpDb?: PrismaClient };
 
 // The Supabase session pooler allows 15 clients in total. pg's default (10 per process) let one
 // dev server plus one stale process exhaust it, so every page failed with EMAXCONNSESSION.
-const DB_POOL_MAX_CONNECTIONS = 5;
+const DB_POOL_MAX_CONNECTIONS_LOCAL = 5;
+// On Vercel every concurrent function instance opens its own pool, so 5 per instance hit the
+// 15-client limit after three instances. One connection per instance, released quickly when idle.
+const DB_POOL_MAX_CONNECTIONS_SERVERLESS = 1;
+const DB_POOL_IDLE_TIMEOUT_MS = 5_000;
 
 export function db(): PrismaClient {
   if (globalForDb.gedpDb) return globalForDb.gedpDb;
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is not set");
-  const client = new PrismaClient({ adapter: new PrismaPg({ connectionString, max: DB_POOL_MAX_CONNECTIONS }) });
+  const isServerless = Boolean(process.env.VERCEL);
+  const adapter = new PrismaPg({
+    connectionString,
+    max: isServerless ? DB_POOL_MAX_CONNECTIONS_SERVERLESS : DB_POOL_MAX_CONNECTIONS_LOCAL,
+    idleTimeoutMillis: DB_POOL_IDLE_TIMEOUT_MS,
+  });
+  const client = new PrismaClient({ adapter });
   globalForDb.gedpDb = client;
   return client;
 }
