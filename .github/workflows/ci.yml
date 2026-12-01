@@ -118,6 +118,8 @@ jobs:
           echo "App did not start within 60 s" >&2
           exit 1
       - run: npx playwright install --with-deps chromium
+      # NFR-03 smoke runs on branded Edge too; --force because runner images may already ship it.
+      - run: npx playwright install --force msedge
       - run: npm run test:e2e
       # Public repo: artifacts are downloadable by any signed-in user. They only hold synthetic
       # data and a session signed with this run's throwaway AUTH_SECRET.
