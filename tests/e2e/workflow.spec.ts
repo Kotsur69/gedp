@@ -1,12 +1,22 @@
-import { expect as baseExpect, test as base, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import {
+  expect as baseExpect,
+  test as base,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type Route,
+} from "@playwright/test";
+import {
+  bhpCommitmentOf,
   closeTestData,
+  documentAudits,
   documentStatus,
   findHrAdmin,
   findPeerManager,
   findTeams,
   openCycleYear,
   ownDocumentId,
+  performanceGoalOf,
   prepareCompleteDocument,
   resetDocuments,
   type Person,
@@ -27,7 +37,7 @@ const expect = baseExpect.configure({ timeout: 20_000 });
 const SCENARIO_TIMEOUT_MS = 180_000;
 
 /** Scenario k uses team k; teams are disjoint, so no two scenarios share a document. */
-const SCENARIO_TEAM = { approve: 0, returnAndFix: 1, validatorEdit: 2, urlTampering: 3, nPlus2: 4, hrRevert: 5 } as const;
+const SCENARIO_TEAM = { approve: 0, returnAndFix: 1, validatorEdit: 2, urlTampering: 3, nPlus2: 4, hrRevert: 5, employeeEdit: 6, hrCorrection: 7 } as const;
 const TEAM_COUNT = Object.keys(SCENARIO_TEAM).length;
 
 const STATUS = {
@@ -171,6 +181,37 @@ async function fillPart3(page: Page, actionTitle: string): Promise<void> {
   await dialog.getByRole("button", { name: "Dodaj do planu" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("button", { name: "Otwórz cel: Innowacyjność" })).toBeVisible();
+}
+
+/** Counts the Server Action calls the page sends from now on (a blocked save sends none). */
+function countServerActions(page: Page): () => number {
+  let count = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && "next-action" in request.headers()) count += 1;
+  });
+  return () => count;
+}
+
+/**
+ * Sends Server Action calls with their `reason` blanked, as a client that skips the form's own
+ * check would: the server has to refuse them on its own. Returns a function that removes the rewrite.
+ */
+async function blankServerActionReason(page: Page): Promise<() => Promise<void>> {
+  const pattern = "**/admin/documents/**";
+  const handler = async (route: Route) => {
+    const request = route.request();
+    if (request.method() !== "POST" || !("next-action" in request.headers())) return route.fallback();
+    // A Server Action with plain arguments posts them as a JSON array.
+    const body = request.postData() ?? "";
+    const args = JSON.parse(body) as unknown;
+    const [first, ...rest] = Array.isArray(args) ? args : [];
+    if (typeof first !== "object" || first === null || !("reason" in first)) {
+      throw new Error(`Unexpected Server Action body: ${body}`);
+    }
+    await route.continue({ postData: JSON.stringify([{ ...first, reason: "   " }, ...rest]) });
+  };
+  await page.route(pattern, handler);
+  return () => page.unroute(pattern, handler);
 }
 
 // ---------------------------------------------------------------------------
@@ -389,5 +430,123 @@ test.describe("[WF] document workflow for the four roles", () => {
     await expect(statusPanel(employee).getByText(`${STATUS.approved} → ${STATUS.draft}`)).toBeVisible();
     await expect(statusPanel(employee).getByText(`Komentarz: ${reason}`)).toBeVisible();
     await expect(statusPanel(employee).getByRole("button", { name: "Wyślij do walidacji" })).toBeVisible();
+  });
+
+  test("7) HR edits an employee and the edit window stays closed after the save", async ({ signInAs }) => {
+    const person = (await teamFor("employeeEdit")).employee;
+    const hrAdmin = await findHrAdmin();
+    // A new value on every run, so the save always changes something and the row must show it.
+    const position = `Stanowisko E2E ${Date.now()}`;
+
+    const hr = await signInAs(hrAdmin);
+    await hr.goto(`/admin/employees?q=${person.amei}`);
+    const row = hr.getByRole("row").filter({ hasText: person.amei });
+    await row.getByRole("button", { name: `Edytuj dane: ${person.name}` }).click();
+
+    const dialog = hr.getByRole("dialog", { name: person.name });
+    await dialog.getByLabel("Stanowisko").fill(position);
+    await dialog.getByRole("button", { name: "Zapisz" }).click();
+    await expect(hr.getByRole("status").filter({ hasText: person.name })).toHaveText(`Zapisano zmiany: ${person.name}.`);
+    await expect(row.getByText(position, { exact: true })).toBeVisible();
+    // Checked after the refreshed row, i.e. after the dialog's close event: it must stay closed
+    // (regression: it reopened when the close event met the still-pending save).
+    await expect(dialog).toBeHidden();
+    await expect(hr.locator("dialog[open]")).toHaveCount(0);
+  });
+
+  test("8) HR corrects a goal and the BHP commitment with a required, audited reason", async ({ signInAs }) => {
+    const team = await teamFor("hrCorrection");
+    const doc = await prepareCompleteDocument(team, "ZATWIERDZONY", "8");
+    const originalCommitment = await bhpCommitmentOf(doc.documentId);
+    const hrAdmin = await findHrAdmin();
+    const newTitle = "E2E 8: przezbrojenie poniżej 25 minut (korekta HR)";
+    const newWeight = 60;
+    const newCommitment = "Zatrzymuję maszynę i od razu zgłaszam każdą niebezpieczną sytuację.";
+    const goalReason = "Uzgodniona z pracownikiem zmiana zakresu celu po audycie linii.";
+    const bhpReason = "Doprecyzowanie zobowiązania na prośbę działu BHP.";
+
+    // HR finds the person on the document list and opens the document (approved: any status works).
+    const hr = await signInAs(hrAdmin);
+    const serverActions = countServerActions(hr);
+    await hr.goto(`/admin/documents?q=${team.employee.amei}`);
+    await hr.getByRole("link", { name: `Otwórz dokument: ${team.employee.name}` }).click();
+    await expect(hr.getByRole("heading", { level: 1, name: `Dokument: ${team.employee.name}` })).toBeVisible();
+
+    // Part 2, title and weight. Without a reason the window refuses before anything is sent.
+    await hr.getByRole("button", { name: `Zmień cel: ${doc.performanceGoalTitle}` }).click();
+    const goalDialog = hr.getByRole("dialog", { name: doc.performanceGoalTitle });
+    await goalDialog.locator("#performance-goal-title").fill(newTitle);
+    await goalDialog.locator("#performance-goal-weight").fill(String(newWeight));
+    const saveGoal = goalDialog.getByRole("button", { name: "Zapisz i zamknij" });
+    const sentBeforeGoal = serverActions();
+    await saveGoal.click();
+    await expect(goalDialog.getByText("Podaj powód korekty")).toBeVisible();
+    expect(serverActions()).toBe(sentBeforeGoal);
+
+    // The server refuses a blank reason on its own (the form's check bypassed): nothing is written.
+    await goalDialog.getByLabel("Powód korekty").fill(goalReason);
+    const removeRewrite = await blankServerActionReason(hr);
+    const refused = serverActionDone(hr);
+    await saveGoal.click();
+    await refused;
+    await removeRewrite();
+    await expect(goalDialog.getByText("Podaj powód korekty")).toBeVisible();
+    expect(await performanceGoalOf(doc.documentId)).toEqual({ title: doc.performanceGoalTitle, weight: 100 });
+
+    // With the reason the correction is saved and the review row shows it.
+    await saveGoal.click();
+    await expect(goalDialog).toBeHidden();
+    const goalRow = hr.getByRole("listitem").filter({ has: hr.getByRole("heading", { name: newTitle }) });
+    await expect(goalRow.getByText(`${newWeight}%`, { exact: true })).toBeVisible();
+
+    // Part 1, BHP commitment.
+    const openBhp = hr.getByRole("button", { name: "Popraw zobowiązanie BHP" });
+    const bhpDialog = hr.getByRole("dialog", { name: "Korekta zobowiązania BHP" });
+    const commitmentField = bhpDialog.getByLabel("Zobowiązanie BHP pracownika");
+
+    // KNOWN GAP (HR-07): "Anuluj" (and Escape) close the BHP correction window at once and drop the
+    // typed text without asking, unlike the goal windows ("Masz niezapisane zmiany..."). This step
+    // pins today's behaviour; when the window learns to ask, change it to expect the question.
+    await openBhp.click();
+    await commitmentField.fill("Tekst, który nie zostanie zapisany.");
+    await bhpDialog.getByRole("button", { name: "Anuluj" }).click();
+    await expect(bhpDialog).toBeHidden();
+    await expect(hr.getByText("Masz niezapisane zmiany. Zamknąć bez zapisywania?")).toHaveCount(0);
+    await openBhp.click();
+    await expect(commitmentField).toHaveValue(originalCommitment ?? "");
+
+    // Without a reason the window refuses before anything is sent; with it the correction is saved.
+    await commitmentField.fill(newCommitment);
+    const saveBhp = bhpDialog.getByRole("button", { name: "Zapisz korektę" });
+    const sentBeforeBhp = serverActions();
+    await saveBhp.click();
+    await expect(bhpDialog.getByText("Podaj powód korekty")).toBeVisible();
+    expect(serverActions()).toBe(sentBeforeBhp);
+    await bhpDialog.getByLabel("Powód korekty").fill(bhpReason);
+    await saveBhp.click();
+    await expect(bhpDialog).toBeHidden();
+    await expect(hr.getByText(`Zobowiązanie: ${newCommitment}`)).toBeVisible();
+
+    // One audit row per saved correction (the refused saves wrote none), with before / after and the reason.
+    const audits = await documentAudits(doc.documentId, "UPDATE_BY_HR");
+    expect(audits.map((row) => row.entity)).toEqual(["performance_goal", "group_goal_ack"]);
+    const [goalAudit, bhpAudit] = audits;
+    expect(goalAudit.actorId).toBe(hrAdmin.id);
+    expect(goalAudit.before).toMatchObject({ documentId: doc.documentId, title: doc.performanceGoalTitle, weight: 100 });
+    expect(goalAudit.after).toMatchObject({ documentId: doc.documentId, title: newTitle, weight: newWeight, reason: goalReason });
+    expect(bhpAudit.actorId).toBe(hrAdmin.id);
+    expect(bhpAudit.before).toMatchObject({ documentId: doc.documentId, hsCommitment: originalCommitment });
+    expect(bhpAudit.after).toMatchObject({ documentId: doc.documentId, hsCommitment: newCommitment, reason: bhpReason });
+    // HR corrects content only: the status stays.
+    expect(await documentStatus(doc.documentId)).toBe("ZATWIERDZONY");
+
+    // The employee sees the corrected values.
+    const employee = await signInAs(team.employee);
+    await employee.goto("/goal-centre/performance");
+    await expect(employee.getByRole("article").filter({ hasText: newTitle })).toContainText(`${newWeight}%`);
+    await employee.goto("/goal-centre");
+    await expect(employee.getByRole("button", { name: "Otwórz: Osobiste zaangażowanie w BHP" })).toContainText(
+      newCommitment,
+    );
   });
 });

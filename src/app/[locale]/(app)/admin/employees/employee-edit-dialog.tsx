@@ -34,12 +34,28 @@ type EmployeeEditDialogProps = {
 export function EmployeeEditDialog({ employee, onClosed, onSaved }: EmployeeEditDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pendingRef = useRef(false);
+  // Set by the form's own close (after a save or Cancel). The close event fires after dialog.close()
+  // returns, and the still-pending transition re-renders the form in between, which sets pendingRef
+  // back to true - so pendingRef alone would reopen a window the form just closed.
+  const isCloseRequestedRef = useRef(false);
+
+  const handleClose = () => {
+    const isRequested = isCloseRequestedRef.current;
+    isCloseRequestedRef.current = false;
+    // Browsers may close a modal on a repeated Escape without a cancelable event: reopen it while a
+    // save runs, its result would be lost.
+    if (!isRequested && pendingRef.current && employee) return dialogRef.current?.showModal();
+    onClosed();
+  };
 
   // Syncs the native <dialog> (an external DOM API) with the person chosen in the table.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (employee && !dialog.open) dialog.showModal();
+    if (employee && !dialog.open) {
+      isCloseRequestedRef.current = false;
+      dialog.showModal();
+    }
     if (!employee && dialog.open) dialog.close();
   }, [employee]);
 
@@ -49,8 +65,7 @@ export function EmployeeEditDialog({ employee, onClosed, onSaved }: EmployeeEdit
       aria-labelledby={TITLE_ID}
       // Escape must not close the window while a save is running: its result would be lost.
       onCancel={(event) => pendingRef.current && event.preventDefault()}
-      // Browsers may close a modal on a repeated Escape without a cancelable event: reopen it.
-      onClose={() => (pendingRef.current && employee ? dialogRef.current?.showModal() : onClosed())}
+      onClose={handleClose}
       className="m-auto max-h-[92dvh] w-[min(100%-2rem,40rem)] overflow-hidden rounded-3xl border border-line bg-surface p-0 text-ink shadow-card backdrop:bg-scrim backdrop:backdrop-blur-sm"
     >
       {employee && (
@@ -58,7 +73,13 @@ export function EmployeeEditDialog({ employee, onClosed, onSaved }: EmployeeEdit
           key={employee.id}
           employee={employee}
           pendingRef={pendingRef}
-          requestClose={() => dialogRef.current?.close()}
+          requestClose={() => {
+            const dialog = dialogRef.current;
+            // Already closed (e.g. a forced Escape): no close event will come to consume the flag.
+            if (!dialog?.open) return;
+            isCloseRequestedRef.current = true;
+            dialog.close();
+          }}
           onSaved={onSaved}
         />
       )}

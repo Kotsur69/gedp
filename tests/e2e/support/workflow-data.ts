@@ -383,3 +383,53 @@ export async function ownDocumentId(person: Person): Promise<number> {
   if (!row) throw new Error(`${person.amei} has no document in the open cycle`);
   return row.id;
 }
+
+// ---------------------------------------------------------------------------
+// HR-07 correction: what the database holds after (or instead of) a save
+// ---------------------------------------------------------------------------
+
+/** Title and weight of the one performance goal a prepared document has. */
+export async function performanceGoalOf(documentId: number): Promise<{ title: string; weight: number | null }> {
+  const row = await withClient(async (client) => {
+    const result = await client.query<{ title: string; weight: number | null }>(
+      `SELECT title, weight FROM performance_goal WHERE document_id = $1 ORDER BY id LIMIT 1`,
+      [documentId],
+    );
+    return result.rows[0];
+  });
+  if (!row) throw new Error(`Document ${documentId} has no performance goal`);
+  return row;
+}
+
+/** The saved BHP commitment of the document (null when the employee has none). */
+export async function bhpCommitmentOf(documentId: number): Promise<string | null> {
+  return withClient(async (client) => {
+    const result = await client.query<{ hs_commitment: string | null }>(
+      `SELECT a.hs_commitment FROM group_goal_ack a JOIN group_goal_template t ON t.id = a.template_id
+        WHERE a.document_id = $1 AND t.type = 'BHP'`,
+      [documentId],
+    );
+    return result.rows[0]?.hs_commitment ?? null;
+  });
+}
+
+export interface AuditRow {
+  actorId: number | null;
+  entity: string;
+  action: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+}
+
+/** Audit rows of one action written for the document's goals, oldest first. */
+export async function documentAudits(documentId: number, action: string): Promise<AuditRow[]> {
+  return withClient(async (client) => {
+    const result = await client.query<AuditRow>(
+      `SELECT actor_id AS "actorId", entity, action, before, after FROM audit_log
+        WHERE action = $1 AND (after ->> 'documentId') = $2::text
+        ORDER BY id`,
+      [action, documentId],
+    );
+    return result.rows;
+  });
+}
