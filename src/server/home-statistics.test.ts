@@ -179,6 +179,33 @@ describe.skipIf(!hasTestDb)("loadHomeStatistics (database parity with RPT-01 / R
     }
   });
 
+  it("[RPT-10/13] org and direct-report goal progress matches RPT-04 exactly for managers and HR", async () => {
+    for (const amei of ["TOP", "M1", "HR"] as const) {
+      const v = as(amei);
+      const stats = await loadHomeStatistics(db, v, cycle.year);
+      expect(stats).not.toBeNull();
+
+      const rptOrg = await loadReportPage(db, v, cycle.id, parseReportFilters({ report: "progress" }));
+      const rptDirect = await loadReportPage(
+        db,
+        v,
+        cycle.id,
+        parseReportFilters({ report: "progress", managerId: String(v.id) }),
+      );
+      if (rptOrg.report.kind !== "progress" || rptDirect.report.kind !== "progress") {
+        throw new Error("expected progress reports");
+      }
+
+      expect(stats!.goalCentre.organisation.counts).toEqual(rptOrg.report.total.progress);
+      expect(stats!.goalCentre.organisation.total).toEqual(rptOrg.report.total.goals);
+      expect(stats!.goalCentre.directReports.counts).toEqual(rptDirect.report.total.progress);
+      expect(stats!.goalCentre.directReports.total).toEqual(rptDirect.report.total.goals);
+    }
+    // Sanity check that the fixture exercises goals: TOP sees both of A's goals in plan.
+    const top = await loadHomeStatistics(db, as("TOP"), cycle.year);
+    expect(top!.goalCentre.organisation.total).toBe(2);
+  });
+
   it("[HOME-15] individual contributors without reports receive null", async () => {
     await expect(loadHomeStatistics(db, as("A"), cycle.year)).resolves.toBeNull();
   });

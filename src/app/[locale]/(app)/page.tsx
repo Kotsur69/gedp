@@ -4,7 +4,7 @@ import { CollapsibleIntro } from "@/components/home/collapsible-intro";
 import { HomeTiles } from "@/components/home/home-tiles";
 import { IntroMarkdown } from "@/components/home/intro-markdown";
 import { StartAnnouncement } from "@/components/home/start-announcement";
-import { Statistics, type StatisticsLabels } from "@/components/home/Statistics";
+import { Statistics, type StatisticsLabels } from "@/components/home/statistics";
 import { TaskCarousel, type TaskCardData } from "@/components/home/task-carousel";
 import { screenMetadata } from "@/components/shell/empty-tab";
 import { InfoIcon } from "@/components/shell/icons";
@@ -170,6 +170,7 @@ async function buildStatisticsLabels(statistics: HomeStatisticsData): Promise<St
 
   return {
     heading: tHome("statistics"),
+    scope: statistics.isCompanyWide ? tReports("scopeCompany") : tReports("scopeSubtree"),
     filtersLabel: tHome("statisticsSection.filtersLabel"),
     documentsFilter: tHome("statisticsFilters.documents", { year: statistics.year }),
     goalCentreFilter: tHome("statisticsFilters.goalCentre", { year: statistics.year }),
