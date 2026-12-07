@@ -6,8 +6,11 @@ import { PrismaClient } from "@/generated/prisma/client";
 // `next build` without DATABASE_URL works; the first query fails loudly if it is missing.
 const globalForDb = globalThis as unknown as { gedpDb?: PrismaClient };
 
-// The Supabase session pooler allows 15 clients in total. pg's default (10 per process) let one
-// dev server plus one stale process exhaust it, so every page failed with EMAXCONNSESSION.
+// DATABASE_URL connects as the least-privilege role gedp_app (src/env.ts enforces it in production).
+// On Supabase it goes through the transaction pooler (6543): every query here uses unnamed prepared
+// statements and transaction-scoped locks only, so transaction mode is safe. The caps below date from
+// the session pooler (15 clients in total, EMAXCONNSESSION when one stale dev process held 10) and stay
+// as a budget for the pooler's server-side connections.
 const DB_POOL_MAX_CONNECTIONS_LOCAL = 5;
 // On Vercel every concurrent function instance opens its own pool, so 5 per instance hit the
 // 15-client limit after three instances. One connection per instance, released quickly when idle.

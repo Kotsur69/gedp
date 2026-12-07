@@ -76,7 +76,9 @@ jobs:
           --health-cmd "pg_isready -U gedp -d gedp_e2e"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
-      DATABASE_URL: postgresql://gedp:gedp_ci@localhost:5432/gedp_e2e
+      # The app, the seed and the E2E helpers use DATABASE_URL as the least-privilege role gedp_app
+      # (SEC-03), set by the migrate step with a per-run password. The owner URL is scoped to that
+      # step only: `next start` refuses to run when MIGRATE_DATABASE_URL is in its environment.
       # Demo-deployment flags: dev login on synthetic data only (see .env.example).
       # Never copy them into a real deployment.
       AUTH_DEV_LOGIN: "true"
@@ -98,11 +100,20 @@ jobs:
           secret="$(openssl rand -base64 32)"
           echo "::add-mask::$secret"
           echo "AUTH_SECRET=$secret" >> "$GITHUB_ENV"
-      - name: Migrate and seed synthetic data
+      - name: Migrate (owner), enable gedp_app, seed synthetic data (as gedp_app)
+        env:
+          MIGRATE_DATABASE_URL: postgresql://gedp:gedp_ci@localhost:5432/gedp_e2e
         run: |
           npx prisma generate
           npx prisma migrate deploy
-          npm run db:seed
+          app_password="$(openssl rand -hex 24)"
+          echo "::add-mask::$app_password"
+          # Throwaway container: a plain ALTER ROLE is fine here (real databases use psql \password).
+          psql "$MIGRATE_DATABASE_URL" -v ON_ERROR_STOP=1 -v app_password="$app_password" <<'SQL'
+          ALTER ROLE gedp_app LOGIN PASSWORD :'app_password';
+          SQL
+          echo "DATABASE_URL=postgresql://gedp_app:${app_password}@localhost:5432/gedp_e2e" >> "$GITHUB_ENV"
+          DATABASE_URL="postgresql://gedp_app:${app_password}@localhost:5432/gedp_e2e" npm run db:seed
       - name: Create password test accounts (credentials stay in the runner's temp dir)
         run: |
           npm run test-logins -- "$RUNNER_TEMP/test-logins.txt"

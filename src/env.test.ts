@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { assertNoPublicSecrets, readEnv, validateEnvAtStartup } from "./env";
+import { assertNoPublicSecrets, databaseRole, readEnv, validateEnvAtStartup } from "./env";
 import { assertEnvOrExit } from "./instrumentation-node";
 
-const valid = { DATABASE_URL: "postgresql://u:p@h/db", AUTH_SECRET: "x".repeat(32) };
+const valid = { DATABASE_URL: "postgresql://gedp_app:p@h/db", AUTH_SECRET: "x".repeat(32) };
+const production = { ...valid, NODE_ENV: "production" };
 
 describe("readEnv", () => {
   it("accepts a complete environment and defaults NODE_ENV", () => {
@@ -19,7 +20,7 @@ describe("readEnv", () => {
 
   it("requires a 32 character AUTH_SECRET in production only", () => {
     expect(() => readEnv({ ...valid, NODE_ENV: "production", AUTH_SECRET: "x".repeat(31) })).toThrow(/AUTH_SECRET/);
-    expect(readEnv({ ...valid, NODE_ENV: "production" }).NODE_ENV).toBe("production");
+    expect(readEnv(production).NODE_ENV).toBe("production");
     expect(readEnv({ ...valid, AUTH_SECRET: "short" }).AUTH_SECRET).toBe("short");
   });
 
@@ -39,6 +40,83 @@ describe("readEnv", () => {
 
   it("allows harmless NEXT_PUBLIC_ variables", () => {
     expect(() => readEnv({ ...valid, NEXT_PUBLIC_APP_NAME: "GEDP" })).not.toThrow();
+  });
+});
+
+// Supabase project refs are 20 lowercase alphanumerics (synthetic value).
+const REF = "abcdefghijklmnopqrst";
+
+describe("readEnv: database role in production (SEC-03)", () => {
+  it.each([
+    "postgresql://gedp_app:p@localhost:5432/gedp?schema=public",
+    "postgres://gedp_app:p@h/db",
+    // Supabase pooler (Supavisor) form: <role>.<project-ref>, with TLS parameters
+    `postgresql://gedp_app.${REF}:p@aws-0-eu-central-1.pooler.supabase.com:6543/postgres?schema=public&uselibpqcompat=true&sslmode=require`,
+    "postgresql://gedp_app:p@db.internal:5432/gedp?sslmode=verify-full&sslrootcert=/etc/ssl/db-ca.crt&connect_timeout=10",
+  ])("accepts the app role: %s", (url) => {
+    expect(readEnv({ ...production, DATABASE_URL: url }).DATABASE_URL).toBe(url);
+  });
+
+  it.each([
+    ["the schema owner", "postgresql://gedp:p@localhost:5432/gedp", /got "gedp"/],
+    ["the Supabase owner", `postgresql://postgres.${REF}:p@pooler.supabase.com:5432/postgres`, /got "postgres"/],
+    ["a look-alike role", "postgresql://gedp_app_owner:p@h/db", /got "gedp_app_owner"/],
+    ["a dotted look-alike that is no pooler suffix", "postgresql://gedp_app.x:p@h/db", /got "gedp_app\.x"/],
+    ["no role (pg would fall back to PGUSER)", "postgresql://h/db", /got no role/],
+    ["an empty user part", "postgresql://:p@h/db", /got no role/],
+    ["an empty role before the pooler suffix", `postgresql://.${REF}:p@h/db`, /got no role/],
+    ["malformed percent-encoding", "postgresql://gedp%zz:p@h/db", /not valid percent-encoding/],
+    ["a trailing percent", "postgresql://gedp_app%:p@h/db", /not valid percent-encoding/],
+    ["a role smuggled in ?user=", "postgresql://gedp_app:p@h/db?user=postgres", /\?user=/],
+    ["a redirect via ?host=", "postgresql://gedp_app:p@h/db?host=evil.example.com", /\["host"\] are not allowed/],
+    ["startup options", "postgresql://gedp_app:p@h/db?options=-c%20role%3Dpostgres", /\["options"\] are not allowed/],
+    ["a non-URL connection string", "host=h user=gedp_app", /postgresql:\/\/ URL/],
+    ["another protocol", "mysql://gedp_app:p@h/db", /postgresql:\/\/ URL/],
+  ])("refuses %s", (_label, url, message) => {
+    expect(() => readEnv({ ...production, DATABASE_URL: url })).toThrow(message);
+  });
+
+  it("refuses to run with the owner URL in the app's environment", () => {
+    expect(() => readEnv({ ...production, MIGRATE_DATABASE_URL: "postgresql://gedp:p@h/db" })).toThrow(
+      /MIGRATE_DATABASE_URL: the owner URL must not reach the running app/,
+    );
+    // Development keeps it next to the app URL; only production is strict.
+    expect(() => readEnv({ ...valid, MIGRATE_DATABASE_URL: "postgresql://gedp:p@h/db" })).not.toThrow();
+  });
+
+  it("keeps a malformed user part in the aggregated error instead of a bare URIError", () => {
+    expect(() =>
+      readEnv({ ...production, DATABASE_URL: "postgresql://gedp%zz:p@h/db", AUTH_SECRET: "short" }),
+    ).toThrow(/Invalid environment:[\s\S]*AUTH_SECRET[\s\S]*percent-encoding/);
+  });
+
+  it("lists the role problem together with the other production problems", () => {
+    expect(() =>
+      readEnv({ ...production, DATABASE_URL: "postgresql://gedp:p@h/db", AUTH_SECRET: "short" }),
+    ).toThrow(/AUTH_SECRET[\s\S]*DATABASE_URL: the app must connect as the least-privilege role "gedp_app"/);
+  });
+
+  it("leaves development and test free to use any role", () => {
+    const owner = "postgresql://gedp:p@localhost:5432/gedp";
+    expect(readEnv({ ...valid, DATABASE_URL: owner }).DATABASE_URL).toBe(owner);
+    expect(readEnv({ ...valid, NODE_ENV: "test", DATABASE_URL: owner }).DATABASE_URL).toBe(owner);
+  });
+
+  it("never echoes the password in the error", () => {
+    expect(() => readEnv({ ...production, DATABASE_URL: "postgresql://postgres:s3cr3t-pw@h/db" })).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining("s3cr3t-pw") }),
+    );
+  });
+});
+
+describe("databaseRole", () => {
+  it("reads the role, strips the pooler's project suffix and decodes it", () => {
+    expect(databaseRole("postgresql://gedp_app:p@h/db")).toBe("gedp_app");
+    expect(databaseRole(`postgresql://gedp_app.${REF}:p@h/db`)).toBe("gedp_app");
+    // Not a 20-character project ref: on a direct connection the whole name is the role.
+    expect(databaseRole("postgresql://gedp_app.ref123:p@h/db")).toBe("gedp_app.ref123");
+    expect(databaseRole("postgresql://gedp%5Fapp:p@h/db")).toBe("gedp_app");
+    expect(databaseRole("postgresql://h/db")).toBeNull();
   });
 });
 
