@@ -1484,6 +1484,12 @@
     "notFound": "Nie znaleziono strony",
     "notFoundDescription": "Strona nie istnieje albo nie masz do niej dostępu.",
     "forbidden": "Nie masz uprawnień do tej operacji.",
+    "forbiddenTitle": "Brak dostępu",
+    "forbiddenDescription": "Ta część aplikacji jest dostępna tylko dla administratorów HR. Jeśli potrzebujesz dostępu, skontaktuj się z działem HR.",
+    "serverError": "Coś poszło nie tak",
+    "serverErrorDescription": "Nie udało się wyświetlić tej strony. Spróbuj ponownie za chwilę. Jeśli błąd się powtarza, zgłoś go, podając numer błędu.",
+    "retry": "Spróbuj ponownie",
+    "reference": "Numer błędu: {digest}",
     "backHome": "Wróć na stronę główną"
   },
   "hrCorrection": {

@@ -368,11 +368,23 @@ test.describe("[WF] document workflow for the four roles", () => {
     for (const intruder of [team.peer, peerManager]) {
       const page = await signInAs(intruder);
       await page.goto(url);
-      await expect(page.getByText("This page could not be found.")).toBeVisible();
+      // The branded, localized 404 (src/app/[locale]/not-found.tsx), in Polish by default.
+      await expect(page.getByRole("heading", { level: 1, name: "Nie znaleziono strony" })).toBeVisible();
       await expect(page.getByText(team.employee.name)).toHaveCount(0);
       await expect(page.getByText(doc.performanceGoalTitle)).toHaveCount(0);
     }
     expect(await documentStatus(doc.documentId)).toBe("DO_WALIDACJI");
+  });
+
+  test("4b) a non-HR person gets HTTP 403 and the branded 403 page on every admin URL", async ({ signInAs }) => {
+    const team = await teamFor("urlTampering");
+    const page = await signInAs(team.peer);
+    // The HR gate runs before the response streams, so the status code is real, not a streamed 200.
+    for (const url of ["/admin", "/admin/import", "/admin/employees", "/admin/documents"]) {
+      const response = await page.goto(url);
+      expect(response?.status(), url).toBe(403);
+      await expect(page.getByRole("heading", { level: 1, name: "Brak dostępu" })).toBeVisible();
+    }
   });
 
   test("5) N+2 sees the document but cannot validate it", async ({ signInAs }) => {

@@ -1,0 +1,17 @@
+{
+  "_comment": "Strings for src/app/global-error.tsx only. That page replaces the root layout, so next-intl is not available and the full catalogs are too large for a client chunk. Each value must equal the same key under errors.* in pl.json / en.json (checked by src/i18n/messages.test.ts).",
+  "pl": {
+    "serverError": "Coś poszło nie tak",
+    "serverErrorDescription": "Nie udało się wyświetlić tej strony. Spróbuj ponownie za chwilę. Jeśli błąd się powtarza, zgłoś go, podając numer błędu.",
+    "retry": "Spróbuj ponownie",
+    "reference": "Numer błędu: {digest}",
+    "backHome": "Wróć na stronę główną"
+  },
+  "en": {
+    "serverError": "Something went wrong",
+    "serverErrorDescription": "This page could not be displayed. Please try again in a moment. If the error keeps coming back, report it with the error reference.",
+    "retry": "Try again",
+    "reference": "Error reference: {digest}",
+    "backHome": "Back to home"
+  }
+}

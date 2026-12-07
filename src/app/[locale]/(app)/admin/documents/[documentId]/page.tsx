@@ -23,8 +23,9 @@ import { BhpCorrection } from "./bhp-correction";
 // HR panel, one document (HR-07): any employee's document of any cycle, every part, with HR
 // correction in every status. Each goal opens its Part 2 / Part 3 window in HR mode (content only
 // plus the required reason); the BHP commitment has its own correction window. The status does
-// not change here ("Cofnij status" is on the list). HR only: anyone else gets the 403 boundary of
-// /admin/documents; a missing document is 404. Every Server Action re-checks HR on the live row.
+// not change here ("Cofnij status" is on the list). HR only: anyone else gets the 403 page
+// ([locale]/forbidden.tsx); a missing document is 404. Every Server Action re-checks HR on the
+// live row.
 
 type Props = { params: Promise<{ documentId: string }> };
 

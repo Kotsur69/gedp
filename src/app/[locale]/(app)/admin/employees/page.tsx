@@ -14,7 +14,7 @@ import { EmployeeTable } from "./employee-table";
 import { OptionLists } from "./option-lists";
 
 // HR panel, employees (HR-04): searchable, filterable list + edit window. HR only: anyone else gets
-// the 403 boundary (forbidden.tsx). The filters live in the URL (GET form), so a filtered list can
+// the 403 boundary ([locale]/forbidden.tsx). The filters live in the URL (GET form), so a filtered list can
 // be bookmarked and works without JavaScript. The Server Action checks HR again on every save.
 
 type SearchParams = Record<string, string | string[] | undefined>;

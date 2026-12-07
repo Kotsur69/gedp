@@ -8,7 +8,7 @@ import { db } from "@/server/db";
 
 // Which main tabs a person sees (HOME-12). Decided on the server from live data, never from
 // anything the browser sends. Hiding a tab is not access control: each restricted page also calls
-// requireTab(), so typing /admin as a non-HR person gives 404.
+// requireTab() or, on /admin, forbidden() (HTTP 403 from src/server/admin-gate.ts).
 
 export interface ShellRoles {
   isHrAdmin: boolean;

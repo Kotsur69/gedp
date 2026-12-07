@@ -1,22 +1,13 @@
 import type { Metadata } from "next";
-import localFont from "next/font/local";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { type ReactNode, Suspense } from "react";
-import { getLocale, getTranslations } from "next-intl/server";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { LOCALES } from "@/i18n/config";
 import { resolveTheme, THEME_COOKIE } from "@/theme/config";
+import { gilroy } from "../fonts";
 import "../globals.css";
-
-// Gilroy: ArcelorMittal brand typeface (Branding/fonts). Regular for text, SemiBold for headings.
-const gilroy = localFont({
-  variable: "--font-gilroy",
-  display: "swap",
-  src: [
-    { path: "../fonts/Gilroy-Regular.woff2", weight: "400", style: "normal" },
-    { path: "../fonts/Gilroy-SemiBold.woff2", weight: "600", style: "normal" },
-  ],
-});
 
 // Both languages are known routes; proxy.ts picks the language from the cookie.
 export function generateStaticParams() {
@@ -41,13 +32,16 @@ export default function RootLayout({ children }: LayoutProps<"/[locale]">) {
 
 async function RootDocument({ children }: { children: ReactNode }) {
   await connection();
-  const [locale, store] = await Promise.all([getLocale(), cookies()]);
+  const [locale, store, messages] = await Promise.all([getLocale(), cookies(), getMessages()]);
   // The theme comes from the cookie on the server, so the first paint is already right (no flash).
   // The switcher sets the same attribute after hydration and saves the cookie, so they stay equal.
   const theme = resolveTheme(store.get(THEME_COOKIE)?.value);
   return (
     <html lang={locale} data-theme={theme} className={`${gilroy.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col font-sans">{children}</body>
+      <body className="flex min-h-full flex-col font-sans">
+        {/* Only the errors namespace reaches the client: error.tsx is a Client Component. */}
+        <NextIntlClientProvider messages={{ errors: messages.errors }}>{children}</NextIntlClientProvider>
+      </body>
     </html>
   );
 }

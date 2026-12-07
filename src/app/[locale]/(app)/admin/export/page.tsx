@@ -13,7 +13,7 @@ import { ExportForm } from "./export-form";
 
 // HR panel, data export (HR-08 + HR-12): pick the data, the year and the people, see how many people
 // and records that is, then download .xlsx or CSV. HR only: anyone else gets the 403 boundary
-// (forbidden.tsx). The Server Actions check HR again and audit every download.
+// ([locale]/forbidden.tsx). The Server Actions check HR again and audit every download.
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations();

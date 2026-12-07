@@ -11,7 +11,7 @@ import { ImportTabs } from "./import-tabs";
 
 // HR import of the employee structure (HR-01..03): upload -> preview diff -> confirm or reject.
 // The second tab, goals and documents (HR-11, HR-12), lives in ./goals.
-// HR only: anyone else gets the 403 boundary (forbidden.tsx). The Server Actions check HR again,
+// HR only: anyone else gets the 403 boundary ([locale]/forbidden.tsx). The Server Actions check HR again,
 // so the screen is never the only gate. Plain layout for now; the design pass comes with the shell.
 
 const BYTES_PER_MB = 1024 * 1024;

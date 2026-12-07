@@ -1484,6 +1484,12 @@
     "notFound": "Page not found",
     "notFoundDescription": "The page does not exist or you do not have access to it.",
     "forbidden": "You are not allowed to do this.",
+    "forbiddenTitle": "No access",
+    "forbiddenDescription": "This part of the application is for HR administrators only. If you need access, contact HR.",
+    "serverError": "Something went wrong",
+    "serverErrorDescription": "This page could not be displayed. Please try again in a moment. If the error keeps coming back, report it with the error reference.",
+    "retry": "Try again",
+    "reference": "Error reference: {digest}",
     "backHome": "Back to home"
   },
   "hrCorrection": {

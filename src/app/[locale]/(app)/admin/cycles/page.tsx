@@ -16,7 +16,7 @@ import { NewCycleForm } from "./new-cycle-form";
 
 // HR panel, cycles (HR-05): every cycle with its status and goal-setting dates, and "Nowy cykl"
 // (by default next year as a copy of the newest cycle). HR only: anyone else gets the 403
-// boundary (forbidden.tsx); every Server Action checks HR again.
+// boundary ([locale]/forbidden.tsx); every Server Action checks HR again.
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations();

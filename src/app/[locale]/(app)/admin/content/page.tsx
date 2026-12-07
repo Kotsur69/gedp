@@ -15,7 +15,7 @@ import { ContentBlockForm, type ContentVariant } from "./content-block-form";
 
 // HR panel, content (HR-06, HOME-02/11/16): the start announcement, the start page intro text and
 // the header link addresses, each in PL and EN, published as new versions. HR only: anyone else
-// gets the 403 boundary (forbidden.tsx); the Server Action checks HR again.
+// gets the 403 boundary ([locale]/forbidden.tsx); the Server Action checks HR again.
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations();

@@ -12,8 +12,8 @@ import { GoalsImportScreen } from "../goals-import-screen";
 import { ImportTabs } from "../import-tabs";
 
 // HR import, tab "Cele i dokumenty" (HR-11, HR-12): choose the scope, upload the workbook, preview the
-// diff, confirm or reject. HR only: anyone else gets the 403 boundary of the import page
-// (../forbidden.tsx). The Server Actions check HR again, so the screen is never the only gate.
+// diff, confirm or reject. HR only: anyone else gets the 403 page ([locale]/forbidden.tsx). The
+// Server Actions check HR again, so the screen is never the only gate.
 
 const BYTES_PER_MB = 1024 * 1024;
 

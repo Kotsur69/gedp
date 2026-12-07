@@ -42,7 +42,7 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {
-    // forbidden() -> 403 boundary for role-restricted screens (HR import).
+    // forbidden() -> [locale]/forbidden.tsx on every /admin screen (HTTP 403: proxy.ts + src/server/admin-gate.ts).
     authInterrupts: true,
     serverActions: {
       // HR import uploads files up to MAX_IMPORT_FILE_BYTES (10 MB, src/server/import/table.ts)

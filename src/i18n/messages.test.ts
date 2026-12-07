@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createTranslator, type IntlError } from "next-intl";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
+import globalError from "../../messages/global-error.json";
 import { LOCALES } from "./config";
 
 type Tree = { [key: string]: string | Tree };
@@ -116,6 +117,16 @@ describe("glossary / messages (NFR-01, NFR-02)", () => {
     ];
     for (const locale of LOCALES) {
       expect(required.filter((key) => !flat[locale].has(key)), locale).toEqual([]);
+    }
+  });
+
+  it("global-error.json repeats the errors.* texts of both catalogs word for word", () => {
+    for (const locale of LOCALES) {
+      const own = globalError[locale];
+      expect(Object.keys(own).length, locale).toBeGreaterThan(0);
+      for (const [key, text] of Object.entries(own)) {
+        expect(text, `${locale}: errors.${key}`).toBe(flat[locale].get(`errors.${key}`));
+      }
     }
   });
 

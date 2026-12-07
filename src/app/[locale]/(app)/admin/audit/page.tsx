@@ -14,7 +14,7 @@ import { AuditPagination } from "./audit-pagination";
 import { EmployeeDataExport } from "./employee-data-export";
 
 // HR panel, audit log (HR-09 + SEC-04 export): who changed what, when, about whom, with the before /
-// after of every change. HR only: anyone else gets the 403 boundary (forbidden.tsx). READ-ONLY: the
+// after of every change. HR only: anyone else gets the 403 boundary ([locale]/forbidden.tsx). READ-ONLY: the
 // page renders entries and has no way to change one (the database also revokes UPDATE / DELETE on
 // audit_log). Filters live in the URL (GET form). When the "affected employee" filter names a real
 // person, HR can export all of that person's data (GDPR access request) - itself an audited action.

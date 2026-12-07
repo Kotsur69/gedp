@@ -2,7 +2,8 @@ import type { NextAuthConfig } from "next-auth";
 import { readAuthSettings } from "@/server/auth-settings";
 
 // Shared Auth.js config WITHOUT providers that touch the database, so proxy.ts can use it
-// (proxy validates the session cookie and slides its expiry; it never queries Postgres).
+// (proxy validates the session cookie and slides its expiry; its only Postgres read is the /admin
+// status gate in src/server/admin-gate.ts).
 // Reading the settings here makes a misconfiguration fail at startup.
 export const authSettings = readAuthSettings(process.env);
 
