@@ -203,7 +203,9 @@
     "addGoal": "Dodaj cel",
     "copyFromLastYear": "Kopiuj cele z poprzedniego roku",
     "saveAndClose": "Zapisz i zamknij",
-    "addToPlan": "Dodaj do planu",
+    "savedAsDraft": "„{name}” zapisano jako szkic.",
+    "draftMissingFields": "Aby cel trafił do planu, uzupełnij lub popraw: {fields}.",
+    "draftPlanFull": "Plan ma już tyle celów, na ile pozwala ten cykl – zwolnij miejsce, aby dodać ten cel.",
     "cancelGoal": "Anuluj cel",
     "deleteGoal": "Usuń cel",
     "deleteConfirm": "Czy na pewno usunąć ten cel?",
@@ -322,9 +324,8 @@
     "notSet": "—",
     "progressValue": "Postęp: {progress}",
     "requiredMark": "(pole obowiązkowe)",
-    "requiredLegend": "Pola oznaczone * są wymagane, aby dodać cel do planu. Szkic zapiszesz z samym tytułem.",
-    "addToPlanBlocked": "Uzupełnij poprawnie wszystkie wymagane pola, aby dodać cel do planu.",
-    "planFull": "Ten cykl pozwala na najwyżej {max, plural, one {# cel wydajnościowy} few {# cele wydajnościowe} other {# celów wydajnościowych}} w planie i plan ma już tyle celów. Nowy cel możesz zapisać jako szkic.",
+    "requiredLegend": "Pola oznaczone * są wymagane, aby cel trafił do planu: gdy wszystkie są uzupełnione, „Zapisz i zamknij” doda go do planu. Szkic zapiszesz z samym tytułem.",
+    "planFull": "Ten cykl pozwala na najwyżej {max, plural, one {# cel wydajnościowy} few {# cele wydajnościowe} other {# celów wydajnościowych}} w planie i plan ma już tyle celów. Nowy cel zapisze się jako szkic.",
     "weightTotal": "Łączna waga celów w planie razem z tym celem: {weight}%",
     "weightTotalOk": "Wagi celów w planie sumują się do 100%.",
     "weightTotalMissing": "Do 100% brakuje {weight} pkt proc.",
@@ -426,7 +427,7 @@
     "competencyOther": "Inna – wpisz własną",
     "progressValue": "Postęp: {progress}",
     "requiredMark": "(pole obowiązkowe)",
-    "requiredLegend": "Pola oznaczone * są wymagane, aby dodać cel do planu.",
+    "requiredLegend": "Pola oznaczone * są wymagane, aby cel trafił do planu: gdy wszystkie są uzupełnione, „Zapisz i zamknij” doda go do planu.",
     "fieldHints": {
       "competency": "Wybierz kompetencję z katalogu na ten rok lub wpisz własną",
       "competencyCustom": "Nazwij kompetencję, której nie ma w katalogu",
@@ -469,7 +470,7 @@
       "FORBIDDEN": "Nie masz uprawnień do tej operacji.",
       "FAILED": "Nie udało się zapisać. Spróbuj ponownie."
     },
-    "planFull": "Ten cykl pozwala na najwyżej {max, plural, one {# cel rozwojowy} few {# cele rozwojowe} other {# celów rozwojowych}} w planie i plan ma już tyle celów. Nowy cel możesz zapisać jako szkic.",
+    "planFull": "Ten cykl pozwala na najwyżej {max, plural, one {# cel rozwojowy} few {# cele rozwojowe} other {# celów rozwojowych}} w planie i plan ma już tyle celów. Nowy cel zapisze się jako szkic.",
     "listHeading": "Moje cele rozwojowe"
   },
   "workflow": {

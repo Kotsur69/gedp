@@ -21,7 +21,8 @@ import {
 // State and live validation of the Part 2 form (G2-21, G2-22, G2-23). Every check runs the shared
 // zod schema on each render, so the form and the server agree:
 // - an error shows once its field has been left (blur), or for every field after a refused save;
-// - "Dodaj do planu" is allowed only while the full PLAN validation passes;
+// - live errors follow the full PLAN validation, so they say what the plan still needs (v2-08: the
+//   server puts the goal into the plan once it passes);
 // - errors the server returned stay until that field changes;
 // - the plan weight total follows the weight being typed.
 
@@ -31,7 +32,6 @@ export interface GoalFormState {
   payload: ReturnType<typeof toPayload>;
   /** What the form shows now. */
   errors: GoalFieldErrors;
-  canAddToPlan: boolean;
   planWeight: number;
   isDirty: boolean;
   change: (next: PerformanceGoalFormValues) => void;
@@ -76,7 +76,6 @@ export function useGoalForm(
     values,
     payload,
     errors,
-    canAddToPlan: planCheck.success,
     planWeight: planWeightWithGoal(goals, goal?.id ?? null, payload.weight),
     isDirty: JSON.stringify(values) !== JSON.stringify(initialValues),
     change: (next) => {

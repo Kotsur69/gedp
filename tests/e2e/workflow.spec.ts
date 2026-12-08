@@ -152,12 +152,12 @@ async function fillPart2(page: Page, title: string): Promise<void> {
   // Target type defaults to "Tekst", so the target is free text.
   await dialog.locator("#performance-goal-target").fill("Poniżej 30 minut na przezbrojenie");
   await dialog.locator("#performance-goal-measures").fill("Średni czas przezbrojenia z raportu zmianowego");
-  // v2-06: "Od" and "Do" are both required to add to the plan. Each calendar opens on a day inside the
+  // v2-06: "Od" and "Do" are both required for the plan. Each calendar opens on a day inside the
   // cycle year; taking that same day for both is a valid one-day range on any run date.
   await dialog.locator("#performance-goal-weight").fill("100");
-  const addToPlan = dialog.getByRole("button", { name: "Dodaj do planu" });
+  // v2-08: one "Zapisz i zamknij" - a complete goal goes into the plan by itself.
+  await expect(dialog.getByRole("button", { name: "Dodaj do planu" })).toHaveCount(0);
   for (const field of ["startDate", "dueDate"] as const) {
-    await expect(addToPlan).toBeDisabled();
     const picker = dialog.locator(`#performance-goal-${field}`);
     await picker.click();
     await expect(dialog.locator("[role=grid] button:focus")).toHaveCount(1);
@@ -165,8 +165,7 @@ async function fillPart2(page: Page, title: string): Promise<void> {
     await expect(picker).not.toContainText("Wybierz datę");
   }
 
-  await expect(addToPlan).toBeEnabled();
-  await addToPlan.click();
+  await dialog.getByRole("button", { name: "Zapisz i zamknij" }).click();
   await expect(dialog).toBeHidden();
   const card = page.getByRole("article").filter({ hasText: title });
   await expect(card).toContainText("Dodany do planu");
@@ -193,9 +192,12 @@ async function fillPart3(page: Page, actionTitle: string, typedCompetency?: stri
   const year = await openCycleYear();
   await dialog.locator("#development-goal-startDate").fill(`${year}-03-01`);
   await dialog.locator("#development-goal-endDate").fill(`${year}-06-30`);
-  await dialog.getByRole("button", { name: "Dodaj do planu" }).click();
+  await dialog.getByRole("button", { name: "Zapisz i zamknij" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("button", { name: `Otwórz cel: ${typedCompetency ?? "Innowacyjność"}` })).toBeVisible();
+  // The development card is titled by the competency (the action title is not on the card).
+  const competencyName = typedCompetency ?? "Innowacyjność";
+  await expect(page.getByRole("article").filter({ hasText: competencyName })).toContainText("Dodany do planu");
+  await expect(page.getByRole("button", { name: `Otwórz cel: ${competencyName}` })).toBeVisible();
 }
 
 /** Counts the Server Action calls the page sends from now on (a blocked save sends none). */

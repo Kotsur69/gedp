@@ -3,20 +3,20 @@
 import { useEffect, useRef, useState, useTransition, type ReactNode, type RefObject, type SyntheticEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { CorrectionReasonField } from "@/components/goals/correction-reason-field";
-import { GoalActionButton } from "@/components/goals/goal-action-button";
 import {
   developmentGoalFieldErrors,
   developmentGoalSchema,
   type DevelopmentGoalContext,
+  type DevelopmentGoalField,
   type GoalSaveMode,
 } from "@/domain/development-goal";
-import { countInPlan, isPlanFull } from "@/domain/performance-goal";
 import {
   isHrCorrectionReasonErrorCode,
   parseHrCorrectionReason,
   type GoalEditor,
   type HrCorrectionReasonErrorCode,
 } from "@/domain/hr-correction";
+import type { GoalDraftReason } from "@/domain/performance-goal";
 import type { Locale } from "@/i18n/config";
 import {
   cancelDevelopmentGoalAction,
@@ -53,7 +53,6 @@ const TITLE_ID = "development-goal-dialog-title";
 const ERROR_ID = "development-goal-dialog-error";
 const CONFIRM_NO_ID = "development-goal-dialog-no";
 const REASON_ID = "development-goal-dialog-reason";
-const PLAN_HINT_ID = "development-goal-dialog-plan-hint";
 
 /** Asked on Escape; returns true when the body handled it (unsaved edits -> discard question). */
 type CancelRequest = () => boolean;
@@ -70,7 +69,25 @@ type DialogProps = {
    * for the required correction reason.
    */
   editor?: GoalEditor;
+  /** v2-08: the owner's save kept a draft; the list shows why (missing fields or a full plan). */
+  onDraftSaved?: (notice: string) => void;
   onClosed: () => void;
+};
+
+type GoalPayload = ReturnType<typeof toPayload>;
+
+/** The form label each field is named by in the "saved as a draft" notice (the dates share one). */
+const NOTICE_LABEL: Readonly<
+  Record<DevelopmentGoalField, "competency" | "developmentArea" | "actionTitle" | "actionDescription" | "period" | "progress">
+> = {
+  competencyId: "competency",
+  competencyCustom: "competency",
+  developmentAreaId: "developmentArea",
+  actionTitle: "actionTitle",
+  actionDescription: "actionDescription",
+  startDate: "period",
+  endDate: "period",
+  progress: "progress",
 };
 
 export function DevelopmentGoalDialog({ target, onClosed, ...rest }: DialogProps) {
@@ -126,7 +143,8 @@ type BodyProps = Omit<DialogProps, "target" | "onClosed"> & {
 };
 
 function DialogBody(props: BodyProps) {
-  const { target, goals, context, documentId, canChange, wasSent, editor = "owner", cancelRequestRef, requestClose } = props;
+  const { target, goals, context, documentId, canChange, wasSent, editor = "owner", cancelRequestRef, requestClose, onDraftSaved } =
+    props;
   const isValidator = editor === "validator";
   const isHr = editor === "hr";
   const t = useTranslations("developmentGoals");
@@ -135,10 +153,6 @@ function DialogBody(props: BodyProps) {
   const locale = useLocale() as Locale;
   const goal = target.kind === "create" ? null : (goals.find((candidate) => candidate.id === target.goalId) ?? null);
   const [mode, setMode] = useState<Mode>(target.kind === "create" ? "edit" : target.kind);
-  // v2-05: a goal not yet in the plan cannot enter a plan holding the cycle's maximum (the server
-  // refuses it too). The validator and HR never add to the plan.
-  const isPlanAtMax =
-    goal?.state !== "W_PLANIE" && editor === "owner" && isPlanFull(countInPlan(goals), context.maxGoalsInPlan);
   const [initialValues, setInitialValues] = useState(() => toFormValues(goal));
   const [values, setValues] = useState<GoalFormValues>(initialValues);
   const [fieldErrors, setFieldErrors] = useState<GoalFieldErrors>({});
@@ -186,7 +200,8 @@ function DialogBody(props: BodyProps) {
     focusRequestRef.current = first ? errorFocusId(first, values) : hasBanner ? ERROR_ID : null;
   };
 
-  const run = (action: () => Promise<DevelopmentGoalActionResult>) => {
+  /** `noticeName`: the goal's name for the "saved as a draft" notice (owner saves only). */
+  const run = (action: () => Promise<DevelopmentGoalActionResult>, noticeName?: string) => {
     setActionError(null);
     startTransition(async () => {
       let result: DevelopmentGoalActionResult;
@@ -198,7 +213,10 @@ function DialogBody(props: BodyProps) {
         focusRequestRef.current = ERROR_ID;
         return;
       }
-      if (result.ok) return requestClose();
+      if (result.ok) {
+        if (noticeName !== undefined && result.draftReason) onDraftSaved?.(draftNoticeText(noticeName, result.draftReason));
+        return requestClose();
+      }
       if (isHrCorrectionReasonErrorCode(result.code)) {
         setReasonError(result.code);
         focusRequestRef.current = REASON_ID;
@@ -209,15 +227,31 @@ function DialogBody(props: BodyProps) {
     });
   };
 
-  const handleSave = (requested: GoalSaveMode) => {
+  /** v2-08: the "saved as a draft" notice, from the reason the server gave (fresh limits, not the page's). */
+  const draftNoticeText = (name: string, reason: GoalDraftReason<DevelopmentGoalField>): string => {
+    const missing = FIELD_ORDER.filter((field) => reason.fields.includes(field));
+    const labels = [...new Set(missing.map((field) => t(`fields.${NOTICE_LABEL[field]}`)))];
+    const parts = [tCentre("savedAsDraft", { name })];
+    if (labels.length > 0) parts.push(tCentre("draftMissingFields", { fields: labels.join(", ") }));
+    if (reason.isPlanFull) parts.push(tCentre("draftPlanFull"));
+    return parts.join(" ");
+  };
+
+  /** The name the notice uses: the competency the payload names (typed or from the catalogue). */
+  const noticeNameOf = (payload: GoalPayload): string => {
+    const competency = { competencyId: payload.competencyId, competencyCustom: payload.competencyCustom?.trim() || null };
+    return competencyName(competency, context.competencies, locale) ?? t("noCompetency");
+  };
+
+  // v2-08: one "Zapisz i zamknij". A goal already in the plan stays there, so it is checked like the
+  // plan; any other goal only needs to be a valid draft, and the server puts it into the plan when
+  // every plan rule passes and the plan has room (AUTO).
+  const handleSave = () => {
     if (documentId === null || isPending) return;
-    // The hint next to the button already says why; a press changes nothing.
-    if (requested === "PLAN" && isPlanAtMax) return;
-    // A goal already in the plan stays there, so its save is checked like "Dodaj do planu".
-    const saveMode: GoalSaveMode = goal?.state === "W_PLANIE" ? "PLAN" : requested;
+    const checkMode: GoalSaveMode = goal?.state === "W_PLANIE" ? "PLAN" : "DRAFT";
     const payload = toPayload(values);
     // Quick feedback with the same schema the server runs again.
-    const parsed = developmentGoalSchema(saveMode, context).safeParse(payload);
+    const parsed = developmentGoalSchema(checkMode, context).safeParse(payload);
     // HR-07: the reason is checked in the same pass, so both kinds of errors show at once.
     const parsedReason = isHr ? parseHrCorrectionReason(reason) : null;
     setReasonError(parsedReason && !parsedReason.ok ? parsedReason.code : null);
@@ -235,9 +269,9 @@ function DialogBody(props: BodyProps) {
       // WF-04: the validator's save never changes the goal's state, so it sends no mode.
       if (goal && isValidator) return updateDevelopmentGoalAsValidatorAction({ goalId: goal.id, goal: payload });
       return goal
-        ? updateDevelopmentGoalAction({ goalId: goal.id, mode: saveMode, goal: payload })
-        : createDevelopmentGoalAction({ documentId, mode: saveMode, goal: payload });
-    });
+        ? updateDevelopmentGoalAction({ goalId: goal.id, mode: "AUTO", goal: payload })
+        : createDevelopmentGoalAction({ documentId, mode: "AUTO", goal: payload });
+    }, editor === "owner" ? noticeNameOf(payload) : undefined);
   };
 
   // Edit starts from the goal as it is now, not as it was when the window opened.
@@ -278,9 +312,8 @@ function DialogBody(props: BodyProps) {
   const heading = goal ? (competency ?? t("noCompetency")) : t("newGoal");
   const errorKey: ActionErrorKey = actionError && isActionErrorKey(actionError) ? actionError : "INVALID_INPUT";
   const mayChange = canChange && documentId !== null && goal?.state !== "ANULOWANY";
-  // The validator and HR only change content: no "Dodaj do planu", no "Anuluj cel".
+  // The validator and HR only change content: no "Anuluj cel", and their saves keep the goal's state.
   const isContentOnly = editor !== "owner";
-  const mayAddToPlan = goal?.state !== "W_PLANIE" && !isContentOnly;
   const confirmText = {
     confirmDelete: tCentre("deleteConfirm"),
     confirmCancel: tCentre("cancelConfirm"),
@@ -332,11 +365,6 @@ function DialogBody(props: BodyProps) {
       </div>
 
       <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-line px-6 py-4 sm:px-8">
-        {mode === "edit" && mayAddToPlan && isPlanAtMax && (
-          <p id={PLAN_HINT_ID} className="mr-auto max-w-sm text-sm text-ink-soft">
-            {t("planFull", { max: context.maxGoalsInPlan ?? 0 })}
-          </p>
-        )}
         {mode === "view" && (
           <>
             {mayChange && wasSent && !isContentOnly && (
@@ -355,23 +383,9 @@ function DialogBody(props: BodyProps) {
             <ActionButton variant="secondary" onClick={handleCancelEdit} isBusy={isPending}>
               {tCommon("cancel")}
             </ActionButton>
-            <ActionButton
-              variant={mayAddToPlan ? "secondary" : "primary"}
-              onClick={() => handleSave("DRAFT")}
-              isBusy={isPending}
-            >
+            <ActionButton onClick={handleSave} isBusy={isPending}>
               {isPending ? t("saving") : tCentre("saveAndClose")}
             </ActionButton>
-            {mayAddToPlan && (
-              <GoalActionButton
-                onClick={() => handleSave("PLAN")}
-                isBusy={isPending}
-                isDisabled={isPlanAtMax}
-                describedBy={isPlanAtMax ? PLAN_HINT_ID : undefined}
-              >
-                {tCentre("addToPlan")}
-              </GoalActionButton>
-            )}
           </>
         )}
         {mode !== "view" && mode !== "edit" && (

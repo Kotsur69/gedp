@@ -203,7 +203,9 @@
     "addGoal": "Add goal",
     "copyFromLastYear": "Copy goals from last year",
     "saveAndClose": "Save and close",
-    "addToPlan": "Add to plan",
+    "savedAsDraft": "“{name}” was saved as a draft.",
+    "draftMissingFields": "To put it in the plan, fill in or correct: {fields}.",
+    "draftPlanFull": "The plan already holds as many goals as this cycle allows – free a place to add this goal.",
     "cancelGoal": "Cancel goal",
     "deleteGoal": "Delete goal",
     "deleteConfirm": "Delete this goal?",
@@ -322,9 +324,8 @@
     "notSet": "—",
     "progressValue": "Progress: {progress}",
     "requiredMark": "(required field)",
-    "requiredLegend": "Fields marked * are required to add the goal to the plan. A draft needs only a title.",
-    "addToPlanBlocked": "Fill in every required field correctly to add the goal to the plan.",
-    "planFull": "This cycle allows at most {max, plural, one {# performance goal} other {# performance goals}} in the plan, and the plan already holds that many. You can save a new goal as a draft.",
+    "requiredLegend": "Fields marked * are required for the plan: once all are filled in, “Save and close” adds the goal to the plan. A draft needs only a title.",
+    "planFull": "This cycle allows at most {max, plural, one {# performance goal} other {# performance goals}} in the plan, and the plan already holds that many. A new goal will be saved as a draft.",
     "weightTotal": "Total weight of goals in the plan, including this goal: {weight}%",
     "weightTotalOk": "The weights of the goals in the plan add up to 100%.",
     "weightTotalMissing": "{weight} percentage points short of 100%.",
@@ -426,7 +427,7 @@
     "competencyOther": "Other – type your own",
     "progressValue": "Progress: {progress}",
     "requiredMark": "(required field)",
-    "requiredLegend": "Fields marked * are required to add the goal to the plan.",
+    "requiredLegend": "Fields marked * are required for the plan: once all are filled in, “Save and close” adds the goal to the plan.",
     "fieldHints": {
       "competency": "Choose a competency from this year's catalogue or type your own",
       "competencyCustom": "Name a competency that is not in the catalogue",
@@ -469,7 +470,7 @@
       "FORBIDDEN": "You are not allowed to do this.",
       "FAILED": "Saving failed. Please try again."
     },
-    "planFull": "This cycle allows at most {max, plural, one {# development goal} other {# development goals}} in the plan, and the plan already holds that many. You can save a new goal as a draft.",
+    "planFull": "This cycle allows at most {max, plural, one {# development goal} other {# development goals}} in the plan, and the plan already holds that many. A new goal will be saved as a draft.",
     "listHeading": "My development goals"
   },
   "workflow": {

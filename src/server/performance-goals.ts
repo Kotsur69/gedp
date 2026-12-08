@@ -4,17 +4,21 @@ import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import type { CycleStatus, DocumentStatus } from "@/generated/prisma/enums";
 import {
   DEFAULT_TARGET_TYPE_CODE,
-  GOAL_SAVE_MODES,
+  GOAL_SAVE_REQUESTS,
+  issueFields,
   goalIssues,
   isPlanFull,
   performanceGoalCounters,
   performanceGoalSchema,
   progressFromPercent,
   progressToPercent,
+  type GoalField,
   type GoalFieldIssue,
   type GoalInputErrorCode,
   type GoalProgress,
   type GoalSaveMode,
+  type GoalDraftReason,
+  type GoalSaveRequest,
   type CycleGoalLimits,
   type PerformanceGoalContext,
   type PerformanceGoalCounters,
@@ -51,6 +55,7 @@ import { ForbiddenError, NotFoundError, requireDocumentPermission, type Viewer }
 //   W_PLANIE ("Dodaj do planu"). v2-05: PLAN refuses a weight below the cycle's minimum
 //   (WEIGHT_BELOW_MIN), and a goal entering the plan is refused once the plan holds the cycle's
 //   maximum (GOALS_MAX_REACHED). Both read the cycle row the document lock holds FOR SHARE.
+//   AUTO (v2-08, the form's single "Zapisz i zamknij") picks PLAN when that would pass, else DRAFT.
 // - delete: only while the document has never been sent (G2-25). Once sent, N+1 has seen the plan,
 //   so a goal can only be cancelled.
 // - cancel ("Anuluj cel"): only after the document has been sent; the goal stays as ANULOWANY.
@@ -73,7 +78,7 @@ const MAX_INT4 = 2_147_483_647;
 /** [ZAŁ] Upper bound per document (Q-03 asks HR for the real maximum); counts cancelled goals too. */
 export const MAX_GOALS_PER_DOCUMENT = 50;
 const dbIdSchema = z.number().int().min(1).max(MAX_INT4);
-const saveModeSchema = z.enum(GOAL_SAVE_MODES);
+const saveModeSchema = z.enum(GOAL_SAVE_REQUESTS);
 
 export const createGoalInputSchema = z
   .object({ documentId: dbIdSchema, mode: saveModeSchema, goal: z.unknown() })
@@ -397,12 +402,52 @@ function writeContext(
   };
 }
 
-/** v2-05: "Dodaj do planu" for a goal not yet in the plan, refused once the plan holds the maximum. */
-async function assertPlanHasRoom(tx: Tx, documentId: number, limits: CycleGoalLimits): Promise<void> {
-  if (limits.maxPerformanceGoals === null) return;
+/** v2-05: the plan has room for one more goal (the cycle's maximum not reached). */
+async function planHasRoom(tx: Tx, documentId: number, limits: CycleGoalLimits): Promise<boolean> {
+  if (limits.maxPerformanceGoals === null) return true;
   const inPlan = await tx.performanceGoal.count({ where: { documentId, state: "W_PLANIE" } });
-  if (isPlanFull(inPlan, limits.maxPerformanceGoals)) throw new PerformanceGoalError("GOALS_MAX_REACHED");
+  return !isPlanFull(inPlan, limits.maxPerformanceGoals);
 }
+
+/** v2-05: an explicit PLAN for a goal not yet in the plan is refused once the plan holds the maximum. */
+async function assertPlanHasRoom(tx: Tx, documentId: number, limits: CycleGoalLimits): Promise<void> {
+  if (!(await planHasRoom(tx, documentId, limits))) throw new PerformanceGoalError("GOALS_MAX_REACHED");
+}
+
+/** The save mode chosen for a write, and why AUTO kept a draft (null when it did not). */
+interface ResolvedSave {
+  mode: GoalSaveMode;
+  draftReason: GoalDraftReason<GoalField> | null;
+}
+
+/** A goal already in the plan stays there: it is saved (and validated) as PLAN. */
+const KEEP_IN_PLAN: ResolvedSave = { mode: "PLAN", draftReason: null };
+
+/** create / update result: the stored goal plus why AUTO kept it a draft (v2-08). */
+export type SavedPerformanceGoal = PerformanceGoalView & { draftReason: GoalDraftReason<GoalField> | null };
+
+/**
+ * The save mode for a goal not yet in the plan. AUTO (v2-08): PLAN when every plan rule passes
+ * (weight minimum included) and the plan has room - read under the document lock, so two saves
+ * cannot both take the last place.
+ */
+async function resolveSaveMode(
+  tx: Tx,
+  request: GoalSaveRequest,
+  goal: unknown,
+  context: PerformanceGoalContext,
+  document: { documentId: number; limits: CycleGoalLimits },
+): Promise<ResolvedSave> {
+  if (request !== "AUTO") return { mode: request, draftReason: null };
+  const check = performanceGoalSchema("PLAN", context).safeParse(goal);
+  const isPlanFull = !(await planHasRoom(tx, document.documentId, document.limits));
+  if (check.success && !isPlanFull) return KEEP_IN_PLAN;
+  const fields = check.success ? [] : issueFields(goalIssues(check.error));
+  return { mode: "DRAFT", draftReason: { fields, isPlanFull } };
+}
+
+/** Payload errors only (no cycle, no target types): AUTO is checked as leniently as a draft. */
+const precheckMode = (request: GoalSaveRequest): GoalSaveMode => (request === "AUTO" ? "DRAFT" : request);
 
 function parseWithTypes(mode: GoalSaveMode, goal: unknown, context: PerformanceGoalContext): PerformanceGoalData {
   const data = parseGoal(mode, goal, context);
@@ -426,22 +471,24 @@ function goalColumns(data: PerformanceGoalData, mode: GoalSaveMode, previousPerc
   };
 }
 
-/** New goal: "Zapisz i zamknij" (DRAFT) or "Dodaj do planu" (PLAN). */
+/** New goal: "Zapisz i zamknij" (AUTO), or an explicit DRAFT / PLAN. */
 export async function createPerformanceGoal(
   db: PerformanceGoalWriter,
   viewer: Viewer,
   input: unknown,
-): Promise<PerformanceGoalView> {
-  const { documentId, mode, goal } = parseEnvelope(createGoalInputSchema, input);
+): Promise<SavedPerformanceGoal> {
+  const { documentId, mode: request, goal } = parseEnvelope(createGoalInputSchema, input);
   // Payload errors (weight 0 or 12.5, malformed date...) are refused before any database call.
-  parseGoal(mode, goal);
+  parseGoal(precheckMode(request), goal);
 
   return db.$transaction(async (tx) => {
     const document = await lockEditableDocument(tx, viewer, documentId);
     if ((await tx.performanceGoal.count({ where: { documentId } })) >= MAX_GOALS_PER_DOCUMENT) {
       throw new PerformanceGoalError("TOO_MANY_GOALS");
     }
-    const data = parseWithTypes(mode, goal, writeContext(document, await loadTargetTypes(tx, document.cycleId, null)));
+    const context = writeContext(document, await loadTargetTypes(tx, document.cycleId, null));
+    const { mode, draftReason } = await resolveSaveMode(tx, request, goal, context, { documentId, limits: document.limits });
+    const data = parseWithTypes(mode, goal, context);
     if (mode === "PLAN") await assertPlanHasRoom(tx, documentId, document.limits);
     const row = await tx.performanceGoal.create({
       data: { documentId, ...goalColumns(data, mode) },
@@ -455,37 +502,41 @@ export async function createPerformanceGoal(
       action: "CREATE",
       after: auditRecord(created),
     });
-    return created;
+    return { ...created, draftReason };
   });
 }
 
 /**
  * Edits a goal (full replace: the form always sends every field). The save mode sets the state
- * (DRAFT -> SZKIC, PLAN -> W_PLANIE), except that a goal already in the plan stays there: its
- * "Zapisz i zamknij" is validated like "Dodaj do planu", so it never silently drops out of the plan.
+ * (DRAFT -> SZKIC, PLAN -> W_PLANIE, AUTO -> whichever passes), except that a goal already in the
+ * plan stays there: its save is validated like PLAN, so it never silently drops out of the plan.
  */
 export async function updatePerformanceGoal(
   db: PerformanceGoalWriter,
   viewer: Viewer,
   input: unknown,
-): Promise<PerformanceGoalView> {
-  const { goalId, mode, goal } = parseEnvelope(updateGoalInputSchema, input);
-  parseGoal(mode, goal);
+): Promise<SavedPerformanceGoal> {
+  const { goalId, mode: request, goal } = parseEnvelope(updateGoalInputSchema, input);
+  parseGoal(precheckMode(request), goal);
 
   return db.$transaction(async (tx) => {
     const { document, row } = await lockEditableGoal(tx, viewer, goalId);
     const before = toView(row);
     if (before.state === "ANULOWANY") throw new PerformanceGoalError("GOAL_CANCELLED");
 
-    const saveMode: GoalSaveMode = before.state === "W_PLANIE" ? "PLAN" : mode;
     const targetTypes = await loadTargetTypes(tx, document.cycleId, before.targetTypeId);
-    const data = parseWithTypes(saveMode, goal, writeContext(document, targetTypes, before));
+    const context = writeContext(document, targetTypes, before);
+    const { mode: saveMode, draftReason } =
+      before.state === "W_PLANIE"
+        ? KEEP_IN_PLAN
+        : await resolveSaveMode(tx, request, goal, context, { documentId: row.documentId, limits: document.limits });
+    const data = parseWithTypes(saveMode, goal, context);
     // A goal already in the plan keeps its place; only a draft entering the plan needs room.
     if (saveMode === "PLAN" && before.state !== "W_PLANIE") await assertPlanHasRoom(tx, row.documentId, document.limits);
     // Unchanged goal: no write and no audit row, so repeated saves cannot grow audit_log.
     const unchanged =
       JSON.stringify(snapshot({ ...data, state: stateFor(saveMode) })) === JSON.stringify(snapshot(before));
-    if (unchanged) return before;
+    if (unchanged) return { ...before, draftReason };
 
     const updated = toView(
       await tx.performanceGoal.update({
@@ -502,7 +553,7 @@ export async function updatePerformanceGoal(
       before: auditRecord(before),
       after: auditRecord(updated),
     });
-    return updated;
+    return { ...updated, draftReason };
   });
 }
 

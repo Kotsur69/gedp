@@ -47,6 +47,10 @@ test.describe("[WF-01] unfinished drafts before sending", () => {
     await dialog.getByRole("button", { name: "Zapisz i zamknij" }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("article").filter({ hasText: draftTitle })).toContainText("Szkic");
+    // v2-08: the list says why the goal stayed a draft and what the plan still needs.
+    await expect(page.getByRole("status").filter({ hasText: `„${draftTitle}” zapisano jako szkic` })).toContainText(
+      "uzupełnij lub popraw: Opis celu",
+    );
 
     await page.goto("/goal-centre");
     const panel = page.getByRole("region", { name: "Status dokumentu" });

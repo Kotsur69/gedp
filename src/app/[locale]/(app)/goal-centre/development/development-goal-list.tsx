@@ -31,9 +31,13 @@ type ListProps = {
 export function DevelopmentGoalList({ goals, context, documentId, canChange, wasSent, canUpdateProgress }: ListProps) {
   const t = useTranslations("developmentGoals");
   const [target, setTarget] = useState<DialogTarget | null>(null);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  const openDialog = (next: DialogTarget) => {
+    setDraftNotice(null);
+    setTarget(next);
+  };
   const mayAdd = canChange && documentId !== null;
-  // v2-05: "+" still opens a new goal (a draft is allowed); the line below says why it cannot go
-  // into the plan.
+  // v2-05: "+" still opens a new goal; the line below says a new one will stay a draft (v2-08).
   const isPlanAtMax = isPlanFull(countInPlan(goals), context.maxGoalsInPlan);
 
   // The browser returns focus to the button that opened the window; when that card is gone
@@ -62,19 +66,23 @@ export function DevelopmentGoalList({ goals, context, documentId, canChange, was
               mayEdit={mayAdd && goal.state !== "ANULOWANY"}
               mayDelete={mayAdd && !wasSent}
               mayUpdateProgress={canUpdateProgress && goal.state === "W_PLANIE"}
-              onOpen={(kind) => setTarget({ kind, goalId: goal.id })}
+              onOpen={(kind) => openDialog({ kind, goalId: goal.id })}
             />
           </li>
         ))}
         {mayAdd && (
           <li className="flex items-center">
-            <AddButton onClick={() => setTarget({ kind: "create" })} />
+            <AddButton onClick={() => openDialog({ kind: "create" })} />
           </li>
         )}
       </ul>
       {mayAdd && isPlanAtMax && (
         <p className="mt-3 max-w-md text-sm text-ink-soft">{t("planFull", { max: context.maxGoalsInPlan ?? 0 })}</p>
       )}
+      {/* v2-08: why the last save kept a draft. Always rendered, so screen readers announce new text. */}
+      <p role="status" className={draftNotice ? DRAFT_NOTICE_CLASSES : "sr-only"}>
+        {draftNotice}
+      </p>
       <DevelopmentGoalDialog
         target={target}
         goals={goals}
@@ -82,11 +90,15 @@ export function DevelopmentGoalList({ goals, context, documentId, canChange, was
         documentId={documentId}
         canChange={canChange}
         wasSent={wasSent}
+        onDraftSaved={setDraftNotice}
         onClosed={handleClosed}
       />
     </>
   );
 }
+
+/** Same look as the in-window notices (bg-notice-surface): a draft is a state to act on, not an error. */
+const DRAFT_NOTICE_CLASSES = "mt-3 max-w-2xl rounded-xl bg-notice-surface px-4 py-3 text-sm font-semibold text-notice";
 
 type CardProps = {
   goal: DevelopmentGoalItem;

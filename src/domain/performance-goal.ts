@@ -28,6 +28,28 @@ export const GOAL_TARGET_MAX_LENGTH = 500;
 export const GOAL_SAVE_MODES = ["DRAFT", "PLAN"] as const;
 export type GoalSaveMode = (typeof GOAL_SAVE_MODES)[number];
 
+/**
+ * v2-08 (Mati 8.12.2026): the owner's form has one button, "Zapisz i zamknij", which sends AUTO -
+ * the server puts the goal into the plan when every plan rule passes and the plan has room, and
+ * keeps it as a draft otherwise. DRAFT and PLAN still ask for one state explicitly.
+ */
+export const GOAL_SAVE_REQUESTS = [...GOAL_SAVE_MODES, "AUTO"] as const;
+export type GoalSaveRequest = (typeof GOAL_SAVE_REQUESTS)[number];
+
+/**
+ * v2-08: why AUTO kept a draft, as the server decided it (fresh limits, under the document lock):
+ * the plan fields still missing or wrong, and whether the plan was already full.
+ */
+export interface GoalDraftReason<F extends string> {
+  fields: readonly F[];
+  isPlanFull: boolean;
+}
+
+/** The fields named by schema issues, once each, in issue order. */
+export function issueFields<F extends string>(issues: readonly { field: F | null }[]): F[] {
+  return [...new Set(issues.flatMap((issue) => (issue.field === null ? [] : [issue.field])))];
+}
+
 /** Mirrors the GoalState enum in prisma/schema.prisma (kept local so this module stays client-safe). */
 export type PerformanceGoalState = "SZKIC" | "W_PLANIE" | "ANULOWANY";
 

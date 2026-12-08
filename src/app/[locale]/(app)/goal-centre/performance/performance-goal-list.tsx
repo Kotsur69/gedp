@@ -41,10 +41,14 @@ type ListProps = {
 export function PerformanceGoalList({ goals, context, documentId, canChange, wasSent, canUpdateProgress, copyable }: ListProps) {
   const t = useTranslations("performanceGoals");
   const [target, setTarget] = useState<DialogTarget | null>(null);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  const openDialog = (next: DialogTarget) => {
+    setDraftNotice(null);
+    setTarget(next);
+  };
   const [isCopyOpen, setIsCopyOpen] = useState(false);
   const mayAdd = canChange && documentId !== null;
-  // v2-05: "+" still opens a new goal (a draft is allowed); the line beside it says why it cannot
-  // go into the plan.
+  // v2-05: "+" still opens a new goal; the line beside it says a new one will stay a draft (v2-08).
   const isPlanAtMax = isPlanFull(countInPlan(goals), context.maxGoalsInPlan);
 
   // The browser returns focus to the button that opened the window. When that card is gone
@@ -85,7 +89,7 @@ export function PerformanceGoalList({ goals, context, documentId, canChange, was
                 mayEdit={mayAdd && goal.state !== "ANULOWANY"}
                 mayDelete={mayAdd && !wasSent}
                 mayUpdateProgress={canUpdateProgress && goal.state === "W_PLANIE"}
-                onOpen={(kind) => setTarget({ kind, goalId: goal.id })}
+                onOpen={(kind) => openDialog({ kind, goalId: goal.id })}
               />
             </li>
           ))}
@@ -94,7 +98,7 @@ export function PerformanceGoalList({ goals, context, documentId, canChange, was
       {mayAdd && (
         <div className={`flex flex-wrap items-center gap-3 ${goals.length > 0 ? "mt-6" : ""}`}>
           {goals.length === 0 && <span className="sr-only">{t("empty")}</span>}
-          <BrandIconButton label={t("addGoal")} onClick={() => setTarget({ kind: "create" })}>
+          <BrandIconButton label={t("addGoal")} onClick={() => openDialog({ kind: "create" })}>
             <PlusIcon className="size-6" />
           </BrandIconButton>
           <BrandIconButton label={t("copyGoals")} onClick={() => setIsCopyOpen(true)}>
@@ -105,6 +109,10 @@ export function PerformanceGoalList({ goals, context, documentId, canChange, was
           )}
         </div>
       )}
+      {/* v2-08: why the last save kept a draft. Always rendered, so screen readers announce new text. */}
+      <p role="status" className={draftNotice ? DRAFT_NOTICE_CLASSES : "sr-only"}>
+        {draftNotice}
+      </p>
       <PerformanceGoalDialog
         target={target}
         goals={goals}
@@ -112,6 +120,7 @@ export function PerformanceGoalList({ goals, context, documentId, canChange, was
         documentId={documentId}
         canChange={canChange}
         wasSent={wasSent}
+        onDraftSaved={setDraftNotice}
         onClosed={handleClosed}
       />
       {documentId !== null && (
@@ -126,6 +135,9 @@ export function PerformanceGoalList({ goals, context, documentId, canChange, was
     </>
   );
 }
+
+/** Same look as the in-window notices (bg-notice-surface): a draft is a state to act on, not an error. */
+const DRAFT_NOTICE_CLASSES = "mt-3 max-w-2xl rounded-xl bg-notice-surface px-4 py-3 text-sm font-semibold text-notice";
 
 type CardProps = {
   goal: PerformanceGoalItem;

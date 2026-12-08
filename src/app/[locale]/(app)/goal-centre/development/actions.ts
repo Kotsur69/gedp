@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import type { DevelopmentGoalField, DevelopmentGoalInputErrorCode } from "@/domain/development-goal";
+import type { GoalDraftReason } from "@/domain/performance-goal";
 import { requireEmployee } from "@/server/current-employee";
 import { db } from "@/server/db";
 import {
@@ -13,6 +14,7 @@ import {
   updateDevelopmentGoalAsValidator,
   correctDevelopmentGoalAsHr,
   type DevelopmentGoalErrorCode,
+  type SavedDevelopmentGoal,
 } from "@/server/development-goals";
 import { isAccessError } from "@/server/permissions";
 
@@ -23,7 +25,8 @@ import { isAccessError } from "@/server/permissions";
 export type DevelopmentGoalActionErrorCode = DevelopmentGoalErrorCode | "FORBIDDEN" | "FAILED";
 export type DevelopmentGoalFieldErrors = Partial<Record<DevelopmentGoalField, DevelopmentGoalInputErrorCode>>;
 export type DevelopmentGoalActionResult =
-  | { ok: true }
+  /** draftReason (create / update): why "Zapisz i zamknij" kept a draft, as the server decided it (v2-08). */
+  | { ok: true; draftReason?: GoalDraftReason<DevelopmentGoalField> | null }
   | { ok: false; code: DevelopmentGoalActionErrorCode; fieldErrors: DevelopmentGoalFieldErrors };
 
 /** Rule conflicts that mean the page shows stale data: re-render it with the saved state. */
@@ -64,16 +67,25 @@ async function run(step: string, operation: () => Promise<unknown>): Promise<Dev
   return { ok: true };
 }
 
-/** "Zapisz i zamknij" / "Dodaj do planu" on a new goal. */
-export async function createDevelopmentGoalAction(input: unknown): Promise<DevelopmentGoalActionResult> {
-  const viewer = await requireEmployee();
-  return run("create", () => createDevelopmentGoal(db(), viewer, input));
+/** create / update: also reports why the save kept a draft (null: it did not). */
+async function runSave(step: string, operation: () => Promise<SavedDevelopmentGoal>): Promise<DevelopmentGoalActionResult> {
+  const saved: { draftReason: GoalDraftReason<DevelopmentGoalField> | null } = { draftReason: null };
+  const result = await run(step, async () => {
+    saved.draftReason = (await operation()).draftReason;
+  });
+  return result.ok ? { ok: true, draftReason: saved.draftReason } : result;
 }
 
-/** "Zapisz i zamknij" / "Dodaj do planu" on an existing goal. */
+/** "Zapisz i zamknij" on a new goal (AUTO: the server picks plan or draft). */
+export async function createDevelopmentGoalAction(input: unknown): Promise<DevelopmentGoalActionResult> {
+  const viewer = await requireEmployee();
+  return runSave("create", () => createDevelopmentGoal(db(), viewer, input));
+}
+
+/** "Zapisz i zamknij" on an existing goal (AUTO: the server picks plan or draft). */
 export async function updateDevelopmentGoalAction(input: unknown): Promise<DevelopmentGoalActionResult> {
   const viewer = await requireEmployee();
-  return run("update", () => updateDevelopmentGoal(db(), viewer, input));
+  return runSave("update", () => updateDevelopmentGoal(db(), viewer, input));
 }
 
 /** WF-04: the validator saves a changed goal while the document is in validation. */
