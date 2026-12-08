@@ -100,8 +100,10 @@ export default auth(async (request) => {
 });
 
 export const config = {
-  // Skip Auth.js endpoints, build assets and public static files (public/brand is shown on /login,
-  // before sign-in). `api/auth(?:/|$)` so an unrelated route such as /api/authorize-x is still gated.
+  // Skip Auth.js endpoints, the cron routes, build assets and public static files (public/brand is
+  // shown on /login, before sign-in). `api/(?:auth|cron)(?:/|$)` so an unrelated route such as
+  // /api/authorize-x or /api/cronjob is still gated. A cron caller (Vercel Cron, the on-prem timer)
+  // has no session; every /api/cron route checks its bearer secret itself (src/server/cron-auth.ts).
   // Every exclusion is anchored, so "/favicon.icoX" or "/_next/staticX" are still gated.
-  matcher: ["/((?!api/auth(?:/|$)|_next/(?:static|image)(?:/|$)|brand/|favicon\\.ico$).*)"],
+  matcher: ["/((?!api/(?:auth|cron)(?:/|$)|_next/(?:static|image)(?:/|$)|brand/|favicon\\.ico$).*)"],
 };

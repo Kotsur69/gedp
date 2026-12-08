@@ -257,6 +257,38 @@ function productionMailProblems(source: Source): string[] {
   return problems;
 }
 
+// --- Cron routes (v2-10a): bearer secret of /api/cron/* (src/server/cron-auth.ts) ---
+
+export const CRON_SECRET_VARIABLE = "CRON_SECRET";
+// Sent verbatim in an Authorization header (Vercel does that itself): visible ASCII only, no spaces,
+// because HTTP strips surrounding whitespace and the comparison would never match.
+const HEADER_SAFE_TOKEN = /^[\x21-\x7e]+$/;
+// A random base64 secret of 32 bytes has about 30 distinct characters; "aaaa...a" or a repeated
+// word has a handful. The route is public and has no rate limit, so a guessable secret is the hole.
+const MIN_CRON_SECRET_DISTINCT_CHARACTERS = 10;
+
+/**
+ * Anyone holding the secret can trigger the cron routes from the internet, so production needs a
+ * long random one (e.g. `openssl rand -base64 32`). Names only, never the value.
+ */
+function productionCronProblems(source: Source): string[] {
+  const secret = source[CRON_SECRET_VARIABLE] ?? "";
+  if (secret.trim() === "") {
+    return [`${CRON_SECRET_VARIABLE}: is required in production (bearer token of the /api/cron routes)`];
+  }
+  const problems: string[] = [];
+  if (secret.length < MIN_PRODUCTION_SECRET_LENGTH) {
+    problems.push(`${CRON_SECRET_VARIABLE}: must be at least ${MIN_PRODUCTION_SECRET_LENGTH} characters in production`);
+  }
+  if (!HEADER_SAFE_TOKEN.test(secret)) {
+    problems.push(`${CRON_SECRET_VARIABLE}: must be visible ASCII without spaces (e.g. openssl rand -base64 32)`);
+  }
+  if (new Set(secret).size < MIN_CRON_SECRET_DISTINCT_CHARACTERS) {
+    problems.push(`${CRON_SECRET_VARIABLE}: looks guessable; generate a random one (openssl rand -base64 32)`);
+  }
+  return problems;
+}
+
 function invalidEnvironment(problems: readonly string[]): Error {
   return new Error(`Invalid environment:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
 }
@@ -283,6 +315,7 @@ export function readEnv(source: Source): Env {
     }
     problems.push(...productionDatabaseProblems(source, parsed.data.DATABASE_URL));
     problems.push(...productionMailProblems(source));
+    problems.push(...productionCronProblems(source));
   }
 
   // `!parsed.success` always added a problem; it is repeated only to narrow the type below.

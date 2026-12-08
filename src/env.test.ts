@@ -12,8 +12,11 @@ const smtp = {
   MAIL_FROM: "GEDP <gedp.notifications@example.com>",
 };
 const APP_URL = { GEDP_APP_URL: "https://gedp.example.com" };
-// Production must be able to send mail (v2-10), so its fixture carries a complete mail setup.
-const production = { ...valid, NODE_ENV: "production", ...smtp, ...APP_URL };
+// Synthetic marker value (43 characters, like `openssl rand -base64 32` without padding).
+const CRON_SECRET = "cronSecretMarker0123456789abcdefghijklmnopq";
+// Production must be able to send mail (v2-10) and authenticate its cron (v2-10a), so its fixture
+// carries a complete mail setup and a cron secret.
+const production = { ...valid, NODE_ENV: "production", ...smtp, ...APP_URL, CRON_SECRET };
 
 describe("readEnv", () => {
   it("accepts a complete environment and defaults NODE_ENV", () => {
@@ -271,7 +274,7 @@ describe("readEnv: mail in production (v2-10, checked at startup)", () => {
   });
 
   it("allows the dev outbox only with the explicit E2E opt-in", () => {
-    const e2e = { ...valid, NODE_ENV: "production", ...APP_URL, MAIL_TRANSPORT: "dev" };
+    const e2e = { ...valid, NODE_ENV: "production", ...APP_URL, CRON_SECRET, MAIL_TRANSPORT: "dev" };
     expect(() => readEnv({ ...e2e, MAIL_DEV_ALLOW_IN_PRODUCTION: "true" })).not.toThrow();
     expect(() => readEnv({ ...e2e, MAIL_DEV_ALLOW_IN_PRODUCTION: "1" })).toThrow(/dev is refused/);
   });
@@ -318,6 +321,58 @@ describe("readEnv: mail in production (v2-10, checked at startup)", () => {
       assertEnvOrExit();
       expect(log).toHaveBeenCalledWith(expect.stringMatching(/MAIL_TRANSPORT: is required in production/));
       expect(log).toHaveBeenCalledWith(expect.not.stringContaining(SMTP_PASSWORD));
+      expect(exit).toHaveBeenCalledWith(1);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
+});
+
+describe("readEnv: cron secret in production (v2-10a, checked at startup)", () => {
+  it("accepts a long random secret", () => {
+    expect(() => readEnv(production)).not.toThrow();
+  });
+
+  it.each([
+    ["unset", undefined, /CRON_SECRET: is required in production/],
+    ["empty", "", /CRON_SECRET: is required in production/],
+    ["blank", "   ", /CRON_SECRET: is required in production/],
+    ["31 characters", "c".repeat(31), /CRON_SECRET: must be at least 32 characters in production/],
+    ["with a space", `${"c".repeat(20)} ${"c".repeat(20)}`, /CRON_SECRET: must be visible ASCII without spaces/],
+    ["with a trailing newline", `${"c".repeat(40)}\n`, /CRON_SECRET: must be visible ASCII without spaces/],
+    ["non-ASCII", `${"c".repeat(40)}ż`, /CRON_SECRET: must be visible ASCII without spaces/],
+    ["one repeated character", "a".repeat(44), /CRON_SECRET: looks guessable/],
+    ["a repeated short word", "abc1".repeat(11), /CRON_SECRET: looks guessable/],
+  ])("refuses a secret that is %s", (_label, secret, message) => {
+    expect(() => readEnv({ ...production, CRON_SECRET: secret })).toThrow(message);
+  });
+
+  it("never echoes the rejected secret", () => {
+    const shortSecret = "shortCronSecretMarker";
+    expect(() => readEnv({ ...production, CRON_SECRET: shortSecret })).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining(shortSecret) }),
+    );
+  });
+
+  it("development and test start without a cron secret (the route answers 503)", () => {
+    expect(() => readEnv(valid)).not.toThrow();
+    expect(() => readEnv({ ...valid, NODE_ENV: "test", CRON_SECRET: "short" })).not.toThrow();
+  });
+
+  it("refuses NEXT_PUBLIC_CRON_SECRET: it would ship in the browser bundle", () => {
+    expect(() => readEnv({ ...valid, NEXT_PUBLIC_CRON_SECRET: CRON_SECRET })).toThrow(/NEXT_PUBLIC_CRON_SECRET/);
+  });
+
+  it("the startup check exits a production server without a cron secret, naming the variable", () => {
+    for (const [name, value] of Object.entries({ ...production, CRON_SECRET: "", NEXT_PHASE: "" })) {
+      vi.stubEnv(name, value);
+    }
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      assertEnvOrExit();
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/CRON_SECRET: is required in production/));
       expect(exit).toHaveBeenCalledWith(1);
     } finally {
       vi.unstubAllEnvs();

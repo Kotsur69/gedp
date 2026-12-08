@@ -100,11 +100,15 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
-      - name: Ephemeral AUTH_SECRET for this run only
+      - name: Ephemeral AUTH_SECRET and CRON_SECRET for this run only
         run: |
           secret="$(openssl rand -base64 32)"
           echo "::add-mask::$secret"
           echo "AUTH_SECRET=$secret" >> "$GITHUB_ENV"
+          # `next start` refuses to boot without a cron secret (v2-10a, src/env.ts).
+          cron_secret="$(openssl rand -base64 32)"
+          echo "::add-mask::$cron_secret"
+          echo "CRON_SECRET=$cron_secret" >> "$GITHUB_ENV"
       - name: Migrate (owner), enable gedp_app, seed synthetic data (as gedp_app)
         env:
           MIGRATE_DATABASE_URL: postgresql://gedp:gedp_ci@localhost:5432/gedp_e2e

@@ -9,6 +9,8 @@ import { APP_DB_ROLE } from "@/env";
 import { createDevMailer, MailRejectedError, MailTimeoutError, type Mailer, type MailMessage } from "@/server/mail/mailer";
 import {
   CLAIM_LEASE_MS,
+  DISPATCH_BATCH_SIZE,
+  drainDueNotifications,
   enqueueNotification,
   enqueueNotifications,
   flushNotifications,
@@ -317,6 +319,42 @@ describe.runIf(hasTestDb)("notification outbox (v2-10)", () => {
       expect(await flushNotifications(db, [id], { mailer: broken })).toBeNull();
       await expect(retryDueNotifications(db, { mailer: broken })).rejects.toThrow("MAIL_TRANSPORT");
       expect(await row(id)).toMatchObject({ status: "PENDING", attempts: 0 });
+    });
+  });
+
+  describe("cron run (v2-10a)", () => {
+    // The route's budget: five minutes, Vercel Hobby's function limit.
+    const MAX_DURATION_MS = 300_000;
+
+    it("drains more than one batch in one run and leaves rows that are not due yet", async () => {
+      const due = 2 * DISPATCH_BATCH_SIZE + 3;
+      await enqueue(...Array.from({ length: due }, (_, i) => message(i + 1)));
+      const [later] = await enqueue(message(due + 1));
+      await db.$executeRaw`UPDATE notification_outbox SET next_attempt_at = now() + interval '1 hour' WHERE id = ${later}`;
+      const dev = createDevMailer(() => undefined);
+
+      const summary = await drainDueNotifications(db, { maxDurationMs: MAX_DURATION_MS, mailer: () => dev });
+
+      expect(summary).toEqual({ claimed: due, sent: due, retrying: 0, failed: 0, batches: 3 });
+      expect(new Set(dev.outbox().map((mail) => mail.to)).size).toBe(due);
+      expect(await db.notificationOutbox.count({ where: { status: "SENT" } })).toBe(due);
+      expect(await row(later)).toMatchObject({ status: "PENDING", attempts: 0 });
+    });
+
+    it("a failing transport does not spin: every row is tried once per run, then waits for its backoff", async () => {
+      // Five rows in batches of two: the run needs three batches, and a failed row must not be
+      // claimed again by a later batch of the same run (its next_attempt_at moved past now).
+      const ids = await enqueue(...Array.from({ length: 5 }, (_, i) => message(i + 1)));
+      const smtpError = Object.assign(new Error("421 try later"), { code: "EENVELOPE" });
+
+      const summary = await drainDueNotifications(db, {
+        maxDurationMs: MAX_DURATION_MS,
+        mailer: () => failingWith(smtpError),
+        limit: 2,
+      });
+
+      expect(summary).toEqual({ claimed: 5, sent: 0, retrying: 5, failed: 0, batches: 3 });
+      for (const id of ids) expect(await row(id)).toMatchObject({ status: "PENDING", attempts: 1 });
     });
   });
 

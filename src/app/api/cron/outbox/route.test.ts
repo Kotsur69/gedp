@@ -1,0 +1,93 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The batch loop and the SQL have their own tests (src/server/mail/outbox.test.ts,
+// tests/unit/notification-outbox.test.ts); here only the route's contract: auth, status, body.
+const drain = vi.hoisted(() => vi.fn());
+const fakeDb = vi.hoisted(() => ({ fake: "db" }));
+vi.mock("@/server/db", () => ({ db: () => fakeDb }));
+vi.mock("@/server/mail/outbox", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/mail/outbox")>()),
+  drainDueNotifications: drain,
+}));
+
+import { minRunDurationMs } from "@/server/mail/outbox";
+import { GET, maxDuration } from "./route";
+
+// Synthetic marker value; never part of a response or a log line.
+const SECRET = "cronSecretMarker0123456789abcdefghijklmnopq";
+const request = (authorization?: string) =>
+  new Request("http://localhost/api/cron/outbox", {
+    headers: authorization === undefined ? {} : { authorization },
+  });
+
+describe("GET /api/cron/outbox (v2-10a)", () => {
+  beforeEach(() => {
+    vi.stubEnv("CRON_SECRET", SECRET);
+    drain.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["without an Authorization header", undefined],
+    ["with a wrong bearer", "Bearer not-the-secret"],
+    ["with the secret but no scheme", SECRET],
+  ])("answers 401 %s and sends nothing", async (_label, header) => {
+    const response = await GET(request(header));
+
+    expect(response.status).toBe(401);
+    expect(await response.text()).toBe("");
+    expect(drain).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 when CRON_SECRET is not configured, even to a bearer, and sends nothing", async () => {
+    vi.stubEnv("CRON_SECRET", "");
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const response = await GET(request("Bearer "));
+
+    expect(response.status).toBe(503);
+    expect(drain).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("CRON_SECRET"));
+  });
+
+  it("with the right bearer drains the due rows within the function limit and returns numbers only", async () => {
+    drain.mockResolvedValue({ claimed: 53, sent: 50, retrying: 2, failed: 1, batches: 2 });
+
+    const response = await GET(request(`Bearer ${SECRET}`));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({ claimed: 53, sent: 50, retrying: 2, failed: 1, batches: 2 });
+    expect(drain).toHaveBeenCalledWith(fakeDb, { maxDurationMs: maxDuration * 1_000 });
+  });
+
+  it("copies only the counters, whatever else the summary carries", async () => {
+    drain.mockResolvedValue({ claimed: 1, sent: 1, retrying: 0, failed: 0, batches: 1, to: "anna@example.com" });
+
+    const body = await (await GET(request(`Bearer ${SECRET}`))).json();
+
+    expect(Object.keys(body).sort()).toEqual(["batches", "claimed", "failed", "retrying", "sent"]);
+  });
+
+  it("answers 500 with the error name and code only, never the raw message", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    drain.mockRejectedValue(Object.assign(new Error("connect to anna@example.com failed"), { code: "EAUTH" }));
+
+    const response = await GET(request(`Bearer ${SECRET}`));
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Error:EAUTH" });
+    expect(log).toHaveBeenCalledWith("[cron] outbox run failed: Error:EAUTH");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("anna@example.com");
+  });
+
+  it("leaves room for one worst-case batch within Vercel Hobby's five-minute function limit", () => {
+    // Raising the send timeout or the batch size past this would make every run a RangeError (500).
+    expect(minRunDurationMs()).toBeLessThanOrEqual(maxDuration * 1_000);
+    expect(maxDuration).toBeLessThanOrEqual(300);
+  });
+});

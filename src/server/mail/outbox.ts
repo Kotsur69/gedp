@@ -14,7 +14,8 @@ import {
 //   1. enqueueNotifications(tx, ...) writes the composed mail INSIDE the action's transaction, so the
 //      row exists exactly when the action committed - a crash after the commit loses nothing.
 //   2. flushNotifications(db, ids) sends those rows right after the commit, off the user's request.
-//   3. retryDueNotifications(db) - called by the cron route (v2-23) - sends whatever is still due.
+//   3. retryDueNotifications(db) sends whatever is still due; the cron route /api/cron/outbox calls it
+//      in batches through drainDueNotifications (v2-10a).
 // Claiming is one UPDATE over a FOR UPDATE SKIP LOCKED CTE that also pushes next_attempt_at to
 // the end of a lease, so two dispatchers never hold the same row, and a dispatcher that died
 // mid-send only delays the row by the lease. Delivery is at least once: a send that succeeded right
@@ -310,4 +311,79 @@ export async function flushNotifications(
 /** One batch of due rows, oldest first; for the cron route. Throws on a configuration or database error. */
 export async function retryDueNotifications(db: OutboxDb, options: DispatchOptions = {}): Promise<DispatchSummary> {
   return dispatch(db, null, options);
+}
+
+// ---------------------------------------------------------------------------
+// Cron run (v2-10a): batches until the queue is empty, a cap, or the time budget
+// ---------------------------------------------------------------------------
+
+/** Batches one cron run claims at most; whatever is left waits for the next run. */
+export const MAX_BATCHES_PER_RUN = 10;
+/** Kept free at the end of a run: database round trips, the reap, a slow cold start. */
+const RUN_SAFETY_MARGIN_MS = 30_000;
+
+/** Longest one batch can take: every send waits out its timeout, SEND_CONCURRENCY at a time. */
+export function worstCaseBatchMs(limit: number = DISPATCH_BATCH_SIZE, timeoutMs: number = MAIL_SEND_TIMEOUT_MS): number {
+  return Math.ceil(limit / SEND_CONCURRENCY) * timeoutMs;
+}
+
+/**
+ * Shortest run that still fits one worst-case batch plus the margin. A route's maxDuration must be
+ * at least this (route tests check it), or every run is refused with a RangeError.
+ */
+export function minRunDurationMs(limit: number = DISPATCH_BATCH_SIZE, timeoutMs: number = MAIL_SEND_TIMEOUT_MS): number {
+  return worstCaseBatchMs(limit, timeoutMs) + RUN_SAFETY_MARGIN_MS;
+}
+
+export interface DrainOptions extends DispatchOptions {
+  /** The platform stops the run after this long (the route's maxDuration). */
+  maxDurationMs: number;
+  maxBatches?: number;
+}
+
+export interface DrainSummary extends DispatchSummary {
+  batches: number;
+}
+
+const isPositiveInteger = (value: number): boolean => Number.isInteger(value) && value > 0;
+
+/**
+ * Calls retryDueNotifications while a batch came back full, at most maxBatches times, and starts
+ * a batch only when even its worst case ends inside maxDurationMs. A run cut short leaves the
+ * rest PENDING for the next one; a run killed anyway only delays its claimed rows by the lease.
+ * Throws RangeError on options that cannot make progress (no batch fits, a limit or cap below 1),
+ * and passes on configuration or database errors after logging what the run had done.
+ */
+export async function drainDueNotifications(db: OutboxDb, options: DrainOptions): Promise<DrainSummary> {
+  const { maxDurationMs, maxBatches = MAX_BATCHES_PER_RUN, ...dispatchOptions } = options;
+  const limit = dispatchOptions.limit ?? DISPATCH_BATCH_SIZE;
+  if (!isPositiveInteger(limit) || !isPositiveInteger(maxBatches)) {
+    throw new RangeError("outbox batch limit and batch cap must be positive integers");
+  }
+  const lastStartMs = maxDurationMs - minRunDurationMs(limit, dispatchOptions.timeoutMs);
+  // Negated, so NaN is refused too.
+  if (!(lastStartMs >= 0)) throw new RangeError("maxDurationMs is too short for one outbox batch");
+  const clock = dispatchOptions.now ?? (() => new Date());
+  const startedAt = clock().getTime();
+  let total: DrainSummary = { claimed: 0, sent: 0, retrying: 0, failed: 0, batches: 0 };
+  while (total.batches < maxBatches && clock().getTime() - startedAt <= lastStartMs) {
+    let batch: DispatchSummary;
+    try {
+      batch = await retryDueNotifications(db, dispatchOptions);
+    } catch (error: unknown) {
+      // The caller sees only the error; what the earlier batches sent is logged here (counts only).
+      console.error(`[mail] outbox run stopped after ${total.batches} batch(es), ${total.sent} sent: ${mailErrorCode(error)}`);
+      throw error;
+    }
+    total = {
+      claimed: total.claimed + batch.claimed,
+      sent: total.sent + batch.sent,
+      retrying: total.retrying + batch.retrying,
+      failed: total.failed + batch.failed,
+      batches: total.batches + 1,
+    };
+    // A short batch means nothing else is due (failed rows moved to a later next_attempt_at).
+    if (batch.claimed < limit) break;
+  }
+  return total;
 }

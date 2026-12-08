@@ -1,14 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import { MailConfigError } from "./mailer";
 import {
+  DISPATCH_BATCH_SIZE,
+  drainDueNotifications,
   enqueueNotification,
   enqueueNotifications,
   flushNotifications,
   mailErrorCode,
+  MAX_BATCHES_PER_RUN,
+  minRunDurationMs,
   OutboxMessageError,
   RETRY_BASE_DELAY_MS,
   RETRY_MAX_DELAY_MS,
   retryDelayMs,
+  SEND_CONCURRENCY,
+  worstCaseBatchMs,
   type OutboxDb,
   type OutboxMessage,
   type OutboxWriter,
@@ -122,5 +128,138 @@ describe("flushNotifications", () => {
     expect(await flushNotifications(db, [BigInt(1)], { mailer: () => ({ transport: "dev", send: async () => undefined }) })).toBeNull();
     expect(log).toHaveBeenCalledWith("[mail] outbox flush of 1 row(s) failed: Error:P1017");
     log.mockRestore();
+  });
+});
+
+describe("drainDueNotifications - one cron run (v2-10a)", () => {
+  // Five minutes, like the route's maxDuration on Vercel Hobby.
+  const MAX_DURATION_MS = 300_000;
+  const okMailer = () => ({ transport: "dev" as const, send: async () => undefined });
+
+  /**
+   * Fake database for the batch loop: the claim query (the only one with the "due" CTE) hands out
+   * the next scripted batch of rows, the reap finds nothing, every result write hits its row.
+   */
+  function scriptedDb(batchSizes: readonly number[], onClaim: () => void = () => undefined) {
+    const claims = vi.fn(onClaim);
+    let nextId = 1;
+    let call = 0;
+    const db = {
+      $queryRaw: async (strings: TemplateStringsArray) => {
+        if (!strings.join("").includes("WITH due AS")) return [];
+        claims();
+        const size = batchSizes[call++] ?? 0;
+        return Array.from({ length: size }, () => ({
+          id: BigInt(nextId++),
+          kind: "wf07.approved",
+          toAddress: "anna@example.com",
+          subject: "GEDP 2027: approved",
+          bodyText: "Body",
+          attempts: 1,
+        }));
+      },
+      $executeRaw: async () => 1,
+    } as unknown as OutboxDb;
+    return { db, claims };
+  }
+
+  it("keeps claiming while batches come back full and adds the totals up", async () => {
+    const { db, claims } = scriptedDb([DISPATCH_BATCH_SIZE, DISPATCH_BATCH_SIZE, 7]);
+
+    const summary = await drainDueNotifications(db, { maxDurationMs: MAX_DURATION_MS, mailer: okMailer });
+
+    expect(summary).toEqual({ claimed: 2 * DISPATCH_BATCH_SIZE + 7, sent: 2 * DISPATCH_BATCH_SIZE + 7, retrying: 0, failed: 0, batches: 3 });
+    expect(claims).toHaveBeenCalledTimes(3);
+  });
+
+  it("stops after one claim when nothing is due", async () => {
+    const { db, claims } = scriptedDb([]);
+
+    const summary = await drainDueNotifications(db, { maxDurationMs: MAX_DURATION_MS, mailer: okMailer });
+
+    expect(summary).toEqual({ claimed: 0, sent: 0, retrying: 0, failed: 0, batches: 1 });
+    expect(claims).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops at MAX_BATCHES_PER_RUN even when the queue is still full", async () => {
+    const { db, claims } = scriptedDb(Array.from({ length: MAX_BATCHES_PER_RUN + 5 }, () => 2));
+
+    const summary = await drainDueNotifications(db, { maxDurationMs: MAX_DURATION_MS, mailer: okMailer, limit: 2 });
+
+    expect(summary.batches).toBe(MAX_BATCHES_PER_RUN);
+    expect(claims).toHaveBeenCalledTimes(MAX_BATCHES_PER_RUN);
+  });
+
+  it("starts a batch at the last allowed moment, and none after it", async () => {
+    // A batch may start up to 120 s into the run (300 s - 150 s worst-case batch - 30 s margin).
+    // Each claim takes 40 s here: batches start at 0, 40, 80 and 120 s; the one due at 160 s never does.
+    const start = Date.UTC(2027, 0, 4, 6, 0, 0);
+    let elapsedMs = 0;
+    const now = () => new Date(start + elapsedMs);
+    const full = Array.from({ length: MAX_BATCHES_PER_RUN }, () => DISPATCH_BATCH_SIZE);
+    const { db, claims } = scriptedDb(full, () => {
+      elapsedMs += 40_000;
+    });
+
+    const summary = await drainDueNotifications(db, { maxDurationMs: MAX_DURATION_MS, mailer: okMailer, now });
+
+    expect(MAX_DURATION_MS - minRunDurationMs()).toBe(120_000);
+    expect(summary.batches).toBe(4);
+    expect(claims).toHaveBeenCalledTimes(4);
+  });
+
+  it("passes the send timeout through: a hanging send counts as retrying", async () => {
+    const { db } = scriptedDb([1]);
+    const hanging = () => ({ transport: "smtp" as const, send: () => new Promise<void>(() => undefined) });
+
+    const summary = await drainDueNotifications(db, { maxDurationMs: MAX_DURATION_MS, mailer: hanging, timeoutMs: 10 });
+
+    expect(summary).toEqual({ claimed: 1, sent: 0, retrying: 1, failed: 0, batches: 1 });
+  });
+
+  it.each([
+    ["a duration too short for one worst-case batch", { maxDurationMs: minRunDurationMs() - 1 }],
+    ["a duration that is not a number", { maxDurationMs: Number.NaN }],
+    ["a batch limit of 0", { maxDurationMs: MAX_DURATION_MS, limit: 0 }],
+    ["a fractional batch limit", { maxDurationMs: MAX_DURATION_MS, limit: 1.5 }],
+    ["a batch cap of 0", { maxDurationMs: MAX_DURATION_MS, maxBatches: 0 }],
+  ])("refuses %s before touching the database", async (_label, options) => {
+    const { db, claims } = scriptedDb([1]);
+
+    await expect(drainDueNotifications(db, { ...options, mailer: okMailer })).rejects.toBeInstanceOf(RangeError);
+    expect(claims).not.toHaveBeenCalled();
+    // The same fake does claim with sane options, so the assertion above is not vacuous.
+    await drainDueNotifications(db, { maxDurationMs: MAX_DURATION_MS, mailer: okMailer });
+    expect(claims).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes a database error on after logging what the run had done, counts only", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { db: healthy } = scriptedDb([DISPATCH_BATCH_SIZE]);
+    let calls = 0;
+    const db = {
+      $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        if (strings.join("").includes("WITH due AS") && calls++ === 1) {
+          throw Object.assign(new Error("connection to anna@example.com reset"), { code: "P1017" });
+        }
+        return healthy.$queryRaw(strings, ...values);
+      },
+      $executeRaw: healthy.$executeRaw,
+    } as unknown as OutboxDb;
+
+    await expect(drainDueNotifications(db, { maxDurationMs: MAX_DURATION_MS, mailer: okMailer })).rejects.toThrow(
+      "connection to anna@example.com reset",
+    );
+    expect(log).toHaveBeenCalledWith(
+      `[mail] outbox run stopped after 1 batch(es), ${DISPATCH_BATCH_SIZE} sent: Error:P1017`,
+    );
+    expect(JSON.stringify(log.mock.calls)).not.toContain("anna@example.com");
+    log.mockRestore();
+  });
+
+  it("sizes the worst case from the batch, the send concurrency and the send timeout", () => {
+    expect(worstCaseBatchMs(DISPATCH_BATCH_SIZE, 1_000)).toBe(Math.ceil(DISPATCH_BATCH_SIZE / SEND_CONCURRENCY) * 1_000);
+    expect(worstCaseBatchMs(1, 1_000)).toBe(1_000);
+    expect(minRunDurationMs(1, 1_000)).toBeGreaterThan(worstCaseBatchMs(1, 1_000));
   });
 });

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 import { e2eDatabase } from "./tests/setup/e2e-db-url";
 
@@ -64,6 +65,8 @@ export default defineConfig({
           MAIL_TRANSPORT: "dev",
           MAIL_DEV_ALLOW_IN_PRODUCTION: "true",
           GEDP_APP_URL: baseURL,
+          // next start also refuses to boot without a cron secret (v2-10a): a throwaway one per run.
+          CRON_SECRET: randomBytes(32).toString("base64url"),
         },
       }
     : undefined,

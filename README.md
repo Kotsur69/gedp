@@ -82,14 +82,67 @@ mail, and the app password can be revoked without touching anyone's own account.
 Mails are never sent inside the action that needs them. The action writes them to the
 `notification_outbox` table in its own transaction, so a mail exists exactly when the action
 committed and a crash afterwards loses nothing (`src/server/mail/outbox.ts`). Right after the
-response the server sends those rows. Whatever is still due is sent by `retryDueNotifications`,
-which the cron route (plan v2-23) calls. A failed send is retried with exponential backoff (1, 2,
+response the server sends those rows. Whatever is still due is sent by the cron route
+`GET /api/cron/outbox` (below). A failed send is retried with exponential backoff (1, 2,
 4 ... 256 min, at most 6 h; a timeout waits out the 5-minute claim lease first). After 10 attempts
 (about 8.5 hours), or at once when the server refuses the recipient, the row becomes `FAILED` and
-the server logs its id and kind. Until the cron route exists, only the send right after the action
-runs, so a row that failed there waits in the table. Two dispatchers never send the same row
+the server logs its id and kind. Two dispatchers never send the same row
 (`FOR UPDATE SKIP LOCKED` plus a 5-minute claim lease). Delivery is at least once: a crash right
 after a send can repeat that one mail.
+
+#### Cron route `/api/cron/outbox` (v2-10a)
+
+Each call sends due rows in batches of 50 until a batch comes back short. It runs at most 10
+batches, and it starts a batch only if that batch's worst case still ends inside the 300-second
+function limit. Whatever is left waits for the next call. The answer holds counts only:
+`{ "claimed", "sent", "retrying", "failed", "batches" }`. It needs the header
+`Authorization: Bearer <CRON_SECRET>`, and without it the answer is 401. A server without
+`CRON_SECRET` answers 503, and in production it refuses to start at all (`src/env.ts`). The
+session gate (`src/proxy.ts`) skips `/api/cron`, so this bearer check is the only lock. Every new
+cron route must call `cronAuthFailure` from `src/server/cron-auth.ts` first. Runs that overlap are
+safe, because rows are claimed with `SKIP LOCKED`.
+
+- **Vercel (current demo):** `vercel.json` registers the route with `0 5 * * *`. The team is on
+  the **Hobby** plan, which allows a cron at most once a day and fires it any time within that
+  hour (05:00-05:59 UTC, i.e. 06:00-07:00 Warsaw in winter). Until then a mail whose first send
+  failed waits in the table, up to a day. On Pro, change the schedule to `*/10 * * * *`.
+  Vercel sends the bearer on its own once `CRON_SECRET` is set in the project's Production
+  environment (`npx vercel env add CRON_SECRET production`, value from
+  `openssl rand -base64 32`). Set it **before** deploying this version, or production
+  refuses to start. Preview deployments also run with `NODE_ENV=production`, so a preview
+  needs its own `CRON_SECRET` (a different value than Production) before it can start.
+- **Company server (Ubuntu, target Jan 2027):** call the route every 10 minutes with a systemd
+  timer. Keep the header in a file only root can read, so the secret never shows up in `ps` or
+  in the unit files:
+
+  ```ini
+  # /etc/gedp/cron-auth.header  (chmod 600, one line):
+  #   Authorization: Bearer <CRON_SECRET>
+
+  # /etc/systemd/system/gedp-outbox.service
+  [Unit]
+  Description=GEDP: send due notification mails
+  [Service]
+  Type=oneshot
+  ExecStart=/usr/bin/curl -fsS --max-time 330 -o /dev/null -H @/etc/gedp/cron-auth.header https://gedp.example.com/api/cron/outbox
+
+  # /etc/systemd/system/gedp-outbox.timer
+  [Unit]
+  Description=GEDP: outbox retry every 10 minutes
+  [Timer]
+  OnCalendar=*:0/10
+  Persistent=true
+  [Install]
+  WantedBy=timers.target
+  ```
+
+  Enable it with `systemctl enable --now gedp-outbox.timer`, and check it with
+  `systemctl list-timers gedp-outbox.timer` and `journalctl -u gedp-outbox.service`. A failed
+  call (401, 503, 500) fails the unit, because curl exits non-zero with `-f`. Use the exact
+  `https://` URL and never add `-L`: following a redirect would send the header to wherever it
+  points. Without systemd,
+  use the same command in `/etc/cron.d/gedp-outbox`:
+  `*/10 * * * * root /usr/bin/curl -fsS --max-time 330 -o /dev/null -H @/etc/gedp/cron-auth.header https://gedp.example.com/api/cron/outbox`
 
 There is no HR screen yet. Look at undelivered mail with SQL (as the owner or `gedp_app`):
 
