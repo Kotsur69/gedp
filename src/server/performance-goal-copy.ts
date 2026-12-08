@@ -54,9 +54,12 @@ export async function countCopyableGoals(
   return { previousYear: cycleYear - 1, count };
 }
 
-/** Due date moved into `cycleYear`; null stays null. */
-export function copiedDueDate(dueDate: Date | null, cycleYear: number): Date | null {
-  const iso = dbDateToIso(dueDate);
+/**
+ * A goal date (start or due) moved into `cycleYear`; null stays null. Both ends of the range move
+ * the same way, so the order survives (29 Feb clamps to 28 Feb, never past the other end).
+ */
+export function copiedGoalDate(date: Date | null, cycleYear: number): Date | null {
+  const iso = dbDateToIso(date);
   const day = iso === null ? null : parseIsoDate(iso);
   return day === null ? null : fromIsoDate(toIsoDate(moveToYear(day, cycleYear)));
 }
@@ -103,7 +106,8 @@ export async function copyPerformanceGoalsFromPreviousYear(
           title: source.title,
           description: source.description,
           measures: source.measures,
-          dueDate: copiedDueDate(source.dueDate, document.cycleYear),
+          startDate: copiedGoalDate(source.startDate, document.cycleYear),
+          dueDate: copiedGoalDate(source.dueDate, document.cycleYear),
           progress: 0,
           targetTypeId: ownTypeId ?? fallbackTypeId,
           targetValue: source.targetValue,

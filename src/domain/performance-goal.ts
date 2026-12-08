@@ -10,7 +10,7 @@ import { z } from "zod";
 //   without a title cannot be told apart in the list]. Every value that IS given must be valid.
 // - PLAN ("Dodaj do planu"): every field required and valid; the goal becomes W_PLANIE.
 //
-// Context-dependent rules (due date inside the cycle year, numeric target for numeric target types,
+// Context-dependent rules (start and due date inside the cycle year, numeric target for numeric target types,
 // v2-05: a weight in the plan of at least the cycle's minimum) need the cycle and the target_type
 // table. Without a context the schema checks everything else;
 // the server uses that to refuse a bad payload before touching the database, then parses again
@@ -43,6 +43,7 @@ export const GOAL_FIELDS = [
   "title",
   "description",
   "measures",
+  "startDate",
   "dueDate",
   "progress",
   "targetTypeId",
@@ -60,6 +61,7 @@ export const PERFORMANCE_GOAL_ERROR_CODES = [
   "DATE_REQUIRED",
   "DATE_INVALID",
   "DATE_OUTSIDE_CYCLE",
+  "DATE_RANGE_INVALID",
   "PROGRESS_INVALID",
   "TARGET_TYPE_REQUIRED",
   "TARGET_TYPE_INVALID",
@@ -131,7 +133,9 @@ export interface PerformanceGoalData {
   title: string;
   description: string | null;
   measures: string | null;
-  /** ISO calendar date "YYYY-MM-DD". */
+  /** v2-06 (D6): ISO calendar date "YYYY-MM-DD"; the goal runs from startDate to dueDate. */
+  startDate: string | null;
+  /** ISO calendar date "YYYY-MM-DD"; the end of the goal's date range. */
   dueDate: string | null;
   progress: GoalProgress;
   targetTypeId: number | null;
@@ -171,7 +175,7 @@ export function textField(maxLength: number) {
     .transform(blankToNull);
 }
 
-const dueDateField = z
+const dateField = z
   .string({ error: "DATE_INVALID" })
   .trim()
   .refine((value) => value === "" || isoDateYear(value) !== null, { error: "DATE_INVALID" })
@@ -213,7 +217,8 @@ const goalShape = z
     title: textField(GOAL_TITLE_MAX_LENGTH),
     description: textField(GOAL_TEXT_MAX_LENGTH),
     measures: textField(GOAL_TEXT_MAX_LENGTH),
-    dueDate: dueDateField,
+    startDate: dateField,
+    dueDate: dateField,
     progress: z.enum(GOAL_PROGRESS_VALUES, { error: "PROGRESS_INVALID" }).default(DEFAULT_GOAL_PROGRESS),
     targetTypeId: targetTypeIdField,
     target: targetField,
@@ -228,6 +233,7 @@ type IssueSink = (field: GoalField, code: GoalInputErrorCode) => void;
 const REQUIRED_IN_PLAN: readonly (readonly [GoalField, GoalInputErrorCode])[] = [
   ["description", "DESCRIPTION_REQUIRED"],
   ["measures", "MEASURES_REQUIRED"],
+  ["startDate", "DATE_REQUIRED"],
   ["dueDate", "DATE_REQUIRED"],
   ["target", "TARGET_REQUIRED"],
   ["weight", "WEIGHT_REQUIRED"],
@@ -258,10 +264,28 @@ function checkRequired(goal: GoalShape, mode: GoalSaveMode, report: IssueSink): 
   }
 }
 
+/**
+ * v2-06: the range runs forwards (start <= due; one day is fine). Reported on the end date. A date
+ * that is malformed or outside the cycle year already has its own issue, which is the one to fix.
+ * Without a context the cycle year is unknown, but two dates in different years mean one of them is
+ * outside the cycle, so the range is only checked when both fall in the same (cycle) year.
+ */
+function checkDateRange(goal: GoalShape, report: IssueSink, cycleYear?: number): void {
+  if (goal.startDate === null || goal.dueDate === null) return;
+  const startYear = isoDateYear(goal.startDate);
+  if (startYear === null || startYear !== isoDateYear(goal.dueDate)) return;
+  if (cycleYear !== undefined && startYear !== cycleYear) return;
+  // Valid ISO dates compare correctly as strings.
+  if (goal.startDate > goal.dueDate) report("dueDate", "DATE_RANGE_INVALID");
+}
+
 function checkAgainstContext(goal: GoalShape, context: PerformanceGoalContext, report: IssueSink): void {
   // A malformed date already carries DATE_INVALID; only a real date can be outside the cycle.
-  const dueYear = goal.dueDate === null ? null : isoDateYear(goal.dueDate);
-  if (dueYear !== null && dueYear !== context.cycleYear) report("dueDate", "DATE_OUTSIDE_CYCLE");
+  for (const field of ["startDate", "dueDate"] as const) {
+    const value = goal[field];
+    const year = value === null ? null : isoDateYear(value);
+    if (year !== null && year !== context.cycleYear) report(field, "DATE_OUTSIDE_CYCLE");
+  }
 
   const type = effectiveTargetType(goal, context);
   if (!type) {
@@ -289,6 +313,7 @@ export function performanceGoalSchema(mode: GoalSaveMode, context?: PerformanceG
     .superRefine((goal, ctx) => {
       const report: IssueSink = (field, code) => ctx.addIssue({ code: "custom", path: [field], message: code });
       checkRequired(goal, mode, report);
+      checkDateRange(goal, report, context?.cycleYear);
       if (!context) return;
       checkAgainstContext(goal, context, report);
       checkPlanWeight(goal, mode, context, report);
@@ -300,6 +325,7 @@ export function performanceGoalSchema(mode: GoalSaveMode, context?: PerformanceG
         title: goal.title ?? "",
         description: goal.description,
         measures: goal.measures,
+        startDate: goal.startDate,
         dueDate: goal.dueDate,
         progress: goal.progress,
         targetTypeId: type?.id ?? goal.targetTypeId,

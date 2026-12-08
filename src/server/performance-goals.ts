@@ -161,7 +161,8 @@ export interface PerformanceGoalView {
   title: string;
   description: string | null;
   measures: string | null;
-  /** ISO calendar date "YYYY-MM-DD". */
+  /** ISO calendar dates "YYYY-MM-DD": the goal runs from startDate (v2-06) to dueDate. */
+  startDate: string | null;
   dueDate: string | null;
   progress: GoalProgress;
   targetTypeId: number | null;
@@ -178,6 +179,7 @@ export const goalSelect = {
   title: true,
   description: true,
   measures: true,
+  startDate: true,
   dueDate: true,
   progress: true,
   targetTypeId: true,
@@ -197,6 +199,7 @@ export function toView(row: GoalRow): PerformanceGoalView {
     title: row.title,
     description: row.description,
     measures: row.measures,
+    startDate: toIsoDate(row.startDate),
     dueDate: toIsoDate(row.dueDate),
     progress: progressFromPercent(row.progress),
     targetTypeId: row.targetTypeId,
@@ -212,6 +215,7 @@ interface GoalSnapshot {
   title: string;
   description: string | null;
   measures: string | null;
+  startDate: string | null;
   dueDate: string | null;
   progress: GoalProgress;
   targetTypeId: number | null;
@@ -226,6 +230,7 @@ function snapshot(goal: GoalSnapshot): GoalSnapshot {
     title: goal.title,
     description: goal.description,
     measures: goal.measures,
+    startDate: goal.startDate,
     dueDate: goal.dueDate,
     progress: goal.progress,
     targetTypeId: goal.targetTypeId,
@@ -411,6 +416,7 @@ function goalColumns(data: PerformanceGoalData, mode: GoalSaveMode, previousPerc
     title: data.title,
     description: data.description,
     measures: data.measures,
+    startDate: fromIsoDate(data.startDate),
     dueDate: fromIsoDate(data.dueDate),
     progress: progressToPercent(data.progress, previousPercent),
     targetTypeId: data.targetTypeId,

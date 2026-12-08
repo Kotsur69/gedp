@@ -41,7 +41,8 @@ const COLUMN_OF: Readonly<Record<string, (r: GoalsRecord) => readonly [string, u
   developmentArea: (r) => ["developmentAreaId", (r as DevelopmentGoalRecord).developmentAreaId],
   actionTitle: (r) => ["actionTitle", (r as DevelopmentGoalRecord).actionTitle],
   actionDescription: (r) => ["actionDescription", (r as DevelopmentGoalRecord).actionDescription],
-  startDate: (r) => ["startDate", toDate((r as DevelopmentGoalRecord).startDate)],
+  // Both goal types store the start in start_date.
+  startDate: (r) => ["startDate", toDate((r as PerformanceGoalRecord | DevelopmentGoalRecord).startDate)],
   endDate: (r) => ["endDate", toDate((r as DevelopmentGoalRecord).endDate)],
   hsCommitment: (r) => ["hsCommitment", (r as GroupGoalRecord).hsCommitment],
 };
@@ -64,6 +65,7 @@ function performanceColumns(r: PerformanceGoalRecord) {
     measures: r.measures,
     targetTypeId: r.targetTypeId,
     targetValue: r.target,
+    startDate: toDate(r.startDate),
     dueDate: toDate(r.dueDate),
     progress: r.progress,
     weight: r.weight,

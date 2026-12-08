@@ -47,6 +47,8 @@ export interface SnapshotPerformanceGoal {
   description: string | null;
   measures: string | null;
   /** ISO YYYY-MM-DD. */
+  startDate: string | null;
+  /** ISO YYYY-MM-DD. */
   dueDate: string | null;
   targetTypeId: number | null;
   target: string | null;
@@ -116,6 +118,7 @@ export type PerformanceGoalRecord = RecordBase & {
   targetType: string | null;
   targetTypeId: number | null;
   target: string | null;
+  startDate: string | null;
   dueDate: string | null;
   progress: number;
   weight: number | null;
@@ -152,7 +155,18 @@ export type GoalsPlan = ImportPlan<GoalsRecord>;
 
 /** Business fields compared for the field-level diff and stored in the audit, per data type. */
 export const DIFF_FIELDS: Readonly<Record<GoalsImportDataType, readonly string[]>> = {
-  performanceGoals: ["title", "description", "measures", "targetType", "target", "dueDate", "progress", "weight", "state"],
+  performanceGoals: [
+    "title",
+    "description",
+    "measures",
+    "targetType",
+    "target",
+    "startDate",
+    "dueDate",
+    "progress",
+    "weight",
+    "state",
+  ],
   developmentGoals: [
     "competency",
     "developmentArea",

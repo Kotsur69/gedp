@@ -50,6 +50,18 @@
           "line": 3,
           "column": "termin",
           "code": "DATE_INVALID"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 4,
+          "column": "termin",
+          "code": "DATE_RANGE_INVALID"
+        },
+        {
+          "sheet": "Cele wydajnościowe",
+          "line": 5,
+          "column": "data_rozpoczecia",
+          "code": "DATE_OUTSIDE_CYCLE"
         }
       ],
       "fileErrors": []

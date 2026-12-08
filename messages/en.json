@@ -268,7 +268,10 @@
       "descriptionHint": "Describe in a precise and concise manner the goal – what has to be achieved",
       "measures": "Control document",
       "measuresHint": "Report confirming the goal was achieved",
-      "dueDate": "To accomplish by",
+      "period": "Time frame",
+      "startDate": "From",
+      "startDateHint": "Specify from when you work on the goal",
+      "dueDate": "To",
       "dueDateHint": "Specify by when the goal has to be achieved",
       "progress": "Progress",
       "progressHint": "Keep track of the goal by updating its progress",
@@ -282,8 +285,13 @@
     },
     "card": {
       "target": "Target:",
-      "dueDate": "To accomplish by:",
+      "period": "Time frame:",
       "weight": "Weight:"
+    },
+    "periodText": {
+      "range": "From {start} to {end}",
+      "fromCycleStart": "From the cycle start to {end}",
+      "startOnly": "From {start}"
     },
     "errors": {
       "invalidDate": "Please provide a valid date",
@@ -341,6 +349,7 @@
       "DATE_REQUIRED": "Please provide a valid date",
       "DATE_INVALID": "Please provide a valid date",
       "DATE_OUTSIDE_CYCLE": "The date must fall within {year}",
+      "DATE_RANGE_INVALID": "The “To” date cannot be earlier than the “From” date",
       "PROGRESS_INVALID": "Choose a progress value from the list",
       "TARGET_TYPE_REQUIRED": "Choose a target type",
       "TARGET_TYPE_INVALID": "Choose a target type from the list",
@@ -784,6 +793,7 @@
           "DATE_REQUIRED": "Date is required for a goal in the plan",
           "DATE_INVALID": "Date must be YYYY-MM-DD",
           "DATE_OUTSIDE_CYCLE": "Date must be in the cycle year",
+          "DATE_RANGE_INVALID": "Due date cannot be earlier than the start date",
           "TARGET_TYPE_REQUIRED": "Target type is required",
           "TARGET_TYPE_INVALID": "Unknown or inactive target type",
           "TARGET_REQUIRED": "Target value is required for a goal in the plan",
@@ -837,6 +847,7 @@
               "measures": "Control document - the report confirming the goal was achieved. The former header \"mierniki\" is still accepted.",
               "targetType": "Target type code of the cycle, e.g. TEKST. Empty = the default type.",
               "target": "Target value; a number for numeric types (comma or dot).",
+              "startDate": "Start date, YYYY-MM-DD, in the cycle year, not after the due date. Required for a goal in the plan.",
               "dueDate": "Due date, YYYY-MM-DD, in the cycle year.",
               "progress": "Progress in percent, 0-100.",
               "weight": "Weight in percent, whole number 1-100.",

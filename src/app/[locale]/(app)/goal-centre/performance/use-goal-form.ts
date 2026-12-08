@@ -80,7 +80,9 @@ export function useGoalForm(
     planWeight: planWeightWithGoal(goals, goal?.id ?? null, payload.weight),
     isDirty: JSON.stringify(values) !== JSON.stringify(initialValues),
     change: (next) => {
-      const changed = FIELD_ORDER.filter((field) => next[field] !== values[field]);
+      const edited = FIELD_ORDER.filter((field) => next[field] !== values[field]);
+      // The range error sits on the end date: a new start date can clear it as well.
+      const changed: readonly GoalField[] = edited.includes("startDate") ? [...edited, "dueDate"] : edited;
       if (changed.some((field) => serverErrors[field] !== undefined)) {
         setServerErrors((previous) =>
           Object.fromEntries(Object.entries(previous).filter(([field]) => !changed.includes(field as GoalField))),
@@ -88,7 +90,8 @@ export function useGoalForm(
       }
       setValues(next);
     },
-    touch: (field) => reveal([field]),
+    // The range error sits on "Do": leaving "Od" with "Do" already filled shows it there too.
+    touch: (field) => reveal(field === "startDate" && values.dueDate !== "" ? ["startDate", "dueDate"] : [field]),
     checkSave: (mode) => {
       const check = performanceGoalSchema(mode, context).safeParse(payload);
       if (check.success) return null;

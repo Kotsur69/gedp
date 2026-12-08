@@ -158,7 +158,6 @@ async function HrDocument({ params }: Props) {
             totalWeight={part2.counters.totalWeightInPlan}
             changedCount={part2.counters.changedByManager}
             canEdit
-            locale={displayLocale}
           />
         </PerformanceGoalEditor>
         <DevelopmentGoalEditor documentId={documentId} goals={part3.goals} context={developmentContext} editor="hr">

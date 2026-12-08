@@ -17,7 +17,7 @@ const SHEET = { perf: "Cele wydajnościowe", dev: "Cele rozwojowe", group: "Cele
 // `mierniki` is the pre-D9 header of `dokument_kontrolny`: kept here so the fixtures prove old files still import.
 const HEADERS = {
   perf: ["rok", "amei", "imie", "nazwisko", "dzial", "id_celu", "tytul", "opis", "mierniki", "typ_wartosci",
-    "wartosc_docelowa", "termin", "postep_proc", "waga_proc", "stan"],
+    "wartosc_docelowa", "data_rozpoczecia", "termin", "postep_proc", "waga_proc", "stan"],
   dev: ["rok", "amei", "imie", "nazwisko", "dzial", "id_celu", "obszar_rozwoju", "kompetencja", "dzialanie", "opis",
     "data_rozpoczecia", "data_zakonczenia", "postep_proc", "stan"],
   group: ["rok", "amei", "imie", "nazwisko", "dzial", "typ_celu", "tresc", "potwierdzono", "data_potwierdzenia",
@@ -44,7 +44,7 @@ const PEOPLE = [
 const person = (n: number) => PEOPLE[n - 1];
 
 const perfGoal = (id: number, title: string, extra: Record<string, unknown> = {}) => ({
-  id, title, description: null, measures: null, dueDate: null, targetTypeId: 1, target: null, weight: null,
+  id, title, description: null, measures: null, startDate: null, dueDate: null, targetTypeId: 1, target: null, weight: null,
   progress: 0, state: "SZKIC", ...extra,
 });
 
@@ -97,7 +97,8 @@ const WORLD = {
       id: 1001, employeeId: 1, cycleId: 1, status: "SZKIC",
       performanceGoals: [
         perfGoal(101, "Obniżyć koszty energii", {
-          description: "Mniej energii na tonę", measures: "kWh/t", dueDate: `${YEAR}-12-31`, target: "Raport",
+          description: "Mniej energii na tonę", measures: "kWh/t", startDate: `${YEAR}-02-01`, dueDate: `${YEAR}-12-31`,
+          target: "Raport",
           weight: 40, state: "W_PLANIE",
         }),
         perfGoal(102, "Szkolenie zespołu", { weight: 10 }),
@@ -145,7 +146,8 @@ const groupRow = (n: number, fields: Row): Row => ({ ...who(n), ...fields });
 /** A complete goal "in the plan": every field the PLAN mode requires. */
 const planned = (title: string, extra: Row = {}): Row => ({
   tytul: title, opis: "Opis celu", mierniki: "Miernik", typ_wartosci: "TEKST", wartosc_docelowa: "Raport",
-  termin: `${YEAR}-11-30`, postep_proc: 0, waga_proc: 20, stan: "W_PLANIE", ...extra,
+  data_rozpoczecia: `${YEAR}-02-01`, termin: `${YEAR}-11-30`, postep_proc: 0, waga_proc: 20, stan: "W_PLANIE",
+  ...extra,
 });
 
 const VALID: Partial<Record<SheetKind, Row[]>> = {
@@ -217,8 +219,16 @@ const FIXTURES: Fixture[] = [
     sheets: { perf: [
       perfRow(2, planned("Cel A", { termin: `${YEAR - 1}-12-31` })),
       perfRow(2, planned("Cel B", { termin: `31.12.${YEAR}` })),
+      // v2-06: the range runs backwards / starts before the cycle year
+      perfRow(2, planned("Cel C", { data_rozpoczecia: `${YEAR}-10-01`, termin: `${YEAR}-09-30` })),
+      perfRow(2, planned("Cel D", { data_rozpoczecia: `${YEAR - 1}-12-01` })),
     ] },
-    errors: [perfError(2, "termin", "DATE_OUTSIDE_CYCLE"), perfError(3, "termin", "DATE_INVALID")],
+    errors: [
+      perfError(2, "termin", "DATE_OUTSIDE_CYCLE"),
+      perfError(3, "termin", "DATE_INVALID"),
+      perfError(4, "termin", "DATE_RANGE_INVALID"),
+      perfError(5, "data_rozpoczecia", "DATE_OUTSIDE_CYCLE"),
+    ],
   },
   {
     file: "target-type",

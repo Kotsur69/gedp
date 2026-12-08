@@ -36,7 +36,7 @@ async function loadDocuments(db: ImportDb, employeeIds: number[], cycleIds: numb
         performanceGoals: {
           orderBy: { id: "asc" },
           select: {
-            id: true, title: true, description: true, measures: true, dueDate: true, targetTypeId: true,
+            id: true, title: true, description: true, measures: true, startDate: true, dueDate: true, targetTypeId: true,
             targetValue: true, weight: true, progress: true, state: true,
           },
         },
@@ -56,9 +56,10 @@ async function loadDocuments(db: ImportDb, employeeIds: number[], cycleIds: numb
     employeeId: doc.employeeId,
     cycleId: doc.cycleId,
     status: doc.status,
-    performanceGoals: doc.performanceGoals.map(({ targetValue, dueDate, state, ...goal }) => ({
+    performanceGoals: doc.performanceGoals.map(({ targetValue, startDate, dueDate, state, ...goal }) => ({
       ...goal,
       target: targetValue,
+      startDate: isoDate(startDate),
       dueDate: isoDate(dueDate),
       state: state as StoredGoalState,
     })),

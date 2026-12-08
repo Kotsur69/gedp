@@ -40,7 +40,12 @@ const READS: Record<string, Record<string, () => unknown>> = {
       WORLD.documents.map(({ acks, performanceGoals, developmentGoals, ...doc }) => ({
         ...doc,
         groupGoalAcks: acks,
-        performanceGoals: performanceGoals.map(({ target, dueDate, ...g }) => ({ ...g, targetValue: target, dueDate: date(dueDate) })),
+        performanceGoals: performanceGoals.map(({ target, startDate, dueDate, ...g }) => ({
+          ...g,
+          targetValue: target,
+          startDate: date(startDate),
+          dueDate: date(dueDate),
+        })),
         developmentGoals: developmentGoals.map(({ startDate, endDate, ...g }) => ({ ...g, startDate: date(startDate), endDate: date(endDate) })),
       })),
   },

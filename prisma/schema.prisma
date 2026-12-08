@@ -269,6 +269,9 @@ model PerformanceGoal {
   targetTypeId     Int?      @map("target_type_id")
   // Stored as text because target types include TEXT; numeric types are validated in zod.
   targetValue      String?   @map("target_value")
+  // v2-06 (D6): the goal runs from start_date to due_date, both in the cycle year. Null start on
+  // older goals reads as "from the start of the cycle".
+  startDate        DateTime? @map("start_date") @db.Date
   dueDate          DateTime? @map("due_date") @db.Date
   progress         Int       @default(0)
   weight           Int?

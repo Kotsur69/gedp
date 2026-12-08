@@ -9,7 +9,6 @@ import type { Locale } from "@/i18n/config";
 import { StateBadges } from "../development/goal-summary";
 import { CopyGoalsDialog } from "./copy-goals-dialog";
 import {
-  displayDate,
   displayTarget,
   findTargetType,
   isUnitCode,
@@ -17,6 +16,7 @@ import {
   PROGRESS_LABEL_KEY,
   type PerformanceGoalItem,
 } from "./goal-format";
+import { GoalPeriod } from "./goal-period";
 import { PerformanceGoalDialog, type DialogTarget } from "./performance-goal-dialog";
 
 const LIST_HEADING_ID = "performance-goal-list-heading";
@@ -143,7 +143,6 @@ function GoalCard({ goal, context, mayEdit, mayDelete, mayUpdateProgress, onOpen
   const isNumeric = findTargetType(context.targetTypes, goal.targetTypeId)?.isNumeric ?? false;
   const unit = isUnitCode(goal.targetTypeCode) ? ` ${t(`targetUnits.${goal.targetTypeCode}`)}` : "";
   const target = goal.target ? `${displayTarget(goal.target, isNumeric, locale)}${unit}` : t("notSet");
-  const dueDate = goal.dueDate ? displayDate(goal.dueDate, locale) : t("notSet");
   const weight = goal.weight === null ? t("notSet") : `${goal.weight}%`;
   const progress = tGlossary(`goalProgress.${PROGRESS_LABEL_KEY[goal.progress]}`);
   const fill = PROGRESS_FILL_PERCENT[goal.progress] / 100;
@@ -167,13 +166,13 @@ function GoalCard({ goal, context, mayEdit, mayDelete, mayUpdateProgress, onOpen
       </h3>
       <StateBadges goal={goal} />
 
-      {/* G2-27 order: target, due date, weight. */}
+      {/* G2-27 order: target, date range (v2-06), weight. */}
       <dl className="mt-4 space-y-1.5 text-sm">
         <CardRow label={t("card.target")}>
           <span className="line-clamp-2 break-words">{target}</span>
         </CardRow>
-        <CardRow label={t("card.dueDate")}>
-          <span className="tabular-nums">{dueDate}</span>
+        <CardRow label={t("card.period")}>
+          <GoalPeriod goal={goal} fallback={t("notSet")} />
         </CardRow>
         <CardRow label={t("card.weight")}>
           <span className="font-semibold tabular-nums">{weight}</span>

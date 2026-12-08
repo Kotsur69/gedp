@@ -6,7 +6,6 @@ import { TargetTypeIcon } from "@/components/goals/target-type-icon";
 import type { PerformanceGoalContext } from "@/domain/performance-goal";
 import type { Locale } from "@/i18n/config";
 import {
-  displayDate,
   displayTarget,
   findTargetType,
   isNamedTargetType,
@@ -15,6 +14,7 @@ import {
   PROGRESS_LABEL_KEY,
   type PerformanceGoalItem,
 } from "./goal-format";
+import { GoalPeriod } from "./goal-period";
 
 // Read-only view of a Part 2 goal in the goal window: everything the card cuts short (G2-27).
 
@@ -49,8 +49,8 @@ export function PerformanceGoalSummary({ goal, context }: SummaryProps) {
           )}
         </Item>
         <Item label={t("fields.target")}>{goal.target && `${displayTarget(goal.target, isNumeric, locale)}${unit}`}</Item>
-        <Item label={t("fields.dueDate")} isNumeric>
-          {goal.dueDate && displayDate(goal.dueDate, locale)}
+        <Item label={t("fields.period")} isNumeric>
+          {goal.startDate !== null || goal.dueDate !== null ? <GoalPeriod goal={goal} /> : null}
         </Item>
         <Item label={t("fields.progress")}>{tGlossary(`goalProgress.${PROGRESS_LABEL_KEY[goal.progress]}`)}</Item>
         <Item label={t("fields.weight")} isNumeric>

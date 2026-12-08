@@ -9,6 +9,7 @@ import type { PerformanceGoalView } from "@/server/performance-goals";
 import { catalogName, displayDate, PROGRESS_LABEL_KEY } from "../../development/goal-format";
 import { Panel } from "../../goal-centre-ui";
 import { isUnitCode } from "../../performance/goal-format";
+import { GoalPeriod } from "../../performance/goal-period";
 import { EditGoalButton } from "./validator-goal-editor";
 
 // Summary of the three parts for the validator (WF-03, WF-22). Server-rendered: the validator
@@ -110,10 +111,9 @@ type PerformanceProps = {
   changedCount: number;
   /** WF-04: the viewer validates and the document is in validation. */
   canEdit: boolean;
-  locale: Locale;
 };
 
-export async function PerformanceGoalsReview({ goals, totalWeight, changedCount, canEdit, locale }: PerformanceProps) {
+export async function PerformanceGoalsReview({ goals, totalWeight, changedCount, canEdit }: PerformanceProps) {
   const t = await getTranslations();
   const notSet = t("performanceGoals.notSet");
   return (
@@ -153,8 +153,8 @@ export async function PerformanceGoalsReview({ goals, totalWeight, changedCount,
                 )}
                 <Facts>
                   <Fact label={t("performanceGoals.card.target")}>{goal.target ? `${goal.target}${unit}` : notSet}</Fact>
-                  <Fact label={t("performanceGoals.card.dueDate")}>
-                    <span className="tabular-nums">{goal.dueDate ? displayDate(goal.dueDate, locale) : notSet}</span>
+                  <Fact label={t("performanceGoals.card.period")}>
+                    <GoalPeriod goal={goal} fallback={notSet} />
                   </Fact>
                   <Fact label={t("performanceGoals.card.weight")}>
                     <span className="font-semibold tabular-nums">{goal.weight === null ? notSet : `${goal.weight}%`}</span>

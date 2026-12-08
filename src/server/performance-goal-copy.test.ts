@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, hasTestDb, insertPeople, resetTestDb } from "../../tests/setup/db-client";
 import { ensureOwnDocument } from "./group-goals";
 import { HIERARCHY_TX_OPTIONS, rebuildHierarchy } from "./hierarchy";
-import { copiedDueDate, copyPerformanceGoalsFromPreviousYear, countCopyableGoals } from "./performance-goal-copy";
+import { copiedGoalDate, copyPerformanceGoalsFromPreviousYear, countCopyableGoals } from "./performance-goal-copy";
 import { MAX_GOALS_PER_DOCUMENT, PerformanceGoalError, type PerformanceGoalWriter } from "./performance-goals";
 import type { Viewer } from "./permissions";
 
@@ -25,11 +25,11 @@ describe("copy from last year - without a database", () => {
     },
   );
 
-  it("moves the due date into the new cycle year; 29 Feb becomes 28 Feb; no date stays empty", () => {
+  it("moves a goal date (start or due) into the new cycle year; 29 Feb becomes 28 Feb; no date stays empty", () => {
     const utc = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
-    expect(copiedDueDate(utc("2026-11-30"), 2027)).toEqual(utc("2027-11-30"));
-    expect(copiedDueDate(utc("2028-02-29"), 2029)).toEqual(utc("2029-02-28"));
-    expect(copiedDueDate(null, 2027)).toBeNull();
+    expect(copiedGoalDate(utc("2026-11-30"), 2027)).toEqual(utc("2027-11-30"));
+    expect(copiedGoalDate(utc("2028-02-29"), 2029)).toEqual(utc("2029-02-28"));
+    expect(copiedGoalDate(null, 2027)).toBeNull();
   });
 
   it("NOTHING_TO_COPY is a rule conflict (409), not a bad payload", () => {
@@ -79,6 +79,7 @@ describe.skipIf(!hasTestDb)("copy from last year - database", () => {
         {
           documentId: previous,
           title: "Year-end goal",
+          startDate: new Date("2026-02-01T00:00:00.000Z"),
           dueDate: new Date("2026-12-31T00:00:00.000Z"),
           progress: 100,
           targetTypeId: previousNumericTypeId,
@@ -107,6 +108,7 @@ describe.skipIf(!hasTestDb)("copy from last year - database", () => {
       documentId,
       state: "SZKIC",
       progress: "DO_ROZPOCZECIA",
+      startDate: "2027-02-01",
       dueDate: "2027-12-31",
       targetTypeId: numericTypeId,
       target: "120",

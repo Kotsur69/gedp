@@ -44,6 +44,7 @@ const FULL_GOAL = {
   title: "Reduce unplanned downtime",
   description: "Cut unplanned downtime on line 2.",
   measures: "Hours of downtime per quarter",
+  startDate: "2027-02-01",
   dueDate: "2027-11-30",
   progress: "W_TRAKCIE",
   targetTypeId: 1,
@@ -115,7 +116,7 @@ describe("shared goal schema - due date (G2-13)", () => {
   });
 
   it("accepts the first and last day of the cycle year", () => {
-    expect(errorsOf("PLAN", { ...FULL_GOAL, dueDate: "2027-01-01" })).toEqual({});
+    expect(errorsOf("PLAN", { ...FULL_GOAL, startDate: "2027-01-01", dueDate: "2027-01-01" })).toEqual({});
     expect(errorsOf("PLAN", { ...FULL_GOAL, dueDate: "2027-12-31" })).toEqual({});
   });
 
@@ -131,12 +132,59 @@ describe("shared goal schema - due date (G2-13)", () => {
   });
 });
 
+describe("shared goal schema - date range from-to (v2-06, D6)", () => {
+  it("PLAN needs both dates; DRAFT keeps either one alone", () => {
+    expect(errorsOf("PLAN", { ...FULL_GOAL, startDate: "" })).toEqual({ startDate: "DATE_REQUIRED" });
+    expect(errorsOf("PLAN", { ...FULL_GOAL, dueDate: null })).toEqual({ dueDate: "DATE_REQUIRED" });
+    expect(canAddToPlan({ ...FULL_GOAL, startDate: undefined }, CONTEXT)).toBe(false);
+    expect(errorsOf("DRAFT", { title: "Draft", startDate: "2027-03-01" })).toEqual({});
+    expect(errorsOf("DRAFT", { title: "Draft", dueDate: "2027-03-01" })).toEqual({});
+  });
+
+  it("both dates lie in the cycle year", () => {
+    expect(errorsOf("PLAN", { ...FULL_GOAL, startDate: "2026-12-31" })).toEqual({ startDate: "DATE_OUTSIDE_CYCLE" });
+    expect(errorsOf("PLAN", { ...FULL_GOAL, startDate: "2028-01-01", dueDate: "2028-02-01" })).toEqual({
+      startDate: "DATE_OUTSIDE_CYCLE",
+      dueDate: "DATE_OUTSIDE_CYCLE",
+    });
+    expect(errorsOf("DRAFT", { title: "Draft", startDate: "2026-06-01" })).toEqual({ startDate: "DATE_OUTSIDE_CYCLE" });
+    expect(errorsOf("PLAN", { ...FULL_GOAL, startDate: "2027-01-01", dueDate: "2027-12-31" })).toEqual({});
+  });
+
+  it("start after the end is DATE_RANGE_INVALID on the end date, in DRAFT too; one day is a valid range", () => {
+    expect(errorsOf("PLAN", { ...FULL_GOAL, startDate: "2027-06-01", dueDate: "2027-05-31" })).toEqual({
+      dueDate: "DATE_RANGE_INVALID",
+    });
+    expect(errorsOf("DRAFT", { title: "Draft", startDate: "2027-06-01", dueDate: "2027-05-31" })).toEqual({
+      dueDate: "DATE_RANGE_INVALID",
+    });
+    expect(errorsOf("PLAN", { ...FULL_GOAL, startDate: "2027-06-01", dueDate: "2027-06-01" })).toEqual({});
+  });
+
+  it("a due date outside the cycle reports only that, not also a backwards range", () => {
+    expect(errorsOf("PLAN", { ...FULL_GOAL, dueDate: "2026-12-31" })).toEqual({ dueDate: "DATE_OUTSIDE_CYCLE" });
+    const parsed = performanceGoalSchema("PLAN", CONTEXT).safeParse({ ...FULL_GOAL, dueDate: "2026-12-31" });
+    expect(parsed.success ? [] : parsed.error.issues.map((issue) => issue.message)).toEqual(["DATE_OUTSIDE_CYCLE"]);
+  });
+
+  it("the range rule holds without a context too (the server's pre-transaction check)", () => {
+    const parsed = performanceGoalSchema("DRAFT").safeParse({ title: "x", startDate: "2027-06-02", dueDate: "2027-06-01" });
+    expect(parsed.success ? {} : goalFieldErrors(parsed.error)).toEqual({ dueDate: "DATE_RANGE_INVALID" });
+  });
+
+  it("a malformed start date is DATE_INVALID only, with no range or cycle issue on top", () => {
+    const parsed = performanceGoalSchema("PLAN", CONTEXT).safeParse({ ...FULL_GOAL, startDate: "2027-02-30" });
+    expect(parsed.success ? [] : parsed.error.issues.map((issue) => issue.message)).toEqual(["DATE_INVALID"]);
+  });
+});
+
 describe("shared goal schema - save modes (G2-20, G2-21)", () => {
   it("PLAN requires every field (Q-16: title, description and weight too)", () => {
     expect(errorsOf("PLAN", { title: " " })).toEqual({
       title: "TITLE_REQUIRED",
       description: "DESCRIPTION_REQUIRED",
       measures: "MEASURES_REQUIRED",
+      startDate: "DATE_REQUIRED",
       dueDate: "DATE_REQUIRED",
       target: "TARGET_REQUIRED",
       weight: "WEIGHT_REQUIRED",
@@ -153,6 +201,7 @@ describe("shared goal schema - save modes (G2-20, G2-21)", () => {
       title: "Draft",
       description: null,
       measures: null,
+      startDate: null,
       dueDate: null,
       progress: "DO_ROZPOCZECIA",
       targetTypeId: 2,
@@ -307,6 +356,7 @@ describe("server operations - an invalid payload is a 400 before any database ca
     expect((error as PerformanceGoalError).issues.map((issue) => issue.field)).toEqual([
       "description",
       "measures",
+      "startDate",
       "dueDate",
       "target",
       "weight",
@@ -388,7 +438,13 @@ describe.skipIf(!hasTestDb)("performance goals - database", () => {
     expect(draft).toMatchObject({ state: "SZKIC", progress: "DO_ROZPOCZECIA", targetTypeCode: "TEKST", weight: null });
 
     const planned = await createPerformanceGoal(db, as("A"), { documentId, mode: "PLAN", goal: planGoal() });
-    expect(planned).toMatchObject({ state: "W_PLANIE", dueDate: "2027-11-30", target: "120", weight: 40 });
+    expect(planned).toMatchObject({
+      state: "W_PLANIE",
+      startDate: "2027-02-01",
+      dueDate: "2027-11-30",
+      target: "120",
+      weight: 40,
+    });
     expect((await db.performanceGoal.findUniqueOrThrow({ where: { id: planned.id } })).progress).toBe(50);
 
     const view = await loadPerformanceGoals(db, as("A"), documentId, "OTWARTY");
@@ -405,6 +461,29 @@ describe.skipIf(!hasTestDb)("performance goals - database", () => {
       400,
     );
     expect(await db.performanceGoal.count()).toBe(0);
+  });
+
+  it("[v2-06] a range that runs backwards is refused with 400 and nothing is written", async () => {
+    const documentId = await ownDocument("A");
+    await expectCode(
+      createPerformanceGoal(db, as("A"), {
+        documentId,
+        mode: "PLAN",
+        goal: { ...planGoal(), startDate: "2027-12-01", dueDate: "2027-11-30" },
+      }),
+      "DATE_RANGE_INVALID",
+      400,
+    );
+    expect(await db.performanceGoal.count()).toBe(0);
+  });
+
+  it("[v2-06] the database refuses a backwards range written around the schema", async () => {
+    const documentId = await ownDocument("A");
+    await expect(
+      db.performanceGoal.create({
+        data: { documentId, title: "Raw", startDate: new Date("2027-06-02"), dueDate: new Date("2027-06-01") },
+      }),
+    ).rejects.toThrow(/performance_goal_date_range/);
   });
 
   it("[G2-16] a non-numeric target for a numeric type is refused with 400", async () => {

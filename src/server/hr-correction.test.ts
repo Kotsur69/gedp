@@ -32,6 +32,7 @@ const PLAN_PERFORMANCE_GOAL = {
   title: "Zero lost-time incidents",
   description: "No lost-time incident on line 2.",
   measures: "Incident register",
+  startDate: "2027-01-04",
   dueDate: "2027-11-30",
   progress: "W_TRAKCIE",
   targetTypeId: 1,

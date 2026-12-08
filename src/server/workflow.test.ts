@@ -359,6 +359,7 @@ describe("N+1 changes goals during validation (WF-04)", () => {
       title: "Ship line 3",
       description: "Commission line 3.",
       measures: "Line running",
+      startDate: "2027-01-04",
       dueDate: "2027-11-30",
       progress: "DO_ROZPOCZECIA",
       targetTypeId: 1,

@@ -82,7 +82,6 @@ async function TeamDocument({ params }: Props) {
       totalWeight={part2.counters.totalWeightInPlan}
       changedCount={part2.counters.changedByManager}
       canEdit={canEditGoals}
-      locale={displayLocale}
     />
   );
   const developmentReview = (

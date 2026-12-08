@@ -31,14 +31,15 @@ import {
 } from "./goal-format";
 
 // Part 2 goal form (G2-10..17, IMG11 layout): title on top; description beside target type and
-// target; measures; then due date, progress and weight in one row; the live plan weight total
-// under it (G2-23). Input only: the shared zod schema decides what is valid. No ⓘ tooltips until
+// target; measures; the date range "Od" / "Do" (v2-06, D6); progress and weight in one row; the
+// live plan weight total under it (G2-23). Input only: the shared zod schema decides what is valid. No ⓘ tooltips until
 // HR provides their texts (G2-28, Q-16).
 
 export type PerformanceGoalFormValues = {
   title: string;
   description: string;
   measures: string;
+  startDate: string;
   dueDate: string;
   progress: GoalProgress;
   targetTypeId: string;
@@ -55,6 +56,7 @@ export const FIELD_ORDER: readonly GoalFieldName[] = [
   "targetTypeId",
   "target",
   "measures",
+  "startDate",
   "dueDate",
   "progress",
   "weight",
@@ -69,6 +71,7 @@ export function toFormValues(goal: PerformanceGoalItem | null, context: Performa
     title: goal?.title ?? "",
     description: goal?.description ?? "",
     measures: goal?.measures ?? "",
+    startDate: goal?.startDate ?? "",
     dueDate: goal?.dueDate ?? "",
     progress: goal?.progress ?? DEFAULT_GOAL_PROGRESS,
     targetTypeId: typeId === null ? "" : String(typeId),
@@ -83,6 +86,7 @@ export function toPayload(values: PerformanceGoalFormValues) {
     title: values.title,
     description: values.description,
     measures: values.measures,
+    startDate: values.startDate,
     dueDate: values.dueDate,
     progress: values.progress,
     targetTypeId: values.targetTypeId === "" ? null : Number(values.targetTypeId),
@@ -220,19 +224,28 @@ export function PerformanceGoalFields(props: FieldsProps) {
         />
       </GoalField>
 
-      <div className="grid gap-6 sm:grid-cols-3">
-        <GoalField label={t("fields.dueDate")} hint={t("fields.dueDateHint")} {...field("dueDate")}>
-          <DatePicker
-            id={fieldId("dueDate")}
-            value={values.dueDate}
-            onChange={set("dueDate")}
-            onBlur={() => onBlurField("dueDate")}
-            min={`${context.cycleYear}-01-01`}
-            max={`${context.cycleYear}-12-31`}
-            hasError={Boolean(errors.dueDate)}
-            disabled={isPending}
-          />
-        </GoalField>
+      {/* v2-06: two pickers, each with its own error line (G2-22); both limited to the cycle year. */}
+      <fieldset className="min-w-0">
+        <legend className="text-sm font-semibold text-ink">{t("fields.period")}</legend>
+        <div className="mt-3 grid gap-6 sm:grid-cols-2">
+          {(["startDate", "dueDate"] as const).map((name) => (
+            <GoalField key={name} label={t(`fields.${name}`)} hint={t(`fields.${name}Hint`)} {...field(name)}>
+              <DatePicker
+                id={fieldId(name)}
+                value={values[name]}
+                onChange={set(name)}
+                onBlur={() => onBlurField(name)}
+                min={`${context.cycleYear}-01-01`}
+                max={`${context.cycleYear}-12-31`}
+                hasError={Boolean(errors[name])}
+                disabled={isPending}
+              />
+            </GoalField>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="grid gap-6 sm:grid-cols-2">
         <GoalField label={t("fields.progress")} hint={t("fields.progressHint")} {...field("progress")}>
           <select
             {...describedControl(fieldId("progress"), Boolean(errors.progress))}

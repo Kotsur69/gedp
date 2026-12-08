@@ -166,6 +166,7 @@ function toItem(goal: PerformanceGoalView): PerformanceGoalItem {
     title: goal.title,
     description: goal.description,
     measures: goal.measures,
+    startDate: goal.startDate,
     dueDate: goal.dueDate,
     progress: goal.progress,
     targetTypeId: goal.targetTypeId,

@@ -36,6 +36,8 @@ export const PERFORMANCE_GOAL_COLUMNS = {
   // target_type.code of the cycle (e.g. TEKST); empty = the default type, as in the goal form.
   targetType: optional("typ_wartosci"),
   target: optional("wartosc_docelowa"),
+  // v2-06 (D6): the goal runs from data_rozpoczecia to termin; same header as the Part 3 sheet.
+  startDate: optional("data_rozpoczecia"),
   dueDate: optional("termin"),
   // Whole percent 0-100, as the export writes it.
   progress: optional("postep_proc"),

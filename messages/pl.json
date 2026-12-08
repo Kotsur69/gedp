@@ -268,7 +268,10 @@
       "descriptionHint": "Opisz precyzyjnie i zwięźle cel – co ma zostać osiągnięte",
       "measures": "Dokument kontrolny",
       "measuresHint": "Raport potwierdzający realizację celu",
-      "dueDate": "Do realizacji do",
+      "period": "Okres realizacji",
+      "startDate": "Od",
+      "startDateHint": "Określ, od kiedy realizujesz cel",
+      "dueDate": "Do",
       "dueDateHint": "Określ, do kiedy cel ma zostać osiągnięty",
       "progress": "Postęp",
       "progressHint": "Śledź realizację celu, aktualizując jego postęp",
@@ -282,8 +285,13 @@
     },
     "card": {
       "target": "Wartość docelowa:",
-      "dueDate": "Do realizacji do:",
+      "period": "Okres realizacji:",
       "weight": "Waga:"
+    },
+    "periodText": {
+      "range": "Od {start} do {end}",
+      "fromCycleStart": "Od początku cyklu do {end}",
+      "startOnly": "Od {start}"
     },
     "errors": {
       "invalidDate": "Podaj poprawną datę",
@@ -341,6 +349,7 @@
       "DATE_REQUIRED": "Podaj poprawną datę",
       "DATE_INVALID": "Podaj poprawną datę",
       "DATE_OUTSIDE_CYCLE": "Data musi przypadać w roku {year}",
+      "DATE_RANGE_INVALID": "Data „Do” nie może być wcześniejsza niż data „Od”",
       "PROGRESS_INVALID": "Wybierz postęp z listy",
       "TARGET_TYPE_REQUIRED": "Wybierz typ celu",
       "TARGET_TYPE_INVALID": "Wybierz typ celu z listy",
@@ -784,6 +793,7 @@
           "DATE_REQUIRED": "Data jest wymagana dla celu w planie",
           "DATE_INVALID": "Data musi mieć format RRRR-MM-DD",
           "DATE_OUTSIDE_CYCLE": "Data musi przypadać w roku cyklu",
+          "DATE_RANGE_INVALID": "Termin nie może być wcześniejszy niż data rozpoczęcia",
           "TARGET_TYPE_REQUIRED": "Typ wartości jest wymagany",
           "TARGET_TYPE_INVALID": "Nieznany lub nieaktywny typ wartości",
           "TARGET_REQUIRED": "Wartość docelowa jest wymagana dla celu w planie",
@@ -837,6 +847,7 @@
               "measures": "Dokument kontrolny - raport potwierdzający realizację celu. Dawny nagłówek „mierniki” jest nadal przyjmowany.",
               "targetType": "Kod typu wartości z cyklu, np. TEKST. Puste = typ domyślny.",
               "target": "Wartość docelowa; dla typów liczbowych liczba (przecinek lub kropka).",
+              "startDate": "Data rozpoczęcia, RRRR-MM-DD, w roku cyklu, nie później niż termin. Wymagana dla celu w planie.",
               "dueDate": "Termin, RRRR-MM-DD, w roku cyklu.",
               "progress": "Postęp w procentach, 0-100.",
               "weight": "Waga w procentach, liczba całkowita 1-100.",

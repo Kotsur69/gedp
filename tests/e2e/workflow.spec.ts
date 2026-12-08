@@ -152,19 +152,25 @@ async function fillPart2(page: Page, title: string): Promise<void> {
   // Target type defaults to "Tekst", so the target is free text.
   await dialog.locator("#performance-goal-target").fill("Poniżej 30 minut na przezbrojenie");
   await dialog.locator("#performance-goal-measures").fill("Średni czas przezbrojenia z raportu zmianowego");
-  // Due date: open the calendar and take the day it focuses (always inside the cycle year).
-  const dueDate = dialog.locator("#performance-goal-dueDate");
-  await dueDate.click();
-  await expect(dialog.locator("[role=grid] button:focus")).toHaveCount(1);
-  await page.keyboard.press("Enter");
-  await expect(dueDate).not.toContainText("Wybierz datę");
+  // v2-06: "Od" and "Do" are both required to add to the plan. Each calendar opens on a day inside the
+  // cycle year; taking that same day for both is a valid one-day range on any run date.
   await dialog.locator("#performance-goal-weight").fill("100");
-
   const addToPlan = dialog.getByRole("button", { name: "Dodaj do planu" });
+  for (const field of ["startDate", "dueDate"] as const) {
+    await expect(addToPlan).toBeDisabled();
+    const picker = dialog.locator(`#performance-goal-${field}`);
+    await picker.click();
+    await expect(dialog.locator("[role=grid] button:focus")).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await expect(picker).not.toContainText("Wybierz datę");
+  }
+
   await expect(addToPlan).toBeEnabled();
   await addToPlan.click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("article").filter({ hasText: title })).toContainText("Dodany do planu");
+  const card = page.getByRole("article").filter({ hasText: title });
+  await expect(card).toContainText("Dodany do planu");
+  await expect(card).toContainText(/Od \d{2}\.\d{2}\.\d{4} do \d{2}\.\d{2}\.\d{4}/);
 }
 
 async function fillPart3(page: Page, actionTitle: string): Promise<void> {

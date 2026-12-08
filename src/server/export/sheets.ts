@@ -59,8 +59,8 @@ const HEADERS: Readonly<Record<ExportDataType, readonly string[]>> = {
   documents: [...PERSON_HEADERS, "status", "amei_walidatora", ...TIMESTAMPS],
   groupGoals: [...PERSON_HEADERS, "typ_celu", "tresc", "potwierdzono", "data_potwierdzenia", "zobowiazanie_bhp"],
   performanceGoals: [
-    ...PERSON_HEADERS, "tytul", "opis", "dokument_kontrolny", "typ_wartosci", "wartosc_docelowa", "termin", "postep_proc",
-    "waga_proc", "stan", "zmieniony_przez_n1", ...TIMESTAMPS,
+    ...PERSON_HEADERS, "tytul", "opis", "dokument_kontrolny", "typ_wartosci", "wartosc_docelowa", "data_rozpoczecia",
+    "termin", "postep_proc", "waga_proc", "stan", "zmieniony_przez_n1", ...TIMESTAMPS,
   ],
   developmentGoals: [
     ...PERSON_HEADERS, "obszar_rozwoju", "kompetencja", "dzialanie", "opis", "data_rozpoczecia", "data_zakonczenia",
@@ -175,7 +175,8 @@ async function performanceGoalRows(db: SheetDb, scope: ResolvedScope): Promise<C
   const rows = await db.performanceGoal.findMany({
     where: { document: scope.documentWhere },
     select: {
-      title: true, description: true, measures: true, targetValue: true, dueDate: true, progress: true, weight: true,
+      title: true, description: true, measures: true, targetValue: true, startDate: true, dueDate: true, progress: true,
+      weight: true,
       state: true, changedByManager: true, createdAt: true, updatedAt: true,
       targetType: { select: { code: true } },
       document: { select: { employeeId: true } },
@@ -185,7 +186,8 @@ async function performanceGoalRows(db: SheetDb, scope: ResolvedScope): Promise<C
   });
   return byPerson(scope, boundRows(rows, "performanceGoals"), (row) => row.document.employeeId).map(({ row, person }) => [
     ...personCells(scope, person),
-    row.title, row.description, row.measures, row.targetType?.code ?? null, row.targetValue, isoDate(row.dueDate),
+    row.title, row.description, row.measures, row.targetType?.code ?? null, row.targetValue, isoDate(row.startDate),
+    isoDate(row.dueDate),
     row.progress, row.weight, row.state, yesNo(row.changedByManager),
     formatTimestamp(row.createdAt), formatTimestamp(row.updatedAt),
   ]);
