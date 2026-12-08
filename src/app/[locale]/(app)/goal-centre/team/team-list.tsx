@@ -4,16 +4,18 @@ import { ChevronRightIcon } from "@/components/shell/icons";
 import { DOCUMENT_STATUS_TONE } from "@/components/workflow/status-tone";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/i18n/format";
+import type { ClosingProgress } from "@/domain/closing-conditions";
 import { DIRECT_LEVEL, TEAM_LIMIT, type TeamMember, type TeamView } from "@/server/team";
 import { Notice } from "../goal-centre-ui";
 
 // WF-21 team list: one row per report with document status, completion (closing conditions met /
-// total) and last update; N+2 and above get a level filter. Server-rendered: the filter is plain
-// links (?level=), so every state has its own URL and works without JavaScript.
+// total, as two counters: Group goals and Goals) and last update; N+2 and above get a level
+// filter. Server-rendered: the filter is plain links (?level=), so every state has its own URL and
+// works without JavaScript.
 
 const TEAM_PATH = "/goal-centre/team";
 // Name | status | completion | last update | action, from lg up; stacked below.
-const ROW_GRID = "lg:grid lg:grid-cols-[minmax(0,1fr)_11rem_8.5rem_8rem_12rem] lg:items-center lg:gap-5";
+const ROW_GRID = "lg:grid lg:grid-cols-[minmax(0,1fr)_11rem_9.5rem_8rem_12rem] lg:items-center lg:gap-5";
 const FOCUS_RING = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 // `never` = the root namespace (every key, e.g. "team.levelN" and "glossary.documentStatus.*").
@@ -62,6 +64,34 @@ function Tag({ children, tone = "border-line-strong text-ink-soft" }: { children
   return <span className={`rounded-md border px-1.5 py-px text-xs font-semibold ${tone}`}>{children}</span>;
 }
 
+interface CompletionCounterProps {
+  label: string;
+  description: string;
+  progress: ClosingProgress;
+  t: Translate;
+}
+
+/** One compact counter: caption + "x/y" on one line, a thin bar under it. */
+function CompletionCounter({ label, description, progress: { met, total }, t }: CompletionCounterProps) {
+  const isComplete = met === total;
+  return (
+    <li className="min-w-28 lg:min-w-0">
+      <span className="sr-only">{description}</span>
+      <span aria-hidden="true" className="flex items-baseline justify-between gap-2">
+        <span className="text-xs font-semibold whitespace-nowrap text-ink-soft">{label}</span>
+        <span className="text-sm font-semibold text-ink tabular-nums">{t("team.completionValue", { met, total })}</span>
+      </span>
+      <span aria-hidden="true" className="mt-1 block h-1.5 overflow-hidden rounded-full bg-line">
+        <span
+          className={`block h-full origin-left rounded-full ${isComplete ? "bg-(image:--am-gradient)" : "bg-accent/70"}`}
+          style={{ transform: `scaleX(${total === 0 ? 0 : met / total})` }}
+        />
+      </span>
+    </li>
+  );
+}
+
+// v2-04: two counters instead of one "6/6": Group goals (WF-C1..C3) and Goals (WF-C4..C5).
 function CompletionMeter({ member, t }: { member: TeamMember; t: Translate }) {
   if (!member.document) {
     return (
@@ -71,21 +101,22 @@ function CompletionMeter({ member, t }: { member: TeamMember; t: Translate }) {
       </span>
     );
   }
-  const { met, total } = member.document.completion;
-  const isComplete = met === total;
+  const { groupGoals, goals } = member.document.completion;
   return (
-    <span className="flex items-center gap-2.5 lg:flex-col lg:items-stretch lg:gap-1.5">
-      <span className="sr-only">{t("team.completionDescription", { met, total })}</span>
-      <span aria-hidden="true" className="text-sm font-semibold text-ink tabular-nums">
-        {t("team.completionValue", { met, total })}
-      </span>
-      <span aria-hidden="true" className="h-1.5 w-20 overflow-hidden rounded-full bg-line lg:w-full">
-        <span
-          className={`block h-full origin-left rounded-full ${isComplete ? "bg-(image:--am-gradient)" : "bg-accent/70"}`}
-          style={{ transform: `scaleX(${total === 0 ? 0 : met / total})` }}
-        />
-      </span>
-    </span>
+    <ul aria-label={t("team.completion")} className="flex flex-wrap gap-x-5 gap-y-2 lg:flex-col lg:gap-2">
+      <CompletionCounter
+        label={t("team.completionGroupGoals")}
+        description={t("team.completionGroupGoalsDescription", { ...groupGoals })}
+        progress={groupGoals}
+        t={t}
+      />
+      <CompletionCounter
+        label={t("team.completionGoals")}
+        description={t("team.completionGoalsDescription", { ...goals })}
+        progress={goals}
+        t={t}
+      />
+    </ul>
   );
 }
 

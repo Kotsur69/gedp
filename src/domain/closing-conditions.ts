@@ -54,8 +54,36 @@ export interface ClosingConditionsResult {
   missing: MissingCondition[];
 }
 
-/** Everything checkClosingConditions can report: three Group goal checks, two for Part 2, one for Part 3. */
-export const CLOSING_CONDITION_COUNT = 6;
+/** The two counters of the team view (v2-04): Part 1 Group goals vs Parts 2-3 own goals. */
+export type ClosingSection = "groupGoals" | "goals";
+
+/**
+ * Which counter each check belongs to. A Record over every message key, so a new condition (e.g.
+ * v2-05 max-goal checks) fails to compile until it is assigned, and every total below follows it.
+ */
+const SECTION_OF_CONDITION: Readonly<Record<MissingConditionKey, ClosingSection>> = {
+  "workflow.conditions.leadershipAcknowledged": "groupGoals",
+  "workflow.conditions.valuesAcknowledged": "groupGoals",
+  "workflow.conditions.safetyCommitment": "groupGoals",
+  "workflow.conditions.minPerformanceGoals": "goals",
+  "workflow.conditions.weightSum": "goals",
+  "workflow.conditions.minDevelopmentGoals": "goals",
+};
+
+const CONDITION_SECTIONS: readonly ClosingSection[] = Object.values(SECTION_OF_CONDITION);
+
+function countInSection(sections: readonly ClosingSection[], section: ClosingSection): number {
+  return sections.filter((candidate) => candidate === section).length;
+}
+
+/** Everything checkClosingConditions can report, derived from SECTION_OF_CONDITION. */
+export const CLOSING_CONDITION_COUNT = CONDITION_SECTIONS.length;
+
+/** Checks per counter, derived from SECTION_OF_CONDITION (today 3 + 3). */
+export const CLOSING_SECTION_TOTALS: Readonly<Record<ClosingSection, number>> = {
+  groupGoals: countInSection(CONDITION_SECTIONS, "groupGoals"),
+  goals: countInSection(CONDITION_SECTIONS, "goals"),
+};
 
 const THRESHOLDS = ["minPerformanceGoals", "requiredWeightSum", "minDevelopmentGoals"] as const;
 
@@ -159,8 +187,17 @@ export interface ClosingProgress {
   total: number;
 }
 
-/** WF-21 "% complete" in the team view: how many of the checks a document already meets. */
-export function closingProgress(document: ClosingDocument): ClosingProgress {
-  const { missing } = checkClosingConditions(document);
-  return { met: CLOSING_CONDITION_COUNT - missing.length, total: CLOSING_CONDITION_COUNT };
+export type ClosingProgressBySection = Record<ClosingSection, ClosingProgress>;
+
+/**
+ * WF-21 completion in the team view, split per counter (v2-04: "Cele Grupy 2/3", "Cele 3/3").
+ * Each check is reported at most once by checkClosingConditions, so met = total - missing.
+ */
+export function closingProgressBySection(document: ClosingDocument): ClosingProgressBySection {
+  const missingSections = checkClosingConditions(document).missing.map(({ key }) => SECTION_OF_CONDITION[key]);
+  const progressOf = (section: ClosingSection): ClosingProgress => {
+    const total = CLOSING_SECTION_TOTALS[section];
+    return { met: total - countInSection(missingSections, section), total };
+  };
+  return { groupGoals: progressOf("groupGoals"), goals: progressOf("goals") };
 }

@@ -2,12 +2,12 @@ import "server-only";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import type { DocumentStatus } from "@/generated/prisma/enums";
 import {
-  closingProgress,
+  closingProgressBySection,
   type ClosingCycleConfig,
   type ClosingDocument,
   type ClosingGoalState,
   type ClosingGroupGoalType,
-  type ClosingProgress,
+  type ClosingProgressBySection,
 } from "@/domain/closing-conditions";
 import { accessSubjectSelect, permissionsFromRow, scopedEmployeesWhere, type Viewer } from "@/server/permissions";
 
@@ -75,7 +75,8 @@ export interface CompletionRows {
 }
 
 export interface DocumentSummary {
-  completion: ClosingProgress;
+  /** Closing conditions met per counter: Group goals (WF-C1..C3) and Goals (WF-C4..C5). */
+  completion: ClosingProgressBySection;
   /** Latest change to the document or anything in it (status, goal, acknowledgement). */
   lastUpdatedAt: Date;
 }
@@ -127,7 +128,7 @@ export function closingInput(documentId: number, rows: GroupedCompletionRows): C
   };
 }
 
-/** Pure: completion (closing conditions met / total) and last update per document. */
+/** Pure: completion (closing conditions met / total, per counter) and last update per document. */
 export function summarizeDocuments(
   documents: readonly { id: number; updatedAt: Date }[],
   rows: CompletionRows,
@@ -141,7 +142,7 @@ export function summarizeDocuments(
         ...(grouped.performanceGoals.get(document.id) ?? []).map((goal) => goal.updatedAt),
         ...(grouped.developmentGoals.get(document.id) ?? []).map((goal) => goal.updatedAt),
       ]);
-      return [document.id, { completion: closingProgress(closingInput(document.id, grouped)), lastUpdatedAt }];
+      return [document.id, { completion: closingProgressBySection(closingInput(document.id, grouped)), lastUpdatedAt }];
     }),
   );
 }

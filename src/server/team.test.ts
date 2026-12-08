@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { CLOSING_CONDITION_COUNT } from "@/domain/closing-conditions";
+import { CLOSING_SECTION_TOTALS } from "@/domain/closing-conditions";
 import { createTestDb, hasTestDb, insertPeople, resetTestDb } from "../../tests/setup/db-client";
 import { HIERARCHY_TX_OPTIONS, rebuildHierarchy } from "./hierarchy";
 import { scopedEmployeesWhere, type Viewer } from "./permissions";
@@ -13,6 +13,10 @@ import {
   type CompletionRows,
   type TeamMember,
 } from "./team";
+
+const { groupGoals: GROUP_TOTAL, goals: GOALS_TOTAL } = CLOSING_SECTION_TOTALS;
+const ALL_MET = { groupGoals: { met: GROUP_TOTAL, total: GROUP_TOTAL }, goals: { met: GOALS_TOTAL, total: GOALS_TOTAL } };
+const NONE_MET = { groupGoals: { met: 0, total: GROUP_TOTAL }, goals: { met: 0, total: GOALS_TOTAL } };
 
 const viewer = (id: number, isHrAdmin = false): Viewer => ({ id, isHrAdmin });
 
@@ -106,12 +110,12 @@ describe("summarizeDocuments", () => {
 
   it("a complete document meets every condition; last update is its newest change", () => {
     const summary = summarizeDocuments([{ id: 10, updatedAt: T0 }], rows).get(10);
-    expect(summary).toEqual({ completion: { met: CLOSING_CONDITION_COUNT, total: CLOSING_CONDITION_COUNT }, lastUpdatedAt: T2 });
+    expect(summary).toEqual({ completion: ALL_MET, lastUpdatedAt: T2 });
   });
 
   it("an untouched document meets none and keeps its own timestamp", () => {
     const summary = summarizeDocuments([{ id: 11, updatedAt: T1 }], rows).get(11);
-    expect(summary).toEqual({ completion: { met: 0, total: CLOSING_CONDITION_COUNT }, lastUpdatedAt: T1 });
+    expect(summary).toEqual({ completion: NONE_MET, lastUpdatedAt: T1 });
   });
 
   it("does not mix rows of different documents", () => {
@@ -122,8 +126,8 @@ describe("summarizeDocuments", () => {
       ],
       rows,
     );
-    expect(summaries.get(10)?.completion.met).toBe(CLOSING_CONDITION_COUNT);
-    expect(summaries.get(11)?.completion.met).toBe(0);
+    expect(summaries.get(10)?.completion).toEqual(ALL_MET);
+    expect(summaries.get(11)?.completion).toEqual(NONE_MET);
   });
 });
 
@@ -178,7 +182,7 @@ describe.skipIf(!hasTestDb)("listTeam - database", () => {
     expect(names(team.members)).toEqual(["M1", "M2", "A", "B", "C"]);
     const a = team.members.find((member) => member.employeeId === id("A"));
     expect(a).toMatchObject({ level: 2, canValidate: false, document: { status: "DO_WALIDACJI" } });
-    expect(a?.document?.completion).toEqual({ met: 0, total: CLOSING_CONDITION_COUNT });
+    expect(a?.document?.completion).toEqual(NONE_MET);
   });
 
   it("[WF-21] the level filter narrows N+2's list; an out-of-range level falls back to everyone", async () => {

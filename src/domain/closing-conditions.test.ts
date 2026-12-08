@@ -5,7 +5,8 @@ import pl from "../../messages/pl.json";
 import {
   checkClosingConditions,
   CLOSING_CONDITION_COUNT,
-  closingProgress,
+  closingProgressBySection,
+  CLOSING_SECTION_TOTALS,
   countUnfinishedDrafts,
   type ClosingCycleConfig,
   type ClosingDocument,
@@ -245,28 +246,56 @@ describe("checkClosingConditions (WF-C1..C5)", () => {
   });
 });
 
-describe("closingProgress (WF-21 completion in the team view)", () => {
-  it("a complete document meets every condition", () => {
-    expect(closingProgress(complete)).toEqual({ met: CLOSING_CONDITION_COUNT, total: CLOSING_CONDITION_COUNT });
+describe("closingProgressBySection (WF-21 completion in the team view, v2-04)", () => {
+  const groupGoals = CLOSING_SECTION_TOTALS.groupGoals;
+  const goals = CLOSING_SECTION_TOTALS.goals;
+
+  it("splits the conditions 3 + 3 and the totals add up to every condition", () => {
+    expect(CLOSING_SECTION_TOTALS).toEqual({ groupGoals: 3, goals: 3 });
+    expect(groupGoals + goals).toBe(CLOSING_CONDITION_COUNT);
+  });
+
+  it("a complete document meets every condition in both sections", () => {
+    expect(closingProgressBySection(complete)).toEqual({
+      groupGoals: { met: groupGoals, total: groupGoals },
+      goals: { met: goals, total: goals },
+    });
   });
 
   it("an empty document meets none", () => {
-    expect(closingProgress(empty)).toEqual({ met: 0, total: CLOSING_CONDITION_COUNT });
+    expect(closingProgressBySection(empty)).toEqual({
+      groupGoals: { met: 0, total: groupGoals },
+      goals: { met: 0, total: goals },
+    });
   });
 
-  it("a wrong weight sum costs exactly one condition", () => {
-    const performanceGoals = [{ state: "W_PLANIE" as const, weight: 80 }];
-    expect(closingProgress({ ...complete, performanceGoals })).toEqual({
-      met: CLOSING_CONDITION_COUNT - 1,
-      total: CLOSING_CONDITION_COUNT,
+  it("WF-C1..C3 count towards Group goals only", () => {
+    const missingValuesAndSafety = complete.groupGoals.map((goal) =>
+      goal.type === "PRZYWODZTWO" ? goal : { ...goal, isAcknowledged: false },
+    );
+    expect(closingProgressBySection({ ...complete, groupGoals: missingValuesAndSafety })).toEqual({
+      groupGoals: { met: 1, total: groupGoals },
+      goals: { met: goals, total: goals },
     });
+  });
+
+  it("a wrong weight sum costs exactly one Goals condition", () => {
+    const performanceGoals = [{ state: "W_PLANIE" as const, weight: 80 }];
+    expect(closingProgressBySection({ ...complete, performanceGoals })).toEqual({
+      groupGoals: { met: groupGoals, total: groupGoals },
+      goals: { met: goals - 1, total: goals },
+    });
+  });
+
+  it("no performance goal costs both WF-C4 checks; WF-C5 still counts", () => {
+    expect(closingProgressBySection({ ...complete, performanceGoals: [] }).goals).toEqual({ met: 1, total: goals });
   });
 
   it("no goal in the plan meets a required weight sum of 0", () => {
     const cycle = { minPerformanceGoals: 0, requiredWeightSum: 0, minDevelopmentGoals: 1 };
-    expect(closingProgress({ ...complete, performanceGoals: [], cycle })).toEqual({
-      met: CLOSING_CONDITION_COUNT,
-      total: CLOSING_CONDITION_COUNT,
+    expect(closingProgressBySection({ ...complete, performanceGoals: [], cycle }).goals).toEqual({
+      met: goals,
+      total: goals,
     });
   });
 });
