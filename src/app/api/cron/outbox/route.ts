@@ -1,6 +1,6 @@
 import { cronAuthFailure, NO_STORE } from "@/server/cron-auth";
 import { db } from "@/server/db";
-import { drainDueNotifications, mailErrorCode } from "@/server/mail/outbox";
+import { drainDueNotifications, mailErrorCode, purgeExpiredNotifications } from "@/server/mail/outbox";
 
 // Outbox retry (v2-10a): sends the notification_outbox rows still due after the send that follows
 // each workflow action failed. Called by Vercel Cron (vercel.json) or, on the company server, by a
@@ -8,6 +8,7 @@ import { drainDueNotifications, mailErrorCode } from "@/server/mail/outbox";
 // the proxy skips /api/cron, so no session is involved.
 // No `runtime` / `dynamic` exports: Cache Components refuses them. The route runs on Node.js by
 // default and is dynamic because it reads the request headers.
+// Each run also purges SENT / FAILED rows past OUTBOX_RETENTION_DAYS (outbox retention, Q-12 interim).
 
 /** Seconds; Vercel Hobby's function limit. Literal, because Next reads it at build time. */
 export const maxDuration = 300;
@@ -21,8 +22,10 @@ export async function GET(request: Request): Promise<Response> {
     const { claimed, sent, retrying, failed, fenced, batches } = await drainDueNotifications(db(), {
       maxDurationMs: maxDuration * MS_PER_SECOND,
     });
+    // After the sends, which are the time-critical part; a few batched DELETEs fit the run's margin.
+    const purged = await purgeExpiredNotifications(db());
     // Counts only: never an address, a subject or an error message.
-    return Response.json({ claimed, sent, retrying, failed, fenced, batches }, { headers: NO_STORE });
+    return Response.json({ claimed, sent, retrying, failed, fenced, batches, purged }, { headers: NO_STORE });
   } catch (error: unknown) {
     const code = mailErrorCode(error);
     console.error(`[cron] outbox run failed: ${code}`);

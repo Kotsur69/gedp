@@ -414,3 +414,53 @@ export async function drainDueNotifications(db: OutboxDb, options: DrainOptions)
   }
   return total;
 }
+
+// ---------------------------------------------------------------------------
+// Retention: SENT and FAILED rows hold names and return comments (WF-07), so they do not stay forever
+// ---------------------------------------------------------------------------
+
+/**
+ * Days a finished row is kept: SENT counted from sent_at, FAILED from created_at (a row fails within
+ * about 8.5 hours of being queued). Interim value set by Mati on 2026-12-08 until Q-12 (HR / data
+ * protection officer) decides the retention period. PENDING rows are never purged.
+ */
+export const OUTBOX_RETENTION_DAYS = 90;
+/** Rows one DELETE removes at most, so one statement never holds many row locks for long. */
+export const PURGE_BATCH_SIZE = 1_000;
+/** DELETE statements one cron run issues at most; whatever is left goes in the next run. */
+export const MAX_PURGE_BATCHES_PER_RUN = 10;
+
+export interface PurgeOptions {
+  /** Tests only; otherwise the database clock, as for every other instant here. */
+  now?: () => Date;
+  batchSize?: number;
+  maxBatches?: number;
+}
+
+/**
+ * Deletes SENT and FAILED rows older than OUTBOX_RETENTION_DAYS, in batches, and returns how many
+ * went. Purging cannot re-queue a mail: dedupe keys come from unique document_status_history ids.
+ * SKIP LOCKED: a row a dispatcher holds is left for the next run. Throws on a database error.
+ */
+export async function purgeExpiredNotifications(db: OutboxDb, options: PurgeOptions = {}): Promise<number> {
+  const { batchSize = PURGE_BATCH_SIZE, maxBatches = MAX_PURGE_BATCHES_PER_RUN } = options;
+  if (!isPositiveInteger(batchSize) || !isPositiveInteger(maxBatches)) {
+    throw new RangeError("outbox purge batch size and batch cap must be positive integers");
+  }
+  const cutoff = Prisma.sql`(${sqlNow(options.now)} - make_interval(days => ${OUTBOX_RETENTION_DAYS}::int))`;
+  let purged = 0;
+  for (let batch = 0; batch < maxBatches; batch += 1) {
+    const count = await db.$executeRaw`
+      WITH expired AS MATERIALIZED (
+        SELECT id FROM notification_outbox
+        WHERE (status = 'SENT' AND sent_at < ${cutoff}) OR (status = 'FAILED' AND created_at < ${cutoff})
+        ORDER BY id
+        LIMIT ${batchSize}
+        FOR UPDATE SKIP LOCKED
+      )
+      DELETE FROM notification_outbox o USING expired WHERE o.id = expired.id`;
+    purged += count;
+    if (count < batchSize) break;
+  }
+  return purged;
+}

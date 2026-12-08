@@ -94,12 +94,21 @@ can a send that outlived its lease (the cron counts those as `fenced`). The app 
 only the delivery state of a queued mail (`status`, `attempts`, `next_attempt_at`,
 `last_error_code`, `sent_at`), never its address, subject or body.
 
+**Retention.** A sent mail holds the employee's name and the validator's return comment, so it does
+not stay forever. Every cron run deletes `SENT` rows 90 days after `sent_at` and `FAILED` rows 90
+days after `created_at` (`OUTBOX_RETENTION_DAYS`). It deletes in batches of 1000, at most 10 per
+run, and never touches `PENDING` rows. The 90 days are an interim value until open question Q-12
+(retention, HR / data protection officer) is answered. Deleting cannot queue a mail again, because
+dedupe keys come from unique `document_status_history` ids. To clear a `FAILED` row sooner, delete
+it with SQL.
+
 #### Cron route `/api/cron/outbox` (v2-10a)
 
 Each call sends due rows in batches of 50 until a batch comes back short. It runs at most 10
 batches, and it starts a batch only if that batch's worst case still ends inside the 300-second
 function limit. Whatever is left waits for the next call. The answer holds counts only:
-`{ "claimed", "sent", "retrying", "failed", "fenced", "batches" }`. It needs the header
+`{ "claimed", "sent", "retrying", "failed", "fenced", "batches", "purged" }`, where `purged` is the
+number of expired rows deleted after the sends (retention, above). It needs the header
 `Authorization: Bearer <CRON_SECRET>`, and without it the answer is 401. A server without
 `CRON_SECRET` answers 503, and in production it refuses to start at all (`src/env.ts`). The
 session gate (`src/proxy.ts`) skips `/api/cron`, so this bearer check is the only lock. Every new
