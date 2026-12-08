@@ -76,6 +76,22 @@ test.describe("[HOME-01] start announcement", () => {
   });
 });
 
+test.describe("[D19] Dashboard tab and logo link", () => {
+  test("the start tab reads Dashboard and the logo leads back to it by keyboard", async ({ page }) => {
+    await signInAsRegularEmployee(page);
+    const mainMenu = page.getByRole("navigation", { name: "Menu główne" });
+    await expect(mainMenu.getByRole("link", { name: "Dashboard", exact: true })).toBeVisible();
+
+    await page.goto("/help");
+    const logo = page.getByRole("link", { name: "GEDP 2027 – Dashboard", exact: true });
+    await logo.focus();
+    await expect(logo).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/^https?:\/\/[^/]+\/$/);
+    await expect(page.locator("h1#greeting:visible")).toBeVisible();
+  });
+});
+
 test.describe("[NFR-01] language switch", () => {
   test("Polish by default, English on request, remembered across reloads", async ({ page }) => {
     await page.goto("/login");

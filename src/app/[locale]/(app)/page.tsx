@@ -22,7 +22,7 @@ export function generateMetadata() {
   return screenMetadata("gedpCycle");
 }
 
-// "Cykl GEDP" tab, the start page (HOME-01, 10, 11, 13, 14, 15). Per-person data, so it renders
+// "Dashboard" tab (id gedpCycle), the start page (HOME-01, 10, 11, 13, 14, 15). Per-person data, so it renders
 // dynamically inside Suspense (cacheComponents).
 export default async function Home() {
   const t = await getTranslations("common");

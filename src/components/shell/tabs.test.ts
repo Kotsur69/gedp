@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { tabForSegments } from "./tabs";
 
 describe("tabForSegments", () => {
-  it("the start page is the GEDP cycle tab, and only the start page", () => {
+  it("the start page is the Dashboard (gedpCycle) tab, and only the start page", () => {
     expect(tabForSegments([])).toBe("gedpCycle");
     expect(tabForSegments(["goal-centre"])).toBeNull();
     expect(tabForSegments(["goal-centre", "performance"])).toBeNull();

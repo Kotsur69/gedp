@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { cache, Suspense } from "react";
 import { connection } from "next/server";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -42,7 +43,15 @@ export async function AppHeader() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
             <div className="order-1 flex shrink-0 items-center gap-4">
-              <BrandLogo className="h-8 w-auto sm:h-10" />
+              {/* D19: the logo leads to the start page. The link's own label overrides the SVG's
+                  "ArcelorMittal" name; min-h-11 keeps a 44px touch target inside the existing row height. */}
+              <Link
+                href="/"
+                aria-label={titles.gedpCycle}
+                className="inline-flex min-h-11 items-center rounded-md transition-opacity duration-200 hover:opacity-80 motion-reduce:transition-none"
+              >
+                <BrandLogo className="h-8 w-auto sm:h-10" />
+              </Link>
               <span className="hidden h-7 w-px bg-line-strong sm:block" aria-hidden="true" />
             </div>
             <div className="order-3 min-w-0 basis-full sm:order-2 sm:flex-1 sm:basis-auto lg:flex-none">
