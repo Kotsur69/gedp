@@ -68,6 +68,15 @@ function slowRecorder(sent: string[], delayMs = 40): Mailer {
 
 const at = (base: Date, offsetMs: number) => () => new Date(base.getTime() + offsetMs);
 
+// A new row's first due time comes from the database clock (transaction_timestamp(), rounded to the
+// millisecond), the dispatcher's "now" from the app clock. Locally Postgres runs 0.6-1.6 ms ahead of
+// Node's Date.now() (measured 2026-12-08), so a run started right after an enqueue sometimes saw
+// the new rows as not due yet. The cron runs minutes later in production, and the post-action flush
+// picks rows by id, so only tests are that fast. A test that expects fresh rows to be due runs on
+// this clock, a second ahead.
+const CLOCK_SKEW_MARGIN_MS = 1_000;
+const pastClockSkew = () => new Date(Date.now() + CLOCK_SKEW_MARGIN_MS);
+
 describe.runIf(hasTestDb)("notification outbox (v2-10)", () => {
   let db: PrismaClient;
   let other: PrismaClient;
@@ -245,7 +254,7 @@ describe.runIf(hasTestDb)("notification outbox (v2-10)", () => {
     it(`gives up after ${MAX_SEND_ATTEMPTS} attempts: FAILED, logged with id and kind only`, async () => {
       const [id] = await enqueue(message(1));
       const error = Object.assign(new Error("timeout talking to person1@example.com"), { code: "ETIMEDOUT" });
-      let clock = Date.now();
+      let clock = pastClockSkew().getTime();
       for (let attempt = 1; attempt <= MAX_SEND_ATTEMPTS; attempt += 1) {
         const summary = await retryDueNotifications(db, { mailer: () => failingWith(error), now: () => new Date(clock) });
         expect(summary.claimed).toBe(1);
@@ -300,7 +309,10 @@ describe.runIf(hasTestDb)("notification outbox (v2-10)", () => {
           inFlight -= 1;
         },
       };
-      expect(await retryDueNotifications(db, { mailer: () => counting })).toMatchObject({ claimed: 12, sent: 12 });
+      expect(await retryDueNotifications(db, { mailer: () => counting, now: pastClockSkew })).toMatchObject({
+        claimed: 12,
+        sent: 12,
+      });
       expect(peak).toBeLessThanOrEqual(SEND_CONCURRENCY);
       expect(peak).toBeGreaterThan(1);
     });
@@ -333,7 +345,11 @@ describe.runIf(hasTestDb)("notification outbox (v2-10)", () => {
       await db.$executeRaw`UPDATE notification_outbox SET next_attempt_at = now() + interval '1 hour' WHERE id = ${later}`;
       const dev = createDevMailer(() => undefined);
 
-      const summary = await drainDueNotifications(db, { maxDurationMs: MAX_DURATION_MS, mailer: () => dev });
+      const summary = await drainDueNotifications(db, {
+        maxDurationMs: MAX_DURATION_MS,
+        mailer: () => dev,
+        now: pastClockSkew,
+      });
 
       expect(summary).toEqual({ claimed: due, sent: due, retrying: 0, failed: 0, batches: 3 });
       expect(new Set(dev.outbox().map((mail) => mail.to)).size).toBe(due);
@@ -351,6 +367,7 @@ describe.runIf(hasTestDb)("notification outbox (v2-10)", () => {
         maxDurationMs: MAX_DURATION_MS,
         mailer: () => failingWith(smtpError),
         limit: 2,
+        now: pastClockSkew,
       });
 
       expect(summary).toEqual({ claimed: 5, sent: 0, retrying: 5, failed: 0, batches: 3 });
@@ -364,8 +381,8 @@ describe.runIf(hasTestDb)("notification outbox (v2-10)", () => {
       const sent: string[] = [];
       const mailer = slowRecorder(sent);
       const [a, b] = await Promise.all([
-        retryDueNotifications(db, { mailer: () => mailer }),
-        retryDueNotifications(other, { mailer: () => mailer }),
+        retryDueNotifications(db, { mailer: () => mailer, now: pastClockSkew }),
+        retryDueNotifications(other, { mailer: () => mailer, now: pastClockSkew }),
       ]);
 
       expect(a.claimed + b.claimed).toBe(20);
@@ -396,7 +413,7 @@ describe.runIf(hasTestDb)("notification outbox (v2-10)", () => {
       await taken;
       try {
         const dev = createDevMailer(() => undefined);
-        const summary = await retryDueNotifications(db, { mailer: () => dev });
+        const summary = await retryDueNotifications(db, { mailer: () => dev, now: pastClockSkew });
         expect(summary).toMatchObject({ claimed: 1, sent: 1 });
         expect(dev.outbox().map((mail) => mail.to)).toEqual(["person2@example.com"]);
       } finally {
