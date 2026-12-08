@@ -70,8 +70,10 @@ function dataTypeOfSheet(name: string): GoalsImportDataType | undefined {
 function mapColumns(sheet: RawSheet, dataType: GoalsImportDataType, fileErrors: ImportIssue[]): DataSheet {
   const index: Record<string, number | undefined> = {};
   const columns: Readonly<Record<string, GoalsColumn>> = GOALS_COLUMNS[dataType];
-  for (const [field, { header, columnRequired }] of Object.entries(columns)) {
-    const positions = sheet.table.headers.flatMap((h, i) => (h === header ? [i] : []));
+  for (const [field, { header, columnRequired, aliases = [] }] of Object.entries(columns)) {
+    const names = [header, ...aliases];
+    // The current header and a former one in the same sheet count as a duplicate column.
+    const positions = sheet.table.headers.flatMap((h, i) => (names.includes(h) ? [i] : []));
     const fileIssue = (code: string, message: string) => fileErrors.push({ sheet: sheet.name, line: 1, column: header, code, message });
     if (positions.length > 1) fileIssue("DUPLICATE_COLUMN", `Column "${header}" appears more than once in "${sheet.name}"`);
     else if (positions.length === 1) index[field] = positions[0];

@@ -9,7 +9,7 @@ import { GOALS_COLUMNS, GOALS_SHEET_NAMES } from "./goals-columns";
 import type { GoalsPlan, GoalsSnapshot } from "./goals-model";
 import { parseGoalsImportOptions } from "./goals-options";
 import { applyGoals } from "./goals-write";
-import { planGoals } from "./goals";
+import { mapWorkbook, planGoals } from "./goals";
 import { ImportStaleError } from "./pipeline";
 import { ImportFileError, readWorkbook, type RawWorkbook } from "./table";
 
@@ -95,6 +95,32 @@ describe("goals import - format", () => {
       code: "UNSUPPORTED_FORMAT",
     });
     await expect(readWorkbook({ fileName: "goals.csv", bytes: Buffer.from("x") })).rejects.toBeInstanceOf(ImportFileError);
+  });
+});
+
+describe("goals import - control document column (D9)", () => {
+  const perfSheet = (measuresHeaders: string[]): RawWorkbook => ({
+    sheets: [{ name: PERF, table: { headers: ["rok", "amei", "tytul", ...measuresHeaders], rows: [] } }],
+  });
+
+  it("exports and reads the column as dokument_kontrolny", () => {
+    expect(GOALS_COLUMNS.performanceGoals.measures.header).toBe("dokument_kontrolny");
+    expect(exportHeaders("performanceGoals")).toContain("dokument_kontrolny");
+    expect(exportHeaders("performanceGoals")).not.toContain("mierniki");
+    const mapped = mapWorkbook(perfSheet(["dokument_kontrolny"]));
+    expect(mapped.fileErrors).toEqual([]);
+    expect(mapped.sheets[0]?.index.measures).toBe(3);
+  });
+
+  it("still accepts the former header mierniki, so files exported before the rename import", () => {
+    const mapped = mapWorkbook(perfSheet(["mierniki"]));
+    expect(mapped.fileErrors).toEqual([]);
+    expect(mapped.sheets[0]?.index.measures).toBe(3);
+  });
+
+  it("reports both headers in one sheet as a duplicate column", () => {
+    const mapped = mapWorkbook(perfSheet(["mierniki", "dokument_kontrolny"]));
+    expect(mapped.fileErrors.map((e) => [e.column, e.code])).toEqual([["dokument_kontrolny", "DUPLICATE_COLUMN"]]);
   });
 });
 

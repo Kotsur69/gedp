@@ -266,8 +266,8 @@
       "titleHint": "Zdefiniuj tytuł celu wydajnościowego",
       "description": "Opis celu",
       "descriptionHint": "Opisz precyzyjnie i zwięźle cel – co ma zostać osiągnięte",
-      "measures": "Jak będzie mierzony",
-      "measuresHint": "Wymień ilościowe lub jakościowe miary, które pokażą, że cel został osiągnięty",
+      "measures": "Dokument kontrolny",
+      "measuresHint": "Raport potwierdzający realizację celu",
       "dueDate": "Do realizacji do",
       "dueDateHint": "Określ, do kiedy cel ma zostać osiągnięty",
       "progress": "Postęp",
@@ -334,7 +334,7 @@
       "INVALID_INPUT": "Sprawdź wartość tego pola",
       "TITLE_REQUIRED": "Podaj tytuł celu",
       "DESCRIPTION_REQUIRED": "Opisz cel",
-      "MEASURES_REQUIRED": "Podaj, jak będzie mierzony cel",
+      "MEASURES_REQUIRED": "Podaj dokument kontrolny",
       "TEXT_TOO_LONG": "Tekst jest za długi",
       "DATE_REQUIRED": "Podaj poprawną datę",
       "DATE_INVALID": "Podaj poprawną datę",
@@ -723,7 +723,7 @@
         "fields": {
           "title": "Tytuł",
           "description": "Opis",
-          "measures": "Mierniki",
+          "measures": "Dokument kontrolny",
           "targetType": "Typ wartości",
           "target": "Wartość docelowa",
           "dueDate": "Termin",
@@ -766,7 +766,7 @@
           "INVALID_INPUT": "Nieprawidłowa wartość",
           "TITLE_REQUIRED": "Tytuł jest wymagany",
           "DESCRIPTION_REQUIRED": "Opis jest wymagany dla celu w planie",
-          "MEASURES_REQUIRED": "Mierniki są wymagane dla celu w planie",
+          "MEASURES_REQUIRED": "Dokument kontrolny jest wymagany dla celu w planie",
           "TEXT_TOO_LONG": "Tekst jest za długi",
           "DATE_REQUIRED": "Data jest wymagana dla celu w planie",
           "DATE_INVALID": "Data musi mieć format RRRR-MM-DD",
@@ -820,7 +820,7 @@
               "goalId": "Identyfikator celu do zmiany (opcjonalny).",
               "title": "Tytuł celu.",
               "description": "Opis.",
-              "measures": "Mierniki.",
+              "measures": "Dokument kontrolny - raport potwierdzający realizację celu. Dawny nagłówek „mierniki” jest nadal przyjmowany.",
               "targetType": "Kod typu wartości z cyklu, np. TEKST. Puste = typ domyślny.",
               "target": "Wartość docelowa; dla typów liczbowych liczba (przecinek lub kropka).",
               "dueDate": "Termin, RRRR-MM-DD, w roku cyklu.",
@@ -1155,7 +1155,7 @@
         },
         "performanceGoals": {
           "label": "Cele wydajnościowe",
-          "hint": "Cele, mierniki, wagi i postęp"
+          "hint": "Cele, dokumenty kontrolne, wagi i postęp"
         },
         "developmentGoals": {
           "label": "Cele rozwojowe",

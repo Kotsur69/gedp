@@ -14,6 +14,7 @@ const YEAR = 2027;
 
 const SHEET = { perf: "Cele wydajnościowe", dev: "Cele rozwojowe", group: "Cele Grupy" } as const;
 // Headers in export order (src/server/export/sheets.ts) plus `id_celu`; imie / nazwisko / dzial are ignored.
+// `mierniki` is the pre-D9 header of `dokument_kontrolny`: kept here so the fixtures prove old files still import.
 const HEADERS = {
   perf: ["rok", "amei", "imie", "nazwisko", "dzial", "id_celu", "tytul", "opis", "mierniki", "typ_wartosci",
     "wartosc_docelowa", "termin", "postep_proc", "waga_proc", "stan"],

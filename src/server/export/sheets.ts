@@ -59,7 +59,7 @@ const HEADERS: Readonly<Record<ExportDataType, readonly string[]>> = {
   documents: [...PERSON_HEADERS, "status", "amei_walidatora", ...TIMESTAMPS],
   groupGoals: [...PERSON_HEADERS, "typ_celu", "tresc", "potwierdzono", "data_potwierdzenia", "zobowiazanie_bhp"],
   performanceGoals: [
-    ...PERSON_HEADERS, "tytul", "opis", "mierniki", "typ_wartosci", "wartosc_docelowa", "termin", "postep_proc",
+    ...PERSON_HEADERS, "tytul", "opis", "dokument_kontrolny", "typ_wartosci", "wartosc_docelowa", "termin", "postep_proc",
     "waga_proc", "stan", "zmieniony_przez_n1", ...TIMESTAMPS,
   ],
   developmentGoals: [

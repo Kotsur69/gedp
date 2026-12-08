@@ -18,6 +18,8 @@ export interface GoalsColumn {
   header: string;
   /** The column must exist in the sheet. An absent optional column keeps the stored value (new: default). */
   columnRequired: boolean;
+  /** Former headers still accepted, so files written before a rename keep importing. */
+  aliases?: readonly string[];
 }
 
 const required = (header: string): GoalsColumn => ({ header, columnRequired: true });
@@ -29,7 +31,8 @@ export const PERFORMANCE_GOAL_COLUMNS = {
   goalId: optional("id_celu"),
   title: required("tytul"),
   description: optional("opis"),
-  measures: optional("mierniki"),
+  // Shown as "Dokument kontrolny" since D9 (plan v2); "mierniki" is the pre-D9 header.
+  measures: { ...optional("dokument_kontrolny"), aliases: ["mierniki"] },
   // target_type.code of the cycle (e.g. TEKST); empty = the default type, as in the goal form.
   targetType: optional("typ_wartosci"),
   target: optional("wartosc_docelowa"),

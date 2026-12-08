@@ -266,8 +266,8 @@
       "titleHint": "Define a title for the performance goal",
       "description": "Goal description",
       "descriptionHint": "Describe in a precise and concise manner the goal – what has to be achieved",
-      "measures": "Performance measures",
-      "measuresHint": "List the quantitative or qualitative measures that will show the goal has been achieved",
+      "measures": "Control document",
+      "measuresHint": "Report confirming the goal was achieved",
       "dueDate": "To accomplish by",
       "dueDateHint": "Specify by when the goal has to be achieved",
       "progress": "Progress",
@@ -334,7 +334,7 @@
       "INVALID_INPUT": "Check the value of this field",
       "TITLE_REQUIRED": "Enter a title for the goal",
       "DESCRIPTION_REQUIRED": "Describe the goal",
-      "MEASURES_REQUIRED": "Enter how the goal will be measured",
+      "MEASURES_REQUIRED": "Enter the control document",
       "TEXT_TOO_LONG": "The text is too long",
       "DATE_REQUIRED": "Please provide a valid date",
       "DATE_INVALID": "Please provide a valid date",
@@ -723,7 +723,7 @@
         "fields": {
           "title": "Title",
           "description": "Description",
-          "measures": "Measures",
+          "measures": "Control document",
           "targetType": "Target type",
           "target": "Target value",
           "dueDate": "Due date",
@@ -766,7 +766,7 @@
           "INVALID_INPUT": "Invalid value",
           "TITLE_REQUIRED": "Title is required",
           "DESCRIPTION_REQUIRED": "Description is required for a goal in the plan",
-          "MEASURES_REQUIRED": "Measures are required for a goal in the plan",
+          "MEASURES_REQUIRED": "A control document is required for a goal in the plan",
           "TEXT_TOO_LONG": "Text is too long",
           "DATE_REQUIRED": "Date is required for a goal in the plan",
           "DATE_INVALID": "Date must be YYYY-MM-DD",
@@ -820,7 +820,7 @@
               "goalId": "Id of the goal to change (optional).",
               "title": "Goal title.",
               "description": "Description.",
-              "measures": "Measures.",
+              "measures": "Control document - the report confirming the goal was achieved. The former header \"mierniki\" is still accepted.",
               "targetType": "Target type code of the cycle, e.g. TEKST. Empty = the default type.",
               "target": "Target value; a number for numeric types (comma or dot).",
               "dueDate": "Due date, YYYY-MM-DD, in the cycle year.",
@@ -1155,7 +1155,7 @@
         },
         "performanceGoals": {
           "label": "Performance goals",
-          "hint": "Goals, measures, weights and progress"
+          "hint": "Goals, control documents, weights and progress"
         },
         "developmentGoals": {
           "label": "Development goals",
