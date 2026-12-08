@@ -172,6 +172,7 @@
         {
           "id": 201,
           "competencyId": 11,
+          "competencyCustom": null,
           "developmentAreaId": 21,
           "actionTitle": "Kurs Excel",
           "actionDescription": null,

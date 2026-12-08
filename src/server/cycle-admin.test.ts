@@ -304,11 +304,15 @@ describe.skipIf(!hasTestDb)("cycle panel - database", () => {
         "GROUP_GOAL_WARTOSCI",
         "GROUP_GOAL_BHP",
         "ACTIVE_COMPETENCY",
-        "ACTIVE_DEVELOPMENT_AREA",
       ],
     });
-    // The default target type is created with the cycle.
-    expect((await loadCycleConfig(db, hr(), 2028))?.targetTypes.map((type) => type.code)).toEqual(["TEKST"]);
+    // The default target type and the v2-07 role development areas are created with the cycle.
+    const config = await loadCycleConfig(db, hr(), 2028);
+    expect(config?.targetTypes.map((type) => type.code)).toEqual(["TEKST"]);
+    expect(config?.developmentAreas.map(({ namePl, nameEn, isActive }) => [namePl, nameEn, isActive])).toEqual([
+      ["Obecna rola", "Current role", true],
+      ["Przyszła rola", "Future role", true],
+    ]);
   });
 
   it("[HR-05] year rules: unique, and fixed once the cycle has left preparation", async () => {

@@ -54,7 +54,7 @@ function errorsOf(mode: "DRAFT" | "PLAN", goal: unknown) {
 
 describe("development goal schema - common fields only (Q-04)", () => {
   it("accepts the full common field set", () => {
-    expect(developmentGoalSchema("PLAN", CONTEXT).parse(FULL_GOAL)).toEqual(FULL_GOAL);
+    expect(developmentGoalSchema("PLAN", CONTEXT).parse(FULL_GOAL)).toEqual({ ...FULL_GOAL, competencyCustom: null });
   });
 
   it("refuses weight, target type, target and measures: they wait for Q-04", () => {
@@ -87,6 +87,7 @@ describe("development goal schema - save modes", () => {
     });
     expect(developmentGoalSchema("DRAFT", CONTEXT).parse({ competencyId: 2, actionTitle: "  Mentoring  " })).toEqual({
       competencyId: 2,
+      competencyCustom: null,
       developmentAreaId: null,
       actionTitle: "Mentoring",
       actionDescription: null,
@@ -317,6 +318,35 @@ describe.skipIf(!hasTestDb)("development goals - database", () => {
       400,
     );
     expect(await db.developmentGoal.count()).toBe(0);
+  });
+
+  it("[v2-07] stores a typed competency, audits it, and swaps it for a catalogue one; the DB refuses both", async () => {
+    const documentId = await ownDocument("A");
+    const typed = { ...planGoal(), competencyId: null, competencyCustom: "  Negocjacje z dostawcami " };
+    const created = await createDevelopmentGoal(db, as("A"), { documentId, mode: "PLAN", goal: typed });
+    expect(created).toMatchObject({ competencyId: null, competencyCustom: "Negocjacje z dostawcami", state: "W_PLANIE" });
+    const createAudit = await db.auditLog.findFirstOrThrow({ where: { entity: "development_goal", action: "CREATE" } });
+    expect(createAudit.after).toMatchObject({ competencyId: null, competencyCustom: "Negocjacje z dostawcami" });
+
+    await expectCode(
+      updateDevelopmentGoal(db, as("A"), {
+        goalId: created.id,
+        mode: "PLAN",
+        goal: { ...typed, competencyId: activeCompetencyId },
+      }),
+      "COMPETENCY_BOTH",
+      400,
+    );
+    const swapped = await updateDevelopmentGoal(db, as("A"), { goalId: created.id, mode: "PLAN", goal: planGoal() });
+    expect(swapped).toMatchObject({ competencyId: activeCompetencyId, competencyCustom: null });
+    const updateAudit = await db.auditLog.findFirstOrThrow({ where: { entity: "development_goal", action: "UPDATE" } });
+    expect(updateAudit.before).toMatchObject({ competencyCustom: "Negocjacje z dostawcami" });
+    expect(updateAudit.after).toMatchObject({ competencyId: activeCompetencyId, competencyCustom: null });
+
+    // CHECK development_goal_competency_one_source stops a row that bypasses the schema.
+    await expect(
+      db.developmentGoal.update({ where: { id: created.id }, data: { competencyCustom: "Both" } }),
+    ).rejects.toThrow(/development_goal_competency_one_source/);
   });
 
   it("update adds a draft to the plan, audits before/after and skips unchanged saves", async () => {

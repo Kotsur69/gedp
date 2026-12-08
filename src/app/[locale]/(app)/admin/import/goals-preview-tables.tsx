@@ -26,7 +26,7 @@ type IssueCode = (typeof ISSUE_CODES)[number];
 /** Diff fields of every data type (DIFF_FIELDS in goals-model.ts); goals-messages.test.ts keeps them in the glossary. */
 const FIELD_KEYS = [
   "title", "description", "measures", "targetType", "target", "dueDate", "progress", "weight", "state",
-  "competency", "developmentArea", "actionTitle", "actionDescription", "startDate", "endDate",
+  "competency", "competencyCustom", "developmentArea", "actionTitle", "actionDescription", "startDate", "endDate",
   "acknowledged", "hsCommitment",
 ] as const;
 type FieldKey = (typeof FIELD_KEYS)[number];

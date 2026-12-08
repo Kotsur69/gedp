@@ -43,7 +43,7 @@ async function loadDocuments(db: ImportDb, employeeIds: number[], cycleIds: numb
         developmentGoals: {
           orderBy: { id: "asc" },
           select: {
-            id: true, competencyId: true, developmentAreaId: true, actionTitle: true, actionDescription: true,
+            id: true, competencyId: true, competencyCustom: true, developmentAreaId: true, actionTitle: true, actionDescription: true,
             startDate: true, endDate: true, progress: true, state: true,
           },
         },

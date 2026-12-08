@@ -173,12 +173,21 @@ async function fillPart2(page: Page, title: string): Promise<void> {
   await expect(card).toContainText(/Od \d{2}\.\d{2}\.\d{4} do \d{2}\.\d{2}\.\d{4}/);
 }
 
-async function fillPart3(page: Page, actionTitle: string): Promise<void> {
+/** v2-07: a competency typed by hand instead of one from the catalogue, in the "Przyszła rola" area. */
+const TYPED_COMPETENCY = "Negocjacje z dostawcami";
+
+async function fillPart3(page: Page, actionTitle: string, typedCompetency?: string): Promise<void> {
   await page.goto("/goal-centre/development");
   await page.getByRole("button", { name: "Dodaj cel rozwojowy" }).click();
   const dialog = page.getByRole("dialog", { name: "Nowy cel rozwojowy" });
-  await dialog.locator("#development-goal-developmentAreaId").selectOption({ label: "Obecna rola" });
-  await dialog.locator("#development-goal-competencyId").selectOption({ label: "Innowacyjność" });
+  await dialog.locator("#development-goal-developmentAreaId").selectOption({ label: typedCompetency ? "Przyszła rola" : "Obecna rola" });
+  const competency = dialog.getByRole("combobox", { name: /^Kompetencja/ });
+  if (typedCompetency) {
+    await competency.selectOption({ label: "Inna – wpisz własną" });
+    await dialog.getByRole("textbox", { name: /^Twoja kompetencja/ }).fill(typedCompetency);
+  } else {
+    await competency.selectOption({ label: "Innowacyjność" });
+  }
   await dialog.locator("#development-goal-actionTitle").fill(actionTitle);
   await dialog.locator("#development-goal-actionDescription").fill("Warsztaty i jedno wdrożenie na linii.");
   const year = await openCycleYear();
@@ -186,7 +195,7 @@ async function fillPart3(page: Page, actionTitle: string): Promise<void> {
   await dialog.locator("#development-goal-endDate").fill(`${year}-06-30`);
   await dialog.getByRole("button", { name: "Dodaj do planu" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("button", { name: "Otwórz cel: Innowacyjność" })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Otwórz cel: ${typedCompetency ?? "Innowacyjność"}` })).toBeVisible();
 }
 
 /** Counts the Server Action calls the page sends from now on (a blocked save sends none). */
@@ -239,7 +248,7 @@ test.describe("[WF] document workflow for the four roles", () => {
     const employee = await signInAs(team.employee);
     await fillPart1(employee);
     await fillPart2(employee, goalTitle);
-    await fillPart3(employee, "Szkolenie z metody SMED");
+    await fillPart3(employee, "Szkolenie z metody SMED", TYPED_COMPETENCY);
     await sendForValidation(employee);
     const documentId = await ownDocumentId(team.employee);
 
@@ -251,6 +260,8 @@ test.describe("[WF] document workflow for the four roles", () => {
     await inbox.getByRole("link", { name: `Waliduj dokument: ${team.employee.name}` }).click();
     await expect(manager.getByRole("heading", { level: 1, name: `Dokument: ${team.employee.name}` })).toBeVisible();
     await expect(manager.getByText("Tryb walidacji").filter({ visible: true })).toBeVisible();
+    // v2-07: the typed competency titles the development goal on the review screen.
+    await expect(manager.getByRole("heading", { level: 3, name: TYPED_COMPETENCY })).toBeVisible();
     await approveAsValidator(manager);
     expect(await documentStatus(documentId)).toBe("ZATWIERDZONY");
 
@@ -284,7 +295,7 @@ test.describe("[WF] document workflow for the four roles", () => {
 
     await employee.goto("/goal-centre/development");
     // Positive check first, so the absence below is checked on the rendered page.
-    await expect(employee.getByRole("combobox", { name: /^Postęp celu: / })).toHaveCount(1);
+    await expect(employee.getByRole("combobox", { name: `Postęp celu: ${TYPED_COMPETENCY}` })).toHaveCount(1);
     await expect(employee.getByRole("button", { name: "Dodaj cel rozwojowy" })).toHaveCount(0);
   });
 

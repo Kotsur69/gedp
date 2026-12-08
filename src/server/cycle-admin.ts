@@ -10,6 +10,7 @@ import {
   cycleSettingsSchema,
   cycleStatusChangeSchema,
   DEFAULT_TARGET_TYPE,
+  ROLE_DEVELOPMENT_AREAS,
   isCycleConfigEditable,
   shiftDateForCopy,
   statusChangeBlocker,
@@ -277,7 +278,8 @@ export interface CreatedCycle {
  * shifted into the new year, thresholds, group goal texts, competencies, development areas and
  * target types copied as NEW rows (so editing the copy never touches the source), active flags and
  * order kept. Without a source it starts empty, except for the default target type every goal
- * falls back to. One audit row holds the whole created configuration.
+ * falls back to and the v2-07 role development areas. One audit row holds the whole created
+ * configuration.
  */
 export async function createCycle(db: CycleAdminDb, viewer: Viewer, input: unknown): Promise<CreatedCycle> {
   const { year, sourceCycleId } = parsePayload(createCycleSchema, input);
@@ -303,12 +305,14 @@ async function createEmptyCycle(tx: Tx, viewer: Viewer, year: number): Promise<C
   const cycle = await tx.cycle.create({ data: { year }, select: { id: true, year: true } });
   const defaultType = { ...DEFAULT_TARGET_TYPE, sortOrder: 1 };
   await tx.targetType.create({ data: { cycleId: cycle.id, ...defaultType } });
+  const developmentAreas = ROLE_DEVELOPMENT_AREAS.map((area) => ({ ...area, isActive: true }));
+  await tx.developmentArea.createMany({ data: developmentAreas.map((area) => ({ cycleId: cycle.id, ...area })) });
   await writeAudit(tx, {
     actorId: viewer.id,
     entity: CYCLE_AUDIT_ENTITY,
     entityId: cycle.id,
     action: "CREATE",
-    after: { year, status: "PRZYGOTOWANIE", targetTypes: [defaultType] },
+    after: { year, status: "PRZYGOTOWANIE", targetTypes: [defaultType], developmentAreas },
   });
   return cycle;
 }

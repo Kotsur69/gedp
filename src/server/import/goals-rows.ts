@@ -335,6 +335,7 @@ export function planPerformanceRow(read: CellReader<PerformanceGoalField>, ctx: 
 const D = DEVELOPMENT_GOAL_COLUMNS;
 const DEVELOPMENT_FORM_FIELDS: Readonly<Record<FormDevelopmentField, DevelopmentGoalField>> = {
   competencyId: "competency",
+  competencyCustom: "competencyCustom",
   developmentAreaId: "developmentArea",
   actionTitle: "actionTitle",
   actionDescription: "actionDescription",
@@ -350,6 +351,7 @@ function developmentRecord(goal: SnapshotDevelopmentGoal, ctx: RowContext): Deve
     goalId: goal.id,
     competency: catalogName(ctx.cycle.competencies, goal.competencyId),
     competencyId: goal.competencyId,
+    competencyCustom: goal.competencyCustom,
     developmentArea: catalogName(ctx.cycle.developmentAreas, goal.developmentAreaId),
     developmentAreaId: goal.developmentAreaId,
     actionTitle: goal.actionTitle,
@@ -377,6 +379,15 @@ function catalogIdOf(
   return option?.id ?? null;
 }
 
+/**
+ * v2-07: the typed competency. An absent column keeps the stored text, except when the row names a
+ * catalogue competency: the two never coexist, so picking one from the catalogue clears the text.
+ */
+function customCompetencyOf(cell: string | undefined, catalogCell: string | undefined, stored: string | null): string | null {
+  if (cell !== undefined) return cell;
+  return catalogCell !== undefined && catalogCell !== "" ? null : stored;
+}
+
 export function planDevelopmentRow(read: CellReader<DevelopmentGoalField>, ctx: RowContext): RowResult {
   const issues: ImportIssue[] = [];
   const report = reporter(ctx, issues);
@@ -389,8 +400,10 @@ export function planDevelopmentRow(read: CellReader<DevelopmentGoalField>, ctx: 
   const state = parseState(read("state"), stored?.state, D.state, report);
   const progress = parsePercent(read("progress"), stored?.progress, D.progress, report);
   const { competencies, developmentAreas } = ctx.cycle;
+  const competencyCell = read("competency");
   const input = {
-    competencyId: catalogIdOf(read("competency"), stored?.competencyId ?? null, competencies, D.competency, "COMPETENCY_INVALID", report),
+    competencyId: catalogIdOf(competencyCell, stored?.competencyId ?? null, competencies, D.competency, "COMPETENCY_INVALID", report),
+    competencyCustom: customCompetencyOf(read("competencyCustom"), competencyCell, stored?.competencyCustom ?? null),
     developmentAreaId: catalogIdOf(
       read("developmentArea"),
       stored?.developmentAreaId ?? null,
@@ -420,6 +433,7 @@ export function planDevelopmentRow(read: CellReader<DevelopmentGoalField>, ctx: 
     goalId: stored?.id ?? null,
     competency: catalogName(competencies, data.competencyId),
     competencyId: data.competencyId,
+    competencyCustom: data.competencyCustom,
     developmentArea: catalogName(developmentAreas, data.developmentAreaId),
     developmentAreaId: data.developmentAreaId,
     actionTitle: data.actionTitle,

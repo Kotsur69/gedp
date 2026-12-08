@@ -297,6 +297,9 @@ model DevelopmentGoal {
   documentId        Int       @map("document_id")
   developmentAreaId Int?      @map("development_area_id")
   competencyId      Int?      @map("competency_id")
+  // v2-07: competency typed by hand instead of picked from the catalogue. Never both
+  // (CHECK development_goal_competency_one_source); max length in src/domain/development-goal.ts.
+  competencyCustom  String?   @map("competency_custom")
   actionTitle       String    @map("action_title")
   actionDescription String?   @map("action_description")
   startDate         DateTime? @map("start_date") @db.Date

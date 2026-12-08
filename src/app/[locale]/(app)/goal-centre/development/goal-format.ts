@@ -36,6 +36,15 @@ export function catalogName(options: readonly CatalogOption[], id: number | null
   return locale === "en" ? option.nameEn : option.namePl;
 }
 
+/** v2-07: the competency a goal names - typed by hand, or the catalogue entry in the viewer's language. */
+export function competencyName(
+  goal: Pick<DevelopmentGoalData, "competencyId" | "competencyCustom">,
+  competencies: readonly CatalogOption[],
+  locale: Locale,
+): string | null {
+  return goal.competencyCustom ?? catalogName(competencies, goal.competencyId, locale);
+}
+
 /** "2027-01-02" -> "02.01.2027" / "2 Jan 2027" (NFR-06). Noon UTC is the same day in company time. */
 export function displayDate(isoDate: string, locale: Locale): string {
   return formatDate(new Date(`${isoDate}T12:00:00.000Z`), locale);

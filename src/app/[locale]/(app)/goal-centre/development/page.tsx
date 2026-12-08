@@ -157,6 +157,7 @@ function toItem(goal: DevelopmentGoalView): DevelopmentGoalItem {
   return {
     id: goal.id,
     competencyId: goal.competencyId,
+    competencyCustom: goal.competencyCustom,
     developmentAreaId: goal.developmentAreaId,
     actionTitle: goal.actionTitle,
     actionDescription: goal.actionDescription,

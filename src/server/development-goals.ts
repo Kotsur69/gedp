@@ -48,7 +48,8 @@ import { ForbiddenError, NotFoundError, requireDocumentPermission, type Viewer }
 //   (GOALS_MAX_REACHED), read from the cycle row the document lock holds FOR SHARE.
 // - delete: only while the document has never been sent; afterwards "Anuluj cel" (ANULOWANY).
 // - the catalogue (competency, development area) is read from the document's own cycle inside the
-//   transaction; only active entries are accepted (G3-20).
+//   transaction; only active entries are accepted (G3-20). v2-07: the competency may instead be
+//   typed by hand (competencyCustom) - never both, also enforced by a CHECK in the database.
 // - WF-04 (updateDevelopmentGoalAsValidator): as in Part 2, the validator may change a goal while
 //   the document is DO_WALIDACJI; the goal keeps its state, gets changedByManager = true and the
 //   audit row keeps the previous and the new values.
@@ -153,6 +154,7 @@ const goalSelect = {
   id: true,
   documentId: true,
   competencyId: true,
+  competencyCustom: true,
   developmentAreaId: true,
   actionTitle: true,
   actionDescription: true,
@@ -178,6 +180,7 @@ function toView(row: GoalRow): DevelopmentGoalView {
 function snapshot(goal: DevelopmentGoalData & { state: DevelopmentGoalState }) {
   return {
     competencyId: goal.competencyId,
+    competencyCustom: goal.competencyCustom,
     developmentAreaId: goal.developmentAreaId,
     actionTitle: goal.actionTitle,
     actionDescription: goal.actionDescription,
@@ -334,6 +337,7 @@ async function assertPlanHasRoom(tx: Tx, documentId: number, limits: CycleGoalLi
 function goalColumns(data: DevelopmentGoalData, state: DevelopmentGoalState, previousPercent?: number) {
   return {
     competencyId: data.competencyId,
+    competencyCustom: data.competencyCustom,
     developmentAreaId: data.developmentAreaId,
     actionTitle: data.actionTitle,
     actionDescription: data.actionDescription,

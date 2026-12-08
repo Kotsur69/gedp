@@ -8,7 +8,7 @@ import type { DevelopmentGoalContext } from "@/domain/development-goal";
 import { countInPlan, isPlanFull } from "@/domain/performance-goal";
 import type { Locale } from "@/i18n/config";
 import { DevelopmentGoalDialog, type DialogTarget } from "./development-goal-dialog";
-import { catalogName, PROGRESS_FILL_PERCENT, PROGRESS_LABEL_KEY, type DevelopmentGoalItem } from "./goal-format";
+import { catalogName, competencyName, PROGRESS_FILL_PERCENT, PROGRESS_LABEL_KEY, type DevelopmentGoalItem } from "./goal-format";
 import { StateBadges } from "./goal-summary";
 
 const LIST_HEADING_ID = "development-goal-list-heading";
@@ -101,7 +101,7 @@ function GoalCard({ goal, context, mayEdit, mayDelete, mayUpdateProgress, onOpen
   const t = useTranslations("developmentGoals");
   const tGlossary = useTranslations("glossary");
   const locale = useLocale() as Locale;
-  const competency = catalogName(context.competencies, goal.competencyId, locale) ?? t("noCompetency");
+  const competency = competencyName(goal, context.competencies, locale) ?? t("noCompetency");
   const area = catalogName(context.developmentAreas, goal.developmentAreaId, locale) ?? t("noArea");
   const progress = tGlossary(`goalProgress.${PROGRESS_LABEL_KEY[goal.progress]}`);
   const cancelledTone = goal.state === "ANULOWANY" ? "opacity-70" : "";

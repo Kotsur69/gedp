@@ -4,6 +4,7 @@
 // draft marker line; remove the markers only once HR has approved the wording.
 
 import type { GroupGoalType } from "../src/generated/prisma/client";
+import { ROLE_DEVELOPMENT_AREAS } from "../src/domain/cycle-config";
 
 export const DRAFT_MARKER_PL = "[PROJEKT - do akceptacji HR (Q-07)]";
 export const DRAFT_MARKER_EN = "[DRAFT - for HR approval (Q-07)]";
@@ -104,7 +105,8 @@ export const COMPETENCIES = [
   { namePl: "Kompetencje funkcjonalne BHP", nameEn: "H&S Functional Capabilities" },
 ] as const;
 
-export const DEVELOPMENT_AREAS = [{ namePl: "Obecna rola", nameEn: "Current role" }] as const;
+// v2-07: "Obecna rola" and "Przyszła rola" in every cycle (src/domain/cycle-config.ts).
+export const DEVELOPMENT_AREAS = ROLE_DEVELOPMENT_AREAS;
 
 export const CONTENT_BLOCK_KEYS = ["KOMUNIKAT_STARTOWY", "TEKST_POWITALNY"] as const;
 

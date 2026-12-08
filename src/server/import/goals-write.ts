@@ -38,6 +38,7 @@ const COLUMN_OF: Readonly<Record<string, (r: GoalsRecord) => readonly [string, u
   weight: (r) => ["weight", (r as PerformanceGoalRecord).weight],
   state: (r) => ["state", (r as PerformanceGoalRecord | DevelopmentGoalRecord).state],
   competency: (r) => ["competencyId", (r as DevelopmentGoalRecord).competencyId],
+  competencyCustom: (r) => ["competencyCustom", (r as DevelopmentGoalRecord).competencyCustom],
   developmentArea: (r) => ["developmentAreaId", (r as DevelopmentGoalRecord).developmentAreaId],
   actionTitle: (r) => ["actionTitle", (r as DevelopmentGoalRecord).actionTitle],
   actionDescription: (r) => ["actionDescription", (r as DevelopmentGoalRecord).actionDescription],
@@ -76,6 +77,7 @@ function performanceColumns(r: PerformanceGoalRecord) {
 function developmentColumns(r: DevelopmentGoalRecord) {
   return {
     competencyId: r.competencyId,
+    competencyCustom: r.competencyCustom,
     developmentAreaId: r.developmentAreaId,
     actionTitle: r.actionTitle,
     actionDescription: r.actionDescription,

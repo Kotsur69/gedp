@@ -61,6 +61,7 @@ export interface SnapshotPerformanceGoal {
 export interface SnapshotDevelopmentGoal {
   id: number;
   competencyId: number | null;
+  competencyCustom: string | null;
   developmentAreaId: number | null;
   actionTitle: string;
   actionDescription: string | null;
@@ -131,6 +132,8 @@ export type DevelopmentGoalRecord = RecordBase & {
   /** Catalogue names (Polish), shown to HR; the ids below are what is stored. */
   competency: string | null;
   competencyId: number | null;
+  /** v2-07: competency typed by hand; set only when competencyId is null. */
+  competencyCustom: string | null;
   developmentArea: string | null;
   developmentAreaId: number | null;
   actionTitle: string;
@@ -169,6 +172,7 @@ export const DIFF_FIELDS: Readonly<Record<GoalsImportDataType, readonly string[]
   ],
   developmentGoals: [
     "competency",
+    "competencyCustom",
     "developmentArea",
     "actionTitle",
     "actionDescription",

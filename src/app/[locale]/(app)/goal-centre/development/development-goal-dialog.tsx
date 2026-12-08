@@ -30,6 +30,7 @@ import {
 } from "./actions";
 import {
   DevelopmentGoalFields,
+  errorFocusId,
   FIELD_ORDER,
   fieldId,
   toFormValues,
@@ -37,7 +38,7 @@ import {
   type GoalFieldErrors,
   type GoalFormValues,
 } from "./development-goal-form";
-import { catalogName, type DevelopmentGoalItem } from "./goal-format";
+import { catalogName, competencyName, type DevelopmentGoalItem } from "./goal-format";
 import { GoalSummary, StateBadges } from "./goal-summary";
 
 // Part 3 goal window (G3-21, IMG17 layout): summary with "Anuluj cel" / "Zamknij" / "Edytuj", the
@@ -149,8 +150,11 @@ function DialogBody(props: BodyProps) {
   // save runs, and focusing a disabled control does nothing).
   const focusRequestRef = useRef<string | null>(null);
 
+  // Compared as payloads: text typed for "own competency" and left behind by switching back to the
+  // catalogue is not sent, so it is not an unsaved change either (v2-07).
   const isDirty =
-    mode === "edit" && (JSON.stringify(values) !== JSON.stringify(initialValues) || reason.trim() !== "");
+    mode === "edit" &&
+    (JSON.stringify(toPayload(values)) !== JSON.stringify(toPayload(initialValues)) || reason.trim() !== "");
 
   useEffect(() => {
     if (isPending || !focusRequestRef.current) return;
@@ -179,7 +183,7 @@ function DialogBody(props: BodyProps) {
   const showErrors = (errors: GoalFieldErrors, hasBanner: boolean) => {
     setFieldErrors(errors);
     const first = FIELD_ORDER.find((field) => errors[field] !== undefined);
-    focusRequestRef.current = first ? fieldId(first) : hasBanner ? ERROR_ID : null;
+    focusRequestRef.current = first ? errorFocusId(first, values) : hasBanner ? ERROR_ID : null;
   };
 
   const run = (action: () => Promise<DevelopmentGoalActionResult>) => {
@@ -269,7 +273,7 @@ function DialogBody(props: BodyProps) {
     switchMode("view", TITLE_ID);
   };
 
-  const competency = goal ? catalogName(context.competencies, goal.competencyId, locale) : null;
+  const competency = goal ? competencyName(goal, context.competencies, locale) : null;
   const area = goal ? catalogName(context.developmentAreas, goal.developmentAreaId, locale) : null;
   const heading = goal ? (competency ?? t("noCompetency")) : t("newGoal");
   const errorKey: ActionErrorKey = actionError && isActionErrorKey(actionError) ? actionError : "INVALID_INPUT";

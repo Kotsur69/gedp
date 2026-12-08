@@ -106,7 +106,7 @@ const WORLD = {
       ],
       developmentGoals: [
         {
-          id: 201, competencyId: 11, developmentAreaId: 21, actionTitle: "Kurs Excel", actionDescription: null,
+          id: 201, competencyId: 11, competencyCustom: null, developmentAreaId: 21, actionTitle: "Kurs Excel", actionDescription: null,
           startDate: `${YEAR}-02-01`, endDate: `${YEAR}-06-30`, progress: 0, state: "SZKIC",
         },
       ],

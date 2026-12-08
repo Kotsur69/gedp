@@ -63,7 +63,7 @@ const HEADERS: Readonly<Record<ExportDataType, readonly string[]>> = {
     "termin", "postep_proc", "waga_proc", "stan", "zmieniony_przez_n1", ...TIMESTAMPS,
   ],
   developmentGoals: [
-    ...PERSON_HEADERS, "obszar_rozwoju", "kompetencja", "dzialanie", "opis", "data_rozpoczecia", "data_zakonczenia",
+    ...PERSON_HEADERS, "obszar_rozwoju", "kompetencja", "kompetencja_wlasna", "dzialanie", "opis", "data_rozpoczecia", "data_zakonczenia",
     "postep_proc", "stan", "zmieniony_przez_n1", ...TIMESTAMPS,
   ],
   statusHistory: [...PERSON_HEADERS, "status_poprzedni", "status_nowy", "autor_amei", "autor", "komentarz", "data_zmiany"],
@@ -197,8 +197,8 @@ async function developmentGoalRows(db: SheetDb, scope: ResolvedScope): Promise<C
   const rows = await db.developmentGoal.findMany({
     where: { document: scope.documentWhere },
     select: {
-      actionTitle: true, actionDescription: true, startDate: true, endDate: true, progress: true, state: true,
-      changedByManager: true, createdAt: true, updatedAt: true,
+      competencyCustom: true, actionTitle: true, actionDescription: true, startDate: true, endDate: true, progress: true,
+      state: true, changedByManager: true, createdAt: true, updatedAt: true,
       developmentArea: { select: { namePl: true } },
       competency: { select: { namePl: true } },
       document: { select: { employeeId: true } },
@@ -208,7 +208,8 @@ async function developmentGoalRows(db: SheetDb, scope: ResolvedScope): Promise<C
   });
   return byPerson(scope, boundRows(rows, "developmentGoals"), (row) => row.document.employeeId).map(({ row, person }) => [
     ...personCells(scope, person),
-    row.developmentArea?.namePl ?? null, row.competency?.namePl ?? null, row.actionTitle, row.actionDescription,
+    row.developmentArea?.namePl ?? null, row.competency?.namePl ?? null, row.competencyCustom, row.actionTitle,
+    row.actionDescription,
     isoDate(row.startDate), isoDate(row.endDate), row.progress, row.state, yesNo(row.changedByManager),
     formatTimestamp(row.createdAt), formatTimestamp(row.updatedAt),
   ]);

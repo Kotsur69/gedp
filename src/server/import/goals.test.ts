@@ -124,6 +124,52 @@ describe("goals import - control document column (D9)", () => {
   });
 });
 
+describe("goals import - typed competency (v2-07)", () => {
+  // Goal 201 of ANNA (document 1001, SZKIC) has catalogue competency 11 "Komunikacja".
+  const HEADERS = ["rok", "amei", "id_celu", "kompetencja", "kompetencja_wlasna", "dzialanie"];
+  const devBook = (headers: string[], ...rows: string[][]): RawWorkbook => ({
+    sheets: [{ name: DEV, table: { headers, rows: rows.map((cells, i) => ({ line: i + 2, cells })) } }],
+  });
+  const typedWorld: GoalsSnapshot = {
+    ...WORLD,
+    documents: WORLD.documents.map((doc) => ({
+      ...doc,
+      developmentGoals: doc.developmentGoals.map((g) => ({ ...g, competencyId: null, competencyCustom: "Negocjacje" })),
+    })),
+  };
+  const fieldsOf = (result: GoalsPlan) => result.changed.map((c) => c.fields.map((f) => f.field));
+
+  it("swaps a catalogue competency for a typed one, and writes and audits both columns", async () => {
+    const result = planGoals(devBook(HEADERS, ["2027", ANNA, "201", "", " Negocjacje ", "Kurs Excel"]), WORLD);
+    expect(result.errors).toEqual([]);
+    expect(fieldsOf(result)).toEqual([["competency", "competencyCustom"]]);
+    expect(result.changed[0]?.after).toMatchObject({ competency: null, competencyId: null, competencyCustom: "Negocjacje" });
+
+    const { tx, calls, audit } = recordingTx();
+    await applyGoals(tx, result, CTX);
+    const update = calls.find((c) => c.model === "developmentGoal" && c.op === "updateMany");
+    expect(update?.args.data).toEqual({ competencyId: null, competencyCustom: "Negocjacje" });
+    expect(audit()[0]?.after).toMatchObject({ competencyCustom: "Negocjacje" });
+  });
+
+  it("refuses a row naming both, on the typed column", () => {
+    const result = planGoals(devBook(HEADERS, ["2027", ANNA, "201", "Komunikacja", "Negocjacje", "Kurs Excel"]), WORLD);
+    expect(result.errors.map((e) => [e.line, e.column, e.code])).toEqual([[2, "kompetencja_wlasna", "COMPETENCY_BOTH"]]);
+  });
+
+  it("a file without the column keeps a stored typed competency, unless it names a catalogue one", () => {
+    const headers = HEADERS.filter((h) => h !== "kompetencja_wlasna");
+    const kept = planGoals(devBook(headers, ["2027", ANNA, "201", "", "Kurs Excel"]), typedWorld);
+    expect(kept.errors).toEqual([]);
+    expect(kept.unchangedCount).toBe(1);
+
+    const swapped = planGoals(devBook(headers, ["2027", ANNA, "201", "Komunikacja", "Kurs Excel"]), typedWorld);
+    expect(swapped.errors).toEqual([]);
+    expect(fieldsOf(swapped)).toEqual([["competency", "competencyCustom"]]);
+    expect(swapped.changed[0]?.after).toMatchObject({ competencyId: 11, competencyCustom: null });
+  });
+});
+
 describe("goals import - workbook reading", () => {
   it("a data sheet whose line 1 is empty is reported, not silently dropped", async () => {
     const book = new ExcelJS.Workbook();

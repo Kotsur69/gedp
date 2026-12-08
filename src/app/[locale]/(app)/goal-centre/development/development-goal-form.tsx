@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { CalendarIcon } from "@/components/shell/icons";
 import {
+  COMPETENCY_CUSTOM_MAX_LENGTH,
   GOAL_PROGRESS_VALUES,
   type CatalogOption,
   type DevelopmentGoalContext,
@@ -18,9 +19,19 @@ import { PROGRESS_LABEL_KEY, type DevelopmentGoalItem } from "./goal-format";
 // Part 3 form: ONLY the fields shared by both candidate models (Q-04) - competency + development
 // area from the cycle's catalogue, action title / description, one start-end period field and
 // progress. No measure, target type or weight. Input only: the shared zod schema decides validity.
+//
+// v2-07: the competency select ends with "Inna – wpisz własną"; choosing it reveals a text input
+// right after the select (next in tab order). Focus is NOT moved there on change: arrowing through
+// a closed select fires change on every step, so jumping away would trap keyboard users.
+
+/** Form value of competencyId while "type your own" is chosen; never sent to the server. */
+export const CUSTOM_COMPETENCY = "custom";
 
 export type GoalFormValues = {
+  /** Catalogue id, "" (nothing chosen) or CUSTOM_COMPETENCY. */
   competencyId: string;
+  /** Kept while the user switches back to the catalogue, so the text is not lost; sent only when chosen. */
+  competencyCustom: string;
   developmentAreaId: string;
   actionTitle: string;
   actionDescription: string;
@@ -35,6 +46,7 @@ export type GoalFieldErrors = Partial<Record<DevelopmentGoalField, DevelopmentGo
 export const FIELD_ORDER: readonly DevelopmentGoalField[] = [
   "developmentAreaId",
   "competencyId",
+  "competencyCustom",
   "actionTitle",
   "actionDescription",
   "startDate",
@@ -44,9 +56,23 @@ export const FIELD_ORDER: readonly DevelopmentGoalField[] = [
 
 export const fieldId = (field: DevelopmentGoalField): string => `development-goal-${field}`;
 
+const isCustomCompetency = (values: Pick<GoalFormValues, "competencyId">): boolean =>
+  values.competencyId === CUSTOM_COMPETENCY;
+
+/** Where to put focus for a field's error: with "type your own" chosen, the competency error sits on the text input. */
+export function errorFocusId(field: DevelopmentGoalField, values: GoalFormValues): string {
+  return field === "competencyId" && isCustomCompetency(values) ? fieldId("competencyCustom") : fieldId(field);
+}
+
+function competencyFormValue(goal: DevelopmentGoalItem | null): string {
+  if (goal?.competencyCustom) return CUSTOM_COMPETENCY;
+  return goal?.competencyId ? String(goal.competencyId) : "";
+}
+
 export function toFormValues(goal: DevelopmentGoalItem | null): GoalFormValues {
   return {
-    competencyId: goal?.competencyId ? String(goal.competencyId) : "",
+    competencyId: competencyFormValue(goal),
+    competencyCustom: goal?.competencyCustom ?? "",
     developmentAreaId: goal?.developmentAreaId ? String(goal.developmentAreaId) : "",
     actionTitle: goal?.actionTitle ?? "",
     actionDescription: goal?.actionDescription ?? "",
@@ -59,8 +85,10 @@ export function toFormValues(goal: DevelopmentGoalItem | null): GoalFormValues {
 /** Form values -> the shared schema's input (ids as numbers, blanks as null). */
 export function toPayload(values: GoalFormValues) {
   const id = (value: string): number | null => (value === "" ? null : Number(value));
+  const isCustom = isCustomCompetency(values);
   return {
-    competencyId: id(values.competencyId),
+    competencyId: isCustom ? null : id(values.competencyId),
+    competencyCustom: isCustom ? values.competencyCustom : null,
     developmentAreaId: id(values.developmentAreaId),
     actionTitle: values.actionTitle,
     actionDescription: values.actionDescription,
@@ -87,7 +115,7 @@ export function DevelopmentGoalFields({ values, onChange, errors, context, isPen
     const code = errors[field];
     return code ? t(`fieldErrors.${code}`, { year: context.cycleYear }) : null;
   };
-  const catalogSelect = (field: "competencyId" | "developmentAreaId", options: readonly CatalogOption[]) => (
+  const catalogSelect = (field: "developmentAreaId", options: readonly CatalogOption[]) => (
     <CatalogSelect
       field={field}
       options={options}
@@ -112,15 +140,14 @@ export function DevelopmentGoalFields({ values, onChange, errors, context, isPen
         >
           {catalogSelect("developmentAreaId", context.developmentAreas)}
         </Field>
-        <Field
-          field="competencyId"
-          label={t("fields.competency")}
-          hint={t("fieldHints.competency")}
-          error={errorText("competencyId")}
-          isRequired
-        >
-          {catalogSelect("competencyId", context.competencies)}
-        </Field>
+        <CompetencyField
+          values={values}
+          onChange={onChange}
+          errorText={errorText}
+          locale={locale}
+          competencies={context.competencies}
+          isPending={isPending}
+        />
       </div>
 
       <Field
@@ -206,10 +233,12 @@ type CatalogSelectProps = {
   locale: Locale;
   hasError: boolean;
   isPending: boolean;
+  /** v2-07: a last option beyond the catalogue ("Inna – wpisz własną"). */
+  extraOption?: { value: string; label: string };
 };
 
 /** Only active catalogue entries can be picked (G3-20); a deactivated current value stays visible, disabled. */
-function CatalogSelect({ field, options, value, onChange, locale, hasError, isPending }: CatalogSelectProps) {
+function CatalogSelect({ field, options, value, onChange, locale, hasError, isPending, extraOption }: CatalogSelectProps) {
   const t = useTranslations("developmentGoals");
   const name = (option: CatalogOption) => (locale === "en" ? option.nameEn : option.namePl);
   const current = options.find((option) => String(option.id) === value);
@@ -228,7 +257,71 @@ function CatalogSelect({ field, options, value, onChange, locale, hasError, isPe
             {name(option)}
           </option>
         ))}
+      {extraOption && <option value={extraOption.value}>{extraOption.label}</option>}
     </select>
+  );
+}
+
+type CompetencyFieldProps = {
+  values: GoalFormValues;
+  onChange: (next: GoalFormValues) => void;
+  errorText: (field: DevelopmentGoalField) => string | null;
+  locale: Locale;
+  competencies: readonly CatalogOption[];
+  isPending: boolean;
+};
+
+/**
+ * v2-07: a competency from the catalogue, or "type your own" revealing a labelled text input. Two
+ * grid children: the select keeps its cell next to the development area, the input takes a full row.
+ */
+function CompetencyField({ values, onChange, errorText, locale, competencies, isPending }: CompetencyFieldProps) {
+  const t = useTranslations("developmentGoals");
+  const isCustom = isCustomCompetency(values);
+  // With "type your own" chosen, "nothing given" belongs under the text input, where it is fixed.
+  const selectError = isCustom ? null : errorText("competencyId");
+  const customError = errorText("competencyCustom") ?? (isCustom ? errorText("competencyId") : null);
+  return (
+    <>
+      <Field
+        field="competencyId"
+        label={t("fields.competency")}
+        hint={t("fieldHints.competency")}
+        error={selectError}
+        isRequired
+      >
+        <CatalogSelect
+          field="competencyId"
+          options={competencies}
+          value={values.competencyId}
+          onChange={(competencyId) => onChange({ ...values, competencyId })}
+          locale={locale}
+          hasError={Boolean(selectError)}
+          isPending={isPending}
+          extraOption={{ value: CUSTOM_COMPETENCY, label: t("competencyOther") }}
+        />
+      </Field>
+      {isCustom && (
+        <div className="sm:col-span-2">
+          <Field
+            field="competencyCustom"
+            label={t("fields.competencyCustom")}
+            hint={t("fieldHints.competencyCustom")}
+            error={customError}
+            isRequired
+          >
+            <input
+              {...controlProps("competencyCustom", Boolean(customError), isPending)}
+              type="text"
+              value={values.competencyCustom}
+              onChange={(event) => onChange({ ...values, competencyCustom: event.target.value })}
+              maxLength={COMPETENCY_CUSTOM_MAX_LENGTH}
+              autoComplete="off"
+            />
+          </Field>
+        </div>
+      )}
+    </>
   );
 }
 

@@ -6,7 +6,7 @@ import { formatDate } from "@/i18n/format";
 import type { DevelopmentGoalView } from "@/server/development-goals";
 import type { GroupGoalView } from "@/server/group-goals";
 import type { PerformanceGoalView } from "@/server/performance-goals";
-import { catalogName, displayDate, PROGRESS_LABEL_KEY } from "../../development/goal-format";
+import { catalogName, competencyName, displayDate, PROGRESS_LABEL_KEY } from "../../development/goal-format";
 import { Panel } from "../../goal-centre-ui";
 import { isUnitCode } from "../../performance/goal-format";
 import { GoalPeriod } from "../../performance/goal-period";
@@ -197,7 +197,7 @@ export async function DevelopmentGoalsReview({ goals, context, changedCount, can
         <ul className="mt-4 space-y-3">
           {goals.map((goal) => {
             const competency =
-              catalogName(context.competencies, goal.competencyId, locale) ?? t("developmentGoals.noCompetency");
+              competencyName(goal, context.competencies, locale) ?? t("developmentGoals.noCompetency");
             const area = catalogName(context.developmentAreas, goal.developmentAreaId, locale) ?? t("developmentGoals.noArea");
             const start = goal.startDate ? displayDate(goal.startDate, locale) : notSet;
             const end = goal.endDate ? displayDate(goal.endDate, locale) : notSet;

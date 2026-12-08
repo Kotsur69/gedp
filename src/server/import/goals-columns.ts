@@ -52,6 +52,9 @@ export const DEVELOPMENT_GOAL_COLUMNS = {
   goalId: optional("id_celu"),
   // Catalogue entries by their Polish or English name, as HR set them up for the cycle (G3-20).
   competency: required("kompetencja"),
+  // v2-07: a competency typed by hand, used instead of "kompetencja" (fill one of the two). A file
+  // without this column keeps the stored text, unless "kompetencja" names a catalogue entry.
+  competencyCustom: optional("kompetencja_wlasna"),
   developmentArea: optional("obszar_rozwoju"),
   actionTitle: required("dzialanie"),
   actionDescription: optional("opis"),

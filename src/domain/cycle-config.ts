@@ -18,6 +18,16 @@ export type CatalogKind = (typeof CATALOG_KINDS)[number];
 /** The target type every goal falls back to (same code as DEFAULT_TARGET_TYPE_CODE in Part 2). */
 export const DEFAULT_TARGET_TYPE = { code: "TEKST", namePl: "Tekst", nameEn: "Text", isNumeric: false } as const;
 
+/**
+ * v2-07 (Mati 7.12.2026): every cycle offers "current role" and "future role" as development areas.
+ * Created with a new empty cycle, seeded, and added to existing cycles by migration
+ * 20261208180100_development_area_roles (same names - keep them in step).
+ */
+export const ROLE_DEVELOPMENT_AREAS = [
+  { namePl: "Obecna rola", nameEn: "Current role" },
+  { namePl: "Przyszła rola", nameEn: "Future role" },
+] as const;
+
 export const MAX_NAME_LENGTH = 200;
 export const MAX_GROUP_GOAL_TEXT_LENGTH = 20_000;
 /** Same ceiling as MAX_GOALS_PER_DOCUMENT: a higher minimum could never be met. */

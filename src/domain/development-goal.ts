@@ -26,6 +26,10 @@ import {
 // - DRAFT ("Zapisz i zamknij"): competency and action title are required [ZAŁ: the card is titled
 //   by the competency, and action_title is NOT NULL]; anything else may be missing but must be valid.
 // - PLAN ("Dodaj do planu"): every field is required [ZAŁ, as in Part 2 until Q-16].
+//
+// v2-07 (Mati 7.12.2026): the competency is EITHER picked from the catalogue (competencyId) OR typed
+// by hand (competencyCustom), never both - in both modes, since a draft already needs a competency.
+// The database enforces "not both" too (CHECK development_goal_competency_one_source).
 
 export { GOAL_PROGRESS_VALUES, GOAL_SAVE_MODES, type GoalProgress, type GoalSaveMode } from "@/domain/performance-goal";
 
@@ -34,6 +38,7 @@ export type DevelopmentGoalState = PerformanceGoalState;
 
 export const DEVELOPMENT_GOAL_FIELDS = [
   "competencyId",
+  "competencyCustom",
   "developmentAreaId",
   "actionTitle",
   "actionDescription",
@@ -46,6 +51,7 @@ export type DevelopmentGoalField = (typeof DEVELOPMENT_GOAL_FIELDS)[number];
 export const DEVELOPMENT_GOAL_ERROR_CODES = [
   "INVALID_INPUT",
   "COMPETENCY_REQUIRED",
+  "COMPETENCY_BOTH",
   "COMPETENCY_INVALID",
   "COMPETENCY_INACTIVE",
   "AREA_REQUIRED",
@@ -61,6 +67,9 @@ export const DEVELOPMENT_GOAL_ERROR_CODES = [
   "PROGRESS_INVALID",
 ] as const;
 export type DevelopmentGoalInputErrorCode = (typeof DEVELOPMENT_GOAL_ERROR_CODES)[number];
+
+/** v2-07: longest competency typed by hand; same ceiling as a catalogue name (MAX_NAME_LENGTH). */
+export const COMPETENCY_CUSTOM_MAX_LENGTH = 200;
 
 /** One competency or development-area row of the cycle's catalogue (G3-20). */
 export interface CatalogOption {
@@ -82,7 +91,10 @@ export interface DevelopmentGoalContext {
 
 /** Validated goal fields, ready to store. Null = not filled in (drafts only). */
 export interface DevelopmentGoalData {
+  /** Exactly one of competencyId / competencyCustom is set once parsing succeeds (v2-07). */
   competencyId: number | null;
+  /** v2-07: a competency typed by hand instead of picked from the catalogue. Trimmed. */
+  competencyCustom: string | null;
   developmentAreaId: number | null;
   actionTitle: string;
   actionDescription: string | null;
@@ -113,6 +125,7 @@ const dateField = z
 const goalShape = z
   .object({
     competencyId: catalogIdField("COMPETENCY_INVALID"),
+    competencyCustom: textField(COMPETENCY_CUSTOM_MAX_LENGTH),
     developmentAreaId: catalogIdField("AREA_INVALID"),
     actionTitle: textField(GOAL_TITLE_MAX_LENGTH),
     actionDescription: textField(GOAL_TEXT_MAX_LENGTH),
@@ -133,8 +146,16 @@ const REQUIRED_IN_PLAN: readonly (readonly [DevelopmentGoalField, DevelopmentGoa
   ["endDate", "DATE_REQUIRED"],
 ];
 
+/** v2-07: a catalogue competency or a typed one - exactly one of the two, in both save modes. */
+function checkCompetency(goal: GoalShape, report: IssueSink): void {
+  const hasCatalog = goal.competencyId !== null;
+  const hasCustom = goal.competencyCustom !== null;
+  if (hasCatalog && hasCustom) report("competencyCustom", "COMPETENCY_BOTH");
+  else if (!hasCatalog && !hasCustom) report("competencyId", "COMPETENCY_REQUIRED");
+}
+
 function checkRequired(goal: GoalShape, mode: GoalSaveMode, report: IssueSink): void {
-  if (goal.competencyId === null) report("competencyId", "COMPETENCY_REQUIRED");
+  checkCompetency(goal, report);
   if (goal.actionTitle === null) report("actionTitle", "ACTION_TITLE_REQUIRED");
   if (mode === "DRAFT") return;
   for (const [field, code] of REQUIRED_IN_PLAN) {
