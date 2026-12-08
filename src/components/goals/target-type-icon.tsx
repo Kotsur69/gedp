@@ -33,6 +33,8 @@ const PATHS: Readonly<Record<string, ReactNode>> = {
   ),
   EURO: <path d="M4 10h12M4 14h9M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12c0 4.4 3.5 8 7.8 8 2 0 3.8-.8 5.2-2" />,
   USD: <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />,
+  // "zł": z (top bar, diagonal, base), then l with its stroke. Same line weight as EURO / USD.
+  PLN: <path d="M3 9h7l-7 9h7M15 4v14h1M12.5 12.5l5-3" />,
 };
 
 const GENERIC = (

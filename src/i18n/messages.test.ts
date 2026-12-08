@@ -113,7 +113,7 @@ describe("glossary / messages (NFR-01, NFR-02)", () => {
       "glossary.groupGoalTypes.PRZYWODZTWO",
       "glossary.groupGoalTypes.WARTOSCI",
       "glossary.groupGoalTypes.BHP",
-      ...["LICZBA", "TEKST", "PROCENT", "TONY", "EURO", "USD"].map((code) => `glossary.targetTypes.${code}`),
+      ...["LICZBA", "TEKST", "PROCENT", "TONY", "EURO", "USD", "PLN"].map((code) => `glossary.targetTypes.${code}`),
     ];
     for (const locale of LOCALES) {
       expect(required.filter((key) => !flat[locale].has(key)), locale).toEqual([]);

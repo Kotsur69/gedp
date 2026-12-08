@@ -86,7 +86,8 @@
       "PROCENT": "Procent",
       "TONY": "Tony",
       "EURO": "Euro",
-      "USD": "Dolar USD"
+      "USD": "Dolar USD",
+      "PLN": "Złoty (PLN)"
     },
     "roles": {
       "employee": "Pracownik",
@@ -326,7 +327,8 @@
       "PROCENT": "%",
       "TONY": "t",
       "EURO": "€",
-      "USD": "$"
+      "USD": "$",
+      "PLN": "zł"
     },
     "fieldErrors": {
       "INVALID_INPUT": "Sprawdź wartość tego pola",

@@ -86,7 +86,8 @@
       "PROCENT": "Percent",
       "TONY": "Tonnes",
       "EURO": "Euro",
-      "USD": "US dollar"
+      "USD": "US dollar",
+      "PLN": "Polish zloty (PLN)"
     },
     "roles": {
       "employee": "Employee",
@@ -326,7 +327,8 @@
       "PROCENT": "%",
       "TONY": "t",
       "EURO": "€",
-      "USD": "$"
+      "USD": "$",
+      "PLN": "zł"
     },
     "fieldErrors": {
       "INVALID_INPUT": "Check the value of this field",

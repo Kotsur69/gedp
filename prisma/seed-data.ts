@@ -92,6 +92,8 @@ export const TARGET_TYPES = [
   { code: "TONY", namePl: "Tony", nameEn: "Tons", isNumeric: true },
   { code: "EURO", namePl: "Euro", nameEn: "Euro", isNumeric: true },
   { code: "USD", namePl: "Dolar USD", nameEn: "US Dollar", isNumeric: true },
+  // v2-02 (Q-06); existing cycles get it from migration 20261208090000_target_type_pln.
+  { code: "PLN", namePl: "Złoty (PLN)", nameEn: "Polish zloty (PLN)", isNumeric: true },
 ] as const;
 
 // Placeholder competency catalogue until HR delivers the real one.

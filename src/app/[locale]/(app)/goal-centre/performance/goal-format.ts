@@ -21,13 +21,13 @@ export type PerformanceGoalItem = PerformanceGoalData & {
  * Target types with a glossary label (glossary.targetTypes). Only the fallback for a goal whose type
  * is not among the loaded options; the label shown normally is the HR-managed name (targetTypeName).
  */
-export const NAMED_TARGET_TYPE_CODES = ["LICZBA", "TEKST", "PROCENT", "TONY", "EURO", "USD"] as const;
+export const NAMED_TARGET_TYPE_CODES = ["LICZBA", "TEKST", "PROCENT", "TONY", "EURO", "USD", "PLN"] as const;
 export type NamedTargetTypeCode = (typeof NAMED_TARGET_TYPE_CODES)[number];
 export const isNamedTargetType = (code: string | null): code is NamedTargetTypeCode =>
   code !== null && (NAMED_TARGET_TYPE_CODES as readonly string[]).includes(code);
 
 /** Units shown after a numeric target (messages: performanceGoals.targetUnits). */
-export const TARGET_UNIT_CODES = ["PROCENT", "TONY", "EURO", "USD"] as const;
+export const TARGET_UNIT_CODES = ["PROCENT", "TONY", "EURO", "USD", "PLN"] as const;
 export type TargetUnitCode = (typeof TARGET_UNIT_CODES)[number];
 export const isUnitCode = (code: string | null): code is TargetUnitCode =>
   code !== null && (TARGET_UNIT_CODES as readonly string[]).includes(code);
