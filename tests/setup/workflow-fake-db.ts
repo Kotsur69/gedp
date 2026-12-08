@@ -34,6 +34,7 @@ export interface State {
     minDevelopmentGoals: number;
     maxPerformanceGoals: number | null;
     maxDevelopmentGoals: number | null;
+    minGoalWeight: number;
   };
   documents: { id: number; employeeId: number; cycleId: number; status: DocumentStatusValue; validatorId: number | null }[];
   templates: { id: number; cycleId: number; type: string }[];
@@ -108,6 +109,7 @@ export function seed(statusA: DocumentStatusValue = "SZKIC", statusB: DocumentSt
       minDevelopmentGoals: 1,
       maxPerformanceGoals: null,
       maxDevelopmentGoals: null,
+      minGoalWeight: 0,
     },
     documents: [
       { id: DOC_A, employeeId: A, cycleId: 1, status: statusA, validatorId: null },

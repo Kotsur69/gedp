@@ -75,6 +75,7 @@ function issueOf(missing: MissingCondition): CompletenessIssue | null {
     case "workflow.conditions.minPerformanceGoals":
     case "workflow.conditions.maxPerformanceGoals":
     case "workflow.conditions.maxDevelopmentGoals":
+    case "workflow.conditions.minGoalWeight":
       return null;
   }
 }

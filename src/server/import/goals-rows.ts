@@ -291,6 +291,8 @@ export function planPerformanceRow(read: CellReader<PerformanceGoalField>, ctx: 
     targetTypes,
     minGoalWeight: ctx.cycle.minGoalWeight,
     maxGoalsInPlan: ctx.cycle.maxPerformanceGoals,
+    // Like the forms: a goal already in the plan keeps its weight without a new minimum check.
+    unchangedPlanWeight: stored?.state === "W_PLANIE" ? stored.weight : null,
   }).safeParse(input);
   if (!parsed.success) {
     reportSchemaIssues(goalIssues(parsed.error), (field) => P[PERFORMANCE_FORM_FIELDS[field]], issues, report);

@@ -63,6 +63,7 @@ describe("[RPT-02] buildCompletenessReport", () => {
       minDevelopmentGoals: 1,
       maxPerformanceGoals: null,
       maxDevelopmentGoals: null,
+      minGoalWeight: 0,
     },
     templates: [
       { id: 1, type: "PRZYWODZTWO" },

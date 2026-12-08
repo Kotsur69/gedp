@@ -221,9 +221,23 @@ describe("goals import - v2-05 cycle limits, like the forms", () => {
     expect(codesAt(result).filter(([sheet, line]) => sheet === PERF && line === 2)).toEqual([]);
   });
 
-  it("refuses a weight in the plan below the cycle's minimum (WEIGHT_BELOW_MIN)", async () => {
-    // Goal 101 (in the plan) keeps weight 40.
+  it("a goal already in the plan keeps its weight under a minimum raised later (like the forms)", async () => {
+    // Goal 101 is in the plan with weight 40, and the file keeps 40.
     const result = await planWith({ minGoalWeight: 50 });
+    expect(codesAt(result).filter(([sheet, line]) => sheet === PERF && line === 2)).toEqual([]);
+  });
+
+  it("refuses a changed weight in the plan below the cycle's minimum (WEIGHT_BELOW_MIN)", async () => {
+    // Stored weight 30, the file sets 40: a change, so the minimum of 50 applies.
+    const world = withLimits({ minGoalWeight: 50 });
+    const changedWorld: GoalsSnapshot = {
+      ...world,
+      documents: world.documents.map((doc) => ({
+        ...doc,
+        performanceGoals: doc.performanceGoals.map((goal) => (goal.id === 101 ? { ...goal, weight: 30 } : goal)),
+      })),
+    };
+    const result = planGoals(await workbook("valid.xlsx"), changedWorld, DEFAULT_GOALS_IMPORT_OPTIONS);
     expect(result.errors).toContainEqual(expect.objectContaining({ sheet: PERF, line: 2, code: "WEIGHT_BELOW_MIN" }));
   });
 });

@@ -168,6 +168,7 @@ export async function loadCompletionRows(
         minDevelopmentGoals: true,
         maxPerformanceGoals: true,
         maxDevelopmentGoals: true,
+        minGoalWeight: true,
       },
     }),
     db.groupGoalTemplate.findMany({ where: { cycleId }, select: { id: true, type: true } }),

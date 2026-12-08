@@ -473,6 +473,7 @@
       "minPerformanceGoals": "co najmniej {min, plural, one {# celu wydajnościowego} other {# celów wydajnościowych}} w planie",
       "maxPerformanceGoals": "zmniejszenia planu do najwyżej {max, plural, one {# celu wydajnościowego} other {# celów wydajnościowych}} – obecnie {current}",
       "weightSum": "sumy wag {required}% – obecnie {current}%",
+      "minGoalWeight": "podniesienia wagi {count, plural, one {# celu} other {# celów}} do co najmniej {min}%",
       "minDevelopmentGoals": "co najmniej {min, plural, one {# celu rozwojowego} other {# celów rozwojowych}} w planie",
       "maxDevelopmentGoals": "zmniejszenia planu do najwyżej {max, plural, one {# celu rozwojowego} other {# celów rozwojowych}} – obecnie {current}"
     },

@@ -90,6 +90,13 @@ describe("shared goal schema - v2-05 minimum weight in the plan", () => {
     expect(parsed.success ? [] : parsed.error.issues.map((issue) => issue.message)).toEqual(["WEIGHT_INVALID"]);
   });
 
+  it("a goal already in the plan keeps its weight below a minimum raised later; changing it is checked", () => {
+    const inPlan = { ...withMin, unchangedPlanWeight: 10 };
+    expect(errorsOf("PLAN", { ...FULL_GOAL, weight: 10, title: "Typo fixed" }, inPlan)).toEqual({});
+    expect(errorsOf("PLAN", { ...FULL_GOAL, weight: 12 }, inPlan)).toEqual({ weight: "WEIGHT_BELOW_MIN" });
+    expect(errorsOf("PLAN", { ...FULL_GOAL, weight: 25 }, inPlan)).toEqual({});
+  });
+
   it("isPlanFull: only a set maximum fills the plan", () => {
     expect(isPlanFull(5, null)).toBe(false);
     expect(isPlanFull(2, 3)).toBe(false);
@@ -664,6 +671,23 @@ describe.skipIf(!hasTestDb)("performance goals - database", () => {
       expect(draft.weight).toBe(40);
       const planned = await createPerformanceGoal(db, as("A"), { documentId, mode: "PLAN", goal: { ...planGoal(), weight: 50 } });
       expect(planned.state).toBe("W_PLANIE");
+    });
+
+    it("Mati 8.12.2026: a typo fix in a plan goal below a minimum raised later is not blocked", async () => {
+      const documentId = await ownDocument("A");
+      const planned = await createPerformanceGoal(db, as("A"), { documentId, mode: "PLAN", goal: { ...planGoal(), weight: 10 } });
+      await setLimits({ minGoalWeight: 20 });
+      const fixed = await updatePerformanceGoal(db, as("A"), {
+        goalId: planned.id,
+        mode: "PLAN",
+        goal: { ...planGoal(), weight: 10, title: "Typo fixed" },
+      });
+      expect(fixed).toMatchObject({ title: "Typo fixed", weight: 10, state: "W_PLANIE" });
+      await expectCode(
+        updatePerformanceGoal(db, as("A"), { goalId: planned.id, mode: "PLAN", goal: { ...planGoal(), weight: 15 } }),
+        "WEIGHT_BELOW_MIN",
+        400,
+      );
     });
 
     it("the form context carries the cycle's limits", async () => {

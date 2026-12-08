@@ -8,6 +8,7 @@
 //   WF-C3  BHP: own commitment written (non-empty)
 //   WF-C4  >= cycle.minPerformanceGoals in the plan AND their weight sum = cycle.requiredWeightSum
 //          AND (v2-05) <= cycle.maxPerformanceGoals in the plan when HR set a maximum
+//          AND (v2-05, Mati 8.12.2026) every goal in the plan weighs >= cycle.minGoalWeight
 //   WF-C5  >= cycle.minDevelopmentGoals in the plan AND (v2-05) <= cycle.maxDevelopmentGoals
 //
 // Thresholds come from the cycle, never from this file: HR sets them per cycle (D8; database
@@ -24,6 +25,8 @@ export interface ClosingCycleConfig {
   /** v2-05: null = no limit, so the "at most" check does not apply. */
   maxPerformanceGoals: number | null;
   maxDevelopmentGoals: number | null;
+  /** v2-05: 0 or 1 = no minimum beyond the 1% every weight has, so the check does not apply. */
+  minGoalWeight: number;
 }
 
 /** What the conditions look at in one document. */
@@ -48,6 +51,7 @@ export type MissingCondition =
   | { condition: "WF-C4"; key: "workflow.conditions.minPerformanceGoals"; params: { min: number; current: number } }
   | { condition: "WF-C4"; key: "workflow.conditions.maxPerformanceGoals"; params: { max: number; current: number } }
   | { condition: "WF-C4"; key: "workflow.conditions.weightSum"; params: { required: number; current: number } }
+  | { condition: "WF-C4"; key: "workflow.conditions.minGoalWeight"; params: { min: number; count: number } }
   | { condition: "WF-C5"; key: "workflow.conditions.minDevelopmentGoals"; params: { min: number; current: number } }
   | { condition: "WF-C5"; key: "workflow.conditions.maxDevelopmentGoals"; params: { max: number; current: number } };
 
@@ -74,43 +78,50 @@ const SECTION_OF_CONDITION: Readonly<Record<MissingConditionKey, ClosingSection>
   "workflow.conditions.minPerformanceGoals": "goals",
   "workflow.conditions.maxPerformanceGoals": "goals",
   "workflow.conditions.weightSum": "goals",
+  "workflow.conditions.minGoalWeight": "goals",
   "workflow.conditions.minDevelopmentGoals": "goals",
   "workflow.conditions.maxDevelopmentGoals": "goals",
 };
 
 const CONDITION_KEYS = Object.keys(SECTION_OF_CONDITION) as MissingConditionKey[];
 
-/** v2-05: an "at most" check exists only in a cycle where HR set that maximum. */
-const LIMIT_OF_CONDITION: Partial<Record<MissingConditionKey, "maxPerformanceGoals" | "maxDevelopmentGoals">> = {
-  "workflow.conditions.maxPerformanceGoals": "maxPerformanceGoals",
-  "workflow.conditions.maxDevelopmentGoals": "maxDevelopmentGoals",
+/** Every weight is at least 1% (GOAL_WEIGHT_MIN in performance-goal.ts), so a minimum of 0 or 1 adds nothing. */
+const WEIGHT_FLOOR = 1;
+
+const hasMinGoalWeight = (cycle: ClosingCycleConfig): boolean => cycle.minGoalWeight > WEIGHT_FLOOR;
+
+/**
+ * v2-05: checks that exist only in a cycle where HR set the limit - an "at most" check needs a
+ * maximum, the minimum-weight check a minimum above 1%.
+ */
+const APPLIES_WHEN: Partial<Record<MissingConditionKey, (cycle: ClosingCycleConfig) => boolean>> = {
+  "workflow.conditions.maxPerformanceGoals": (cycle) => cycle.maxPerformanceGoals !== null,
+  "workflow.conditions.maxDevelopmentGoals": (cycle) => cycle.maxDevelopmentGoals !== null,
+  "workflow.conditions.minGoalWeight": hasMinGoalWeight,
 };
 
 function countInSection(sections: readonly ClosingSection[], section: ClosingSection): number {
   return sections.filter((candidate) => candidate === section).length;
 }
 
-/** Every check checkClosingConditions can report, derived from SECTION_OF_CONDITION (8 since v2-05). */
+/** Every check checkClosingConditions can report, derived from SECTION_OF_CONDITION (9 since v2-05). */
 export const CLOSING_CONDITION_COUNT = CONDITION_KEYS.length;
 
 /** The checks that apply in a cycle: all but the "at most" checks of a limit HR left empty. */
 export function applicableConditionKeys(cycle: ClosingCycleConfig): MissingConditionKey[] {
-  return CONDITION_KEYS.filter((key) => {
-    const limit = LIMIT_OF_CONDITION[key];
-    return limit === undefined || cycle[limit] !== null;
-  });
+  return CONDITION_KEYS.filter((key) => APPLIES_WHEN[key]?.(cycle) ?? true);
 }
 
 /**
- * Checks per counter in a cycle, derived from SECTION_OF_CONDITION: 3 + 3 without maximums, up to
- * 3 + 5 when HR set both (v2-04 counters "Cele Grupy x/3", "Cele x/n").
+ * Checks per counter in a cycle, derived from SECTION_OF_CONDITION: 3 + 3 without limits, up to
+ * 3 + 6 with both maximums and a minimum weight (v2-04 counters "Cele Grupy x/3", "Cele x/n").
  */
 export function closingSectionTotals(cycle: ClosingCycleConfig): Record<ClosingSection, number> {
   const sections = applicableConditionKeys(cycle).map((key) => SECTION_OF_CONDITION[key]);
   return { groupGoals: countInSection(sections, "groupGoals"), goals: countInSection(sections, "goals") };
 }
 
-const THRESHOLDS = ["minPerformanceGoals", "requiredWeightSum", "minDevelopmentGoals"] as const;
+const THRESHOLDS = ["minPerformanceGoals", "requiredWeightSum", "minDevelopmentGoals", "minGoalWeight"] as const;
 const LIMITS = ["maxPerformanceGoals", "maxDevelopmentGoals"] as const;
 
 const isCount = (value: unknown): boolean => Number.isInteger(value) && (value as number) >= 0;
@@ -190,6 +201,19 @@ export function checkClosingConditions(document: ClosingDocument): ClosingCondit
       key: "workflow.conditions.weightSum",
       params: { required: requiredWeightSum, current: weightSum },
     });
+  }
+  // A goal can sit below the minimum when HR raised it after the goal entered the plan: the forms
+  // check the minimum only when a weight changes, so sending is where every goal must meet it.
+  if (hasMinGoalWeight(document.cycle)) {
+    const { minGoalWeight } = document.cycle;
+    const belowMinimum = performanceInPlan.filter((goal) => (goal.weight ?? 0) < minGoalWeight).length;
+    if (belowMinimum > 0) {
+      missing.push({
+        condition: "WF-C4",
+        key: "workflow.conditions.minGoalWeight",
+        params: { min: minGoalWeight, count: belowMinimum },
+      });
+    }
   }
 
   const developmentInPlan = document.developmentGoals.filter((goal) => goal.state === "W_PLANIE").length;

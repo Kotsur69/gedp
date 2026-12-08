@@ -49,8 +49,11 @@ const firstField = (errors: GoalFieldErrors): GoalField | null =>
 export function useGoalForm(
   goal: PerformanceGoalItem | null,
   goals: readonly PerformanceGoalItem[],
-  context: PerformanceGoalContext,
+  pageContext: PerformanceGoalContext,
 ): GoalFormState {
+  // v2-05: a goal already in the plan keeps its weight without a new minimum check (same as the server).
+  const context: PerformanceGoalContext =
+    goal?.state === "W_PLANIE" ? { ...pageContext, unchangedPlanWeight: goal.weight } : pageContext;
   const [initialValues, setInitialValues] = useState(() => toFormValues(goal, context));
   const [values, setValues] = useState(initialValues);
   const [touched, setTouched] = useState<ReadonlySet<GoalField>>(new Set());

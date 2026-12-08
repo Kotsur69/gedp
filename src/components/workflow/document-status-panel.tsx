@@ -36,6 +36,8 @@ function missingText(t: TranslateAny, condition: MissingCondition): string {
       return t(condition.key, condition.params);
     case "workflow.conditions.weightSum":
       return t(condition.key, condition.params);
+    case "workflow.conditions.minGoalWeight":
+      return t(condition.key, condition.params);
   }
 }
 

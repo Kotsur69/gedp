@@ -244,7 +244,7 @@ describe.skipIf(!hasTestDb)("[RPT-12] bi reporting schema - database", () => {
     ]);
   });
 
-  it("[v2-05] a plan over the cycle's maximum is not complete, like the closing conditions", async () => {
+  it("[v2-05] a plan over the cycle's maximum or below its minimum weight is not complete, like the closing conditions", async () => {
     const flagsOf = async () =>
       (
         await asBiRole<{ performance_complete: boolean; development_complete: boolean; is_complete: boolean }[]>(
@@ -262,10 +262,18 @@ describe.skipIf(!hasTestDb)("[RPT-12] bi reporting schema - database", () => {
         data: { minDevelopmentGoals: 0, maxDevelopmentGoals: 0 },
       });
       expect(await flagsOf()).toEqual({ performance_complete: true, development_complete: false, is_complete: false });
+      // Mati 8.12.2026: the 40% goal is below a minimum of 50%, although the sum is 100%.
+      await db.cycle.update({
+        where: { year: 2027 },
+        data: { minDevelopmentGoals: 1, maxPerformanceGoals: null, maxDevelopmentGoals: null, minGoalWeight: 50 },
+      });
+      expect(await flagsOf()).toEqual({ performance_complete: false, development_complete: true, is_complete: false });
+      await db.cycle.update({ where: { year: 2027 }, data: { minGoalWeight: 40 } });
+      expect(await flagsOf()).toEqual({ performance_complete: true, development_complete: true, is_complete: true });
     } finally {
       await db.cycle.update({
         where: { year: 2027 },
-        data: { minDevelopmentGoals: 1, maxPerformanceGoals: null, maxDevelopmentGoals: null },
+        data: { minDevelopmentGoals: 1, maxPerformanceGoals: null, maxDevelopmentGoals: null, minGoalWeight: 0 },
       });
     }
   });

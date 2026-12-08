@@ -374,16 +374,21 @@ async function loadTargetTypes(tx: Tx, cycleId: number, keepTypeId: number | nul
   });
 }
 
-/** The schema context inside a write: the locked cycle's year and limits, the cycle's target types. */
+/**
+ * The schema context inside a write: the locked cycle's year and limits, the cycle's target types.
+ * `before`: the stored goal; one already in the plan keeps its weight without a new minimum check.
+ */
 function writeContext(
   document: { cycleYear: number; limits: CycleGoalLimits },
   targetTypes: readonly TargetTypeOption[],
+  before?: Pick<PerformanceGoalView, "state" | "weight">,
 ): PerformanceGoalContext {
   return {
     cycleYear: document.cycleYear,
     targetTypes,
     minGoalWeight: document.limits.minGoalWeight,
     maxGoalsInPlan: document.limits.maxPerformanceGoals,
+    unchangedPlanWeight: before?.state === "W_PLANIE" ? before.weight : null,
   };
 }
 
@@ -468,7 +473,7 @@ export async function updatePerformanceGoal(
 
     const saveMode: GoalSaveMode = before.state === "W_PLANIE" ? "PLAN" : mode;
     const targetTypes = await loadTargetTypes(tx, document.cycleId, before.targetTypeId);
-    const data = parseWithTypes(saveMode, goal, writeContext(document, targetTypes));
+    const data = parseWithTypes(saveMode, goal, writeContext(document, targetTypes, before));
     // A goal already in the plan keeps its place; only a draft entering the plan needs room.
     if (saveMode === "PLAN" && before.state !== "W_PLANIE") await assertPlanHasRoom(tx, row.documentId, document.limits);
     // Unchanged goal: no write and no audit row, so repeated saves cannot grow audit_log.
@@ -562,7 +567,7 @@ async function updateGoalContent(
 
     const saveMode: GoalSaveMode = before.state === "W_PLANIE" ? "PLAN" : "DRAFT";
     const targetTypes = await loadTargetTypes(tx, document.cycleId, before.targetTypeId);
-    const data = parseWithTypes(saveMode, goal, writeContext(document, targetTypes));
+    const data = parseWithTypes(saveMode, goal, writeContext(document, targetTypes, before));
     // Unchanged goal: no write, no flag and no audit row.
     if (JSON.stringify(snapshot({ ...data, state: before.state })) === JSON.stringify(snapshot(before))) return before;
 

@@ -473,6 +473,7 @@
       "minPerformanceGoals": "at least {min, plural, one {# performance goal} other {# performance goals}} in the plan",
       "maxPerformanceGoals": "reducing the plan to at most {max, plural, one {# performance goal} other {# performance goals}} – currently {current}",
       "weightSum": "a total weight of {required}% – currently {current}%",
+      "minGoalWeight": "raising the weight of {count, plural, one {# goal} other {# goals}} to at least {min}%",
       "minDevelopmentGoals": "at least {min, plural, one {# development goal} other {# development goals}} in the plan",
       "maxDevelopmentGoals": "reducing the plan to at most {max, plural, one {# development goal} other {# development goals}} – currently {current}"
     },

@@ -22,6 +22,7 @@ const DEFAULT_CYCLE: ClosingCycleConfig = {
   minDevelopmentGoals: 1,
   maxPerformanceGoals: null,
   maxDevelopmentGoals: null,
+  minGoalWeight: 0,
 };
 
 const complete: ClosingDocument = {
@@ -68,11 +69,11 @@ describe("checkClosingConditions (WF-C1..C5)", () => {
 
   it("an empty document misses every applicable check; a maximum cannot be exceeded with no goals", () => {
     expect(missingOf(empty)).toHaveLength(applicableConditionKeys(DEFAULT_CYCLE).length);
-    expect(CLOSING_CONDITION_COUNT).toBe(8);
+    expect(CLOSING_CONDITION_COUNT).toBe(9);
   });
 
   it("never reports more than the applicable checks, even over the maximum (team completion stays >= 0)", () => {
-    const cycle = { ...DEFAULT_CYCLE, maxPerformanceGoals: 1, maxDevelopmentGoals: 0 };
+    const cycle = { ...DEFAULT_CYCLE, maxPerformanceGoals: 1, maxDevelopmentGoals: 0, minGoalWeight: 50 };
     const overMax = { ...empty, cycle, performanceGoals: complete.performanceGoals, developmentGoals: complete.developmentGoals };
     const keys = missingOf(overMax).map((item) => item.key);
     expect(new Set(keys).size).toBe(keys.length);
@@ -232,6 +233,7 @@ describe("checkClosingConditions (WF-C1..C5)", () => {
       ["maxPerformanceGoals", -1],
       ["maxDevelopmentGoals", 1.5],
       ["maxPerformanceGoals", undefined],
+      ["minGoalWeight", -1],
     ] as const)("refuses a broken cycle config (%s = %s) instead of letting documents through", (field, value) => {
       const cycle = { ...DEFAULT_CYCLE, [field]: value };
       expect(() => checkClosingConditions({ ...complete, cycle })).toThrow(RangeError);
@@ -264,6 +266,25 @@ describe("checkClosingConditions (WF-C1..C5)", () => {
       expect(checkClosingConditions({ ...complete, cycle, performanceGoals, developmentGoals }).ok).toBe(true);
     });
 
+    it("Mati 8.12.2026: every goal in the plan must meet the cycle's minimum weight before sending", () => {
+      const cycle = { ...DEFAULT_CYCLE, minGoalWeight: 50 };
+      // 60 + 40: the 40% goal is below the minimum, although the sum is 100%.
+      expect(missingOf({ ...complete, cycle })).toEqual([
+        { condition: "WF-C4", key: "workflow.conditions.minGoalWeight", params: { min: 50, count: 1 } },
+      ]);
+      const performanceGoals = [
+        { state: "W_PLANIE" as const, weight: 50 },
+        { state: "W_PLANIE" as const, weight: 50 },
+        { state: "SZKIC" as const, weight: 5 },
+      ];
+      expect(checkClosingConditions({ ...complete, cycle, performanceGoals }).ok).toBe(true);
+    });
+
+    it("a minimum of 0 or 1 adds no check (every weight is at least 1%)", () => {
+      expect(applicableConditionKeys({ ...DEFAULT_CYCLE, minGoalWeight: 1 })).not.toContain("workflow.conditions.minGoalWeight");
+      expect(applicableConditionKeys({ ...DEFAULT_CYCLE, minGoalWeight: 2 })).toContain("workflow.conditions.minGoalWeight");
+    });
+
     it("no maximum (null) never reports the check", () => {
       const performanceGoals = Array.from({ length: 10 }, () => ({ state: "W_PLANIE" as const, weight: 10 }));
       expect(checkClosingConditions({ ...complete, performanceGoals }).ok).toBe(true);
@@ -278,7 +299,7 @@ describe("checkClosingConditions (WF-C1..C5)", () => {
 
     it.each(["pl", "en"] as const)("every key exists in %s.json and takes its params", (locale) => {
       const t = translators[locale];
-      const cycle = { ...DEFAULT_CYCLE, minDevelopmentGoals: 0, maxPerformanceGoals: 1, maxDevelopmentGoals: 0 };
+      const cycle = { ...DEFAULT_CYCLE, minDevelopmentGoals: 0, maxPerformanceGoals: 1, maxDevelopmentGoals: 0, minGoalWeight: 50 };
       const overMax = { ...complete, cycle };
       for (const item of [...missingOf(empty), ...missingOf(overMax)]) {
         const text = t(item.key as never, item.params as never);
@@ -306,7 +327,9 @@ describe("closingProgressBySection (WF-21 completion in the team view, v2-04)", 
     expect(closingSectionTotals(DEFAULT_CYCLE)).toEqual({ groupGoals: 3, goals: 3 });
     const both = closingSectionTotals({ ...DEFAULT_CYCLE, maxPerformanceGoals: 5, maxDevelopmentGoals: 3 });
     expect(both).toEqual({ groupGoals: 3, goals: 5 });
-    expect(both.groupGoals + both.goals).toBe(CLOSING_CONDITION_COUNT);
+    const all = closingSectionTotals({ ...DEFAULT_CYCLE, maxPerformanceGoals: 5, maxDevelopmentGoals: 3, minGoalWeight: 10 });
+    expect(all).toEqual({ groupGoals: 3, goals: 6 });
+    expect(all.groupGoals + all.goals).toBe(CLOSING_CONDITION_COUNT);
     expect(closingSectionTotals({ ...DEFAULT_CYCLE, maxDevelopmentGoals: 3 })).toEqual({ groupGoals: 3, goals: 4 });
   });
 

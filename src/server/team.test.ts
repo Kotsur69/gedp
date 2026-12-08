@@ -21,6 +21,7 @@ const RULES = {
   minDevelopmentGoals: 1,
   maxPerformanceGoals: null,
   maxDevelopmentGoals: null,
+  minGoalWeight: 0,
 };
 const { groupGoals: GROUP_TOTAL, goals: GOALS_TOTAL } = closingSectionTotals(RULES);
 const ALL_MET = { groupGoals: { met: GROUP_TOTAL, total: GROUP_TOTAL }, goals: { met: GOALS_TOTAL, total: GOALS_TOTAL } };

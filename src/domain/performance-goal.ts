@@ -86,6 +86,13 @@ export interface PerformanceGoalContext {
   targetTypes: readonly TargetTypeOption[];
   /** v2-05: cycle.min_goal_weight; 0 = no minimum beyond GOAL_WEIGHT_MIN. PLAN mode only. */
   minGoalWeight: number;
+  /**
+   * v2-05 (Mati 8.12.2026): the stored weight of a goal that is already in the plan. Kept as it is,
+   * it is not re-checked against a minimum HR raised later, so fixing a typo never forces a weight
+   * change; sending the document still needs every goal at the minimum (closing-conditions.ts).
+   * Omit for a new goal or a draft.
+   */
+  unchangedPlanWeight?: number | null;
   /** v2-05: cycle.max_performance_goals; null = no limit. Checked by isPlanFull, not by the schema. */
   maxGoalsInPlan: number | null;
 }
@@ -239,6 +246,7 @@ const isValidWeight = (weight: number | null): weight is number =>
 function checkPlanWeight(goal: GoalShape, mode: GoalSaveMode, context: PerformanceGoalContext, report: IssueSink): void {
   // zod still runs refinements after a field check failed: an invalid weight already has WEIGHT_INVALID.
   if (mode !== "PLAN" || !isValidWeight(goal.weight)) return;
+  if (goal.weight === context.unchangedPlanWeight) return;
   if (goal.weight < minPlanWeight(context.minGoalWeight)) report("weight", "WEIGHT_BELOW_MIN");
 }
 
