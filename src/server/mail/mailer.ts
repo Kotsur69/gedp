@@ -1,13 +1,17 @@
 import "server-only";
+import nodemailer from "nodemailer";
+import type SMTPPool from "nodemailer/lib/smtp-pool";
 import { z } from "zod";
+import { readSmtpConfig, type SmtpConfig } from "@/env";
 
 // Outgoing e-mail (WF-07). Every sender goes through the Mailer interface; the transport is picked
 // from the environment:
 //   MAIL_TRANSPORT=dev    - nothing leaves the machine: the message is kept in an in-memory outbox
 //                           and one line is logged (default when NODE_ENV is development or
 //                           test; refused in production)
-//   MAIL_TRANSPORT=smtp   - production transport, not built yet: depends on Q-01 (SMTP vs Graph)
-//   MAIL_TRANSPORT=graph  - same
+//   MAIL_TRANSPORT=smtp   - any SMTP server, configured by SMTP_HOST / SMTP_PORT / SMTP_USER /
+//                           SMTP_PASSWORD / MAIL_FROM (D17: Gmail with an app password for now)
+//   MAIL_TRANSPORT=graph  - Microsoft Graph placeholder, not built yet (Q-01): every send fails
 // Anywhere else an unset MAIL_TRANSPORT is a misconfiguration and every send fails loudly
 // (callers log it), so mail is never silently dropped and never silently routed to the dev outbox.
 
@@ -81,8 +85,8 @@ export function createDevMailer(log: (line: string) => void = console.info): Dev
   };
 }
 
-/** SMTP / Microsoft Graph placeholder until Q-01 is decided: every send fails, and callers log it. */
-export function createStubMailer(transport: Exclude<MailTransportName, "dev">): Mailer {
+/** Microsoft Graph placeholder until Q-01 is decided: every send fails, and callers log it. */
+export function createStubMailer(transport: "graph"): Mailer {
   return {
     transport,
     async send(message) {
@@ -90,6 +94,126 @@ export function createStubMailer(transport: Exclude<MailTransportName, "dev">): 
       throw new MailConfigError(`MAIL_TRANSPORT=${transport} is not implemented yet (Q-01)`);
     },
   };
+}
+
+/** Upper bound for one send, so a hanging transport cannot hold the user's request open. */
+export const MAIL_SEND_TIMEOUT_MS = 15_000;
+
+export class MailTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`mail send timed out after ${ms} ms`);
+    this.name = "MailTimeoutError";
+  }
+}
+
+/** The SMTP server answered but refused the recipient. Carries no address. */
+export class MailRejectedError extends Error {
+  constructor() {
+    super("the mail server rejected the recipient");
+    this.name = "MailRejectedError";
+  }
+}
+
+export async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new MailTimeoutError(ms)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Name and code only (e.g. "Error (EAUTH)"): a raw database or SMTP error may echo addresses,
+ * the comment or the server's reply to the login.
+ */
+export function describeMailError(error: unknown): string {
+  if (error instanceof MailConfigError || error instanceof MailTimeoutError || error instanceof MailRejectedError) {
+    return `${error.name}: ${error.message}`;
+  }
+  const name = error instanceof Error ? error.name : typeof error;
+  const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "-";
+  return `${name} (${code})`;
+}
+
+/** The part of a nodemailer transporter the SMTP mailer uses; tests pass a fake. */
+export interface SmtpTransporter {
+  sendMail(mail: {
+    from: SmtpConfig["from"];
+    to: string;
+    subject: string;
+    text: string;
+  }): Promise<Pick<SMTPPool.SentMessageInfo, "accepted" | "rejected">>;
+  close(): void;
+}
+
+export type SmtpTransportFactory = (options: SMTPPool.Options) => SmtpTransporter;
+
+export interface SmtpMailer extends Mailer {
+  readonly transport: "smtp";
+  /** Closes the pooled connections; a script must call it or the process stays up until they idle out. */
+  close(): void;
+}
+
+const createNodemailerTransport: SmtpTransportFactory = (options) => nodemailer.createTransport(options);
+
+/** nodemailer options for one pooled, TLS-only connection set. Exported for the tests. */
+export function smtpTransportOptions(config: SmtpConfig, timeoutMs: number = MAIL_SEND_TIMEOUT_MS): SMTPPool.Options {
+  return {
+    pool: true,
+    host: config.host,
+    port: config.port,
+    secure: config.secure,
+    // Off port 465: refuse to send the password unless STARTTLS succeeds.
+    requireTLS: !config.secure,
+    auth: { user: config.user, pass: config.password },
+    // Explicit, so a stray NODE_TLS_REJECT_UNAUTHORIZED=0 cannot hand the password to a MITM.
+    tls: { rejectUnauthorized: true, minVersion: "TLSv1.2" },
+    connectionTimeout: timeoutMs,
+    greetingTimeout: timeoutMs,
+    socketTimeout: timeoutMs,
+    // Only plain text from parseMailMessage is sent; never let the library read files or URLs.
+    disableFileAccess: true,
+    disableUrlAccess: true,
+    // nodemailer's own logging would print the SMTP dialogue, including addresses.
+    logger: false,
+    debug: false,
+  };
+}
+
+export function createSmtpMailer(
+  config: SmtpConfig,
+  createTransport: SmtpTransportFactory = createNodemailerTransport,
+  timeoutMs: number = MAIL_SEND_TIMEOUT_MS,
+): SmtpMailer {
+  // One pooled transporter per mailer (and one mailer per process, see getMailer).
+  const transporter = createTransport(smtpTransportOptions(config, timeoutMs));
+  return {
+    transport: "smtp",
+    async send(message) {
+      const valid = parseMailMessage(message);
+      // A timeout abandons the wait, not the send: a pooled send may still finish later, so a
+      // "failed" log can rarely mean a delivered mail. There is no retry, hence no duplicates.
+      const info = await withTimeout(
+        transporter.sendMail({ from: config.from, to: valid.to, subject: valid.subject, text: valid.text }),
+        timeoutMs,
+      );
+      if (info.rejected.length > 0 || info.accepted.length === 0) throw new MailRejectedError();
+    },
+    close: () => transporter.close(),
+  };
+}
+
+/** SMTP settings as a MailConfigError (variable names only, never values). */
+export function readSmtpMailConfig(env: Env): SmtpConfig {
+  try {
+    return readSmtpConfig(env);
+  } catch (error: unknown) {
+    throw new MailConfigError(error instanceof Error ? error.message : "invalid SMTP configuration");
+  }
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -108,7 +232,8 @@ export function createMailerFromEnv(env: Env): Mailer {
     throw new MailConfigError(`MAIL_TRANSPORT must be one of ${MAIL_TRANSPORTS.join(", ")}`);
   }
   const transport = raw as MailTransportName;
-  if (transport !== "dev") return createStubMailer(transport);
+  if (transport === "smtp") return createSmtpMailer(readSmtpMailConfig(env));
+  if (transport === "graph") return createStubMailer(transport);
   // In production the dev outbox would swallow every mail and log real addresses.
   if (env.NODE_ENV === "production") throw new MailConfigError("MAIL_TRANSPORT=dev is not allowed in production");
   return createDevMailer();

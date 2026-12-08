@@ -5,7 +5,17 @@ import type { DocumentStatus } from "@/generated/prisma/enums";
 import { LOCALES, type Locale } from "@/i18n/config";
 import en from "../../../messages/en.json";
 import pl from "../../../messages/pl.json";
-import { getMailer, MailConfigError, readAppUrl, type MailMessage, type Mailer } from "./mailer";
+import {
+  describeMailError,
+  getMailer,
+  MAIL_SEND_TIMEOUT_MS,
+  readAppUrl,
+  withTimeout,
+  type MailMessage,
+  type Mailer,
+} from "./mailer";
+
+export { MAIL_SEND_TIMEOUT_MS, MailTimeoutError } from "./mailer";
 
 // WF-07 e-mail notifications of the document workflow:
 //   -> DO_WALIDACJI : every active validator - the N+1 and the HR-designated override (WF-09)
@@ -127,36 +137,6 @@ async function resolveRecipients(
   return { employeeName, to: [...new Set(validators.map((contact) => contact!.email))] };
 }
 
-/** Upper bound for one send, so a hanging transport cannot hold the user's request open. */
-export const MAIL_SEND_TIMEOUT_MS = 15_000;
-
-export class MailTimeoutError extends Error {
-  constructor(ms: number) {
-    super(`mail send timed out after ${ms} ms`);
-    this.name = "MailTimeoutError";
-  }
-}
-
-async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new MailTimeoutError(ms)), ms);
-  });
-  try {
-    return await Promise.race([promise, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** Name and code only: a raw database or transport error may echo addresses or the comment. */
-function describeError(error: unknown): string {
-  if (error instanceof MailConfigError || error instanceof MailTimeoutError) return `${error.name}: ${error.message}`;
-  const name = error instanceof Error ? error.name : typeof error;
-  const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "-";
-  return `${name} (${code})`;
-}
-
 export interface NotifyOptions {
   mailer?: () => Mailer;
   env?: Readonly<Record<string, string | undefined>>;
@@ -164,7 +144,7 @@ export interface NotifyOptions {
 }
 
 function logFailure(kind: WorkflowMailKind, documentId: number, error: unknown): void {
-  console.error(`[mail] WF-07 ${kind} for document ${documentId} failed: ${describeError(error)}`);
+  console.error(`[mail] WF-07 ${kind} for document ${documentId} failed: ${describeMailError(error)}`);
 }
 
 /**

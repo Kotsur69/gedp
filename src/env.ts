@@ -100,6 +100,89 @@ function productionDatabaseProblems(source: Source, databaseUrl: string): string
   return problems;
 }
 
+// --- Outgoing mail over SMTP (MAIL_TRANSPORT=smtp, D17: Gmail for now) ---
+
+export const DEFAULT_SMTP_HOST = "smtp.gmail.com";
+/** Implicit TLS from the first byte; any other port must upgrade with STARTTLS (requireTLS). */
+export const SMTPS_PORT = 465;
+const MAX_PORT = 65_535;
+const HOSTNAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i;
+const LINE_BREAK = /[\r\n]/;
+// "Display Name <address>" (name optionally in double quotes) or a bare address.
+// No lazy group next to \s*: that backtracks quadratically on a long run of spaces. The name is trimmed.
+const NAMED_ADDRESS = /^(?:"([^"]*)"\s*|([^"<>]*))<([^<>\s]+)>$/;
+const SMTP_REQUIRED = ["SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM"] as const;
+
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  /** true on port 465 (implicit TLS); elsewhere the transport requires STARTTLS instead. */
+  secure: boolean;
+  user: string;
+  password: string;
+  from: { name: string; address: string };
+}
+
+function parseMailFrom(raw: string): SmtpConfig["from"] | null {
+  if (LINE_BREAK.test(raw)) return null;
+  const match = NAMED_ADDRESS.exec(raw);
+  const name = (match ? (match[1] ?? match[2] ?? "") : "").trim();
+  const address = match ? match[3] : raw;
+  if (!address || !z.email().safeParse(address).success) return null;
+  return { name, address };
+}
+
+function parseSmtpPort(raw: string): number | null {
+  if (!raw) return SMTPS_PORT;
+  if (!/^\d+$/.test(raw)) return null;
+  const port = Number(raw);
+  return port >= 1 && port <= MAX_PORT ? port : null;
+}
+
+const trimmed = (source: Source, name: string): string => source[name]?.trim() ?? "";
+
+/**
+ * Problems with the SMTP variables, naming the variable only: values (the password above all)
+ * never appear in a message. Empty when readSmtpConfig would succeed.
+ */
+export function smtpConfigProblems(source: Source): string[] {
+  const problems = SMTP_REQUIRED.filter((name) => trimmed(source, name) === "").map(
+    (name) => `${name}: is required when MAIL_TRANSPORT=smtp`,
+  );
+  const host = trimmed(source, "SMTP_HOST");
+  if (host && !HOSTNAME.test(host)) problems.push("SMTP_HOST: must be a host name");
+  if (parseSmtpPort(trimmed(source, "SMTP_PORT")) === null) {
+    problems.push(`SMTP_PORT: must be a port number (1-${MAX_PORT})`);
+  }
+  if (LINE_BREAK.test(trimmed(source, "SMTP_USER"))) problems.push("SMTP_USER: must be a single line");
+  const from = trimmed(source, "MAIL_FROM");
+  if (from && parseMailFrom(from) === null) {
+    problems.push('MAIL_FROM: must be an address or "Display Name <address>"');
+  }
+  return problems;
+}
+
+/** SMTP settings from the environment. Throws one error listing every problem (names only). */
+export function readSmtpConfig(source: Source): SmtpConfig {
+  const problems = smtpConfigProblems(source);
+  const port = parseSmtpPort(trimmed(source, "SMTP_PORT"));
+  const from = parseMailFrom(trimmed(source, "MAIL_FROM"));
+  // port/from null always added a problem; repeated only to narrow the types below.
+  if (problems.length > 0 || port === null || from === null) throw invalidEnvironment(problems);
+  return {
+    host: trimmed(source, "SMTP_HOST") || DEFAULT_SMTP_HOST,
+    port,
+    secure: port === SMTPS_PORT,
+    user: trimmed(source, "SMTP_USER"),
+    password: trimmed(source, "SMTP_PASSWORD"),
+    from,
+  };
+}
+
+function productionMailProblems(source: Source): string[] {
+  return source.MAIL_TRANSPORT?.trim() === "smtp" ? smtpConfigProblems(source) : [];
+}
+
 function invalidEnvironment(problems: readonly string[]): Error {
   return new Error(`Invalid environment:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
 }
@@ -125,6 +208,7 @@ export function readEnv(source: Source): Env {
       problems.push(`AUTH_SECRET: must be at least ${MIN_PRODUCTION_SECRET_LENGTH} characters in production`);
     }
     problems.push(...productionDatabaseProblems(source, parsed.data.DATABASE_URL));
+    problems.push(...productionMailProblems(source));
   }
 
   // `!parsed.success` always added a problem; it is repeated only to narrow the type below.

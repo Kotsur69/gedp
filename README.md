@@ -55,6 +55,27 @@ npm run test:e2e
 - The password-login specs need `E2E_LOGINS_FILE`. They are skipped locally, because the
   database is recreated on every run, and they run in CI.
 
+### E-mail notifications (SMTP / Gmail)
+
+Workflow mails (WF-07) go out through the transport named by `MAIL_TRANSPORT`: `dev` keeps them
+in an in-memory outbox (the default in development and test), `smtp` sends them through any SMTP
+server, for now Gmail (decision D17). The variables are documented in `.env.example`:
+`SMTP_HOST` (default `smtp.gmail.com`), `SMTP_PORT` (default `465`, TLS), `SMTP_USER`,
+`SMTP_PASSWORD` and `MAIL_FROM`. In production the server refuses to start when
+`MAIL_TRANSPORT=smtp` and one of them is missing or malformed.
+
+Gmail needs 2-Step Verification on the sending account and an **app password** (Google Account ->
+Security -> App passwords), not the account password. Check the setup before switching the app
+over; it sends one message and prints only the outcome:
+
+```bash
+npm run mail:test -- you@example.com
+```
+
+Gmail caps a normal account at about **500 recipients a day**, and every message counts. Use a
+dedicated sending account, not a personal mailbox: the cap and any lockout then hit only GEDP
+mail, and the app password can be revoked without touching anyone's own account.
+
 ## Status
 
 Early stage — version 0.1 (requirements + project skeleton). Every push to

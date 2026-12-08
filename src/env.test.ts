@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { assertNoPublicSecrets, databaseRole, readEnv, validateEnvAtStartup } from "./env";
+import { assertNoPublicSecrets, databaseRole, readEnv, readSmtpConfig, validateEnvAtStartup } from "./env";
 import { assertEnvOrExit } from "./instrumentation-node";
 
 const valid = { DATABASE_URL: "postgresql://gedp_app:p@h/db", AUTH_SECRET: "x".repeat(32) };
@@ -171,5 +171,98 @@ describe("assertEnvOrExit", () => {
     assertEnvOrExit();
 
     expect(exit).not.toHaveBeenCalled();
+  });
+});
+
+// Synthetic values; the password is a marker so the tests can prove it never appears in an error.
+const SMTP_PASSWORD = "abcdwxyzabcdwxyz";
+const smtp = {
+  MAIL_TRANSPORT: "smtp",
+  SMTP_USER: "gedp.notifications@example.com",
+  SMTP_PASSWORD,
+  MAIL_FROM: "GEDP <gedp.notifications@example.com>",
+};
+
+describe("readSmtpConfig (MAIL_TRANSPORT=smtp, D17)", () => {
+  it("defaults to Gmail on 465 with implicit TLS", () => {
+    expect(readSmtpConfig(smtp)).toEqual({
+      host: "smtp.gmail.com",
+      port: 465,
+      secure: true,
+      user: "gedp.notifications@example.com",
+      password: SMTP_PASSWORD,
+      from: { name: "GEDP", address: "gedp.notifications@example.com" },
+    });
+  });
+
+  it("takes another host and port; only 465 is implicit TLS", () => {
+    const config = readSmtpConfig({ ...smtp, SMTP_HOST: " smtp.example.com ", SMTP_PORT: "587" });
+    expect(config).toMatchObject({ host: "smtp.example.com", port: 587, secure: false });
+  });
+
+  it.each([
+    ["GEDP <a@example.com>", { name: "GEDP", address: "a@example.com" }],
+    ['"GEDP, HR" <a@example.com>', { name: "GEDP, HR", address: "a@example.com" }],
+    ["GEDP 2027 Notifications<a@example.com>", { name: "GEDP 2027 Notifications", address: "a@example.com" }],
+    ["a@example.com", { name: "", address: "a@example.com" }],
+    ['"GEDP"<a@example.com>', { name: "GEDP", address: "a@example.com" }],
+  ])("parses MAIL_FROM %s", (MAIL_FROM, from) => {
+    expect(readSmtpConfig({ ...smtp, MAIL_FROM }).from).toEqual(from);
+  });
+
+  it("parses a hostile MAIL_FROM in linear time", () => {
+    const started = performance.now();
+    expect(() => readSmtpConfig({ ...smtp, MAIL_FROM: `a${" ".repeat(100_000)}a` })).toThrow(/MAIL_FROM/);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it.each(["SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM"])("requires %s", (name) => {
+    expect(() => readSmtpConfig({ ...smtp, [name]: undefined })).toThrow(new RegExp(name));
+    expect(() => readSmtpConfig({ ...smtp, [name]: "   " })).toThrow(new RegExp(name));
+  });
+
+  it.each([
+    ["SMTP_PORT", "0"],
+    ["SMTP_PORT", "65536"],
+    ["SMTP_PORT", "465abc"],
+    ["SMTP_HOST", "smtp.gmail.com/evil"],
+    ["SMTP_HOST", "smtp gmail com"],
+    ["MAIL_FROM", "not-an-address"],
+    ["MAIL_FROM", "GEDP <a@example.com>\r\nBcc: x@example.com"],
+    ["MAIL_FROM", "GEDP <a@example.com, b@example.com>"],
+    ["SMTP_USER", "a@example.com\nRCPT TO:<x@example.com>"],
+  ])("refuses %s=%j", (name, value) => {
+    expect(() => readSmtpConfig({ ...smtp, [name]: value })).toThrow(new RegExp(name));
+  });
+
+  it("names every problem in one error and never echoes a value", () => {
+    let message = "";
+    try {
+      readSmtpConfig({ SMTP_PASSWORD, SMTP_PORT: "x" });
+    } catch (error: unknown) {
+      message = String(error);
+    }
+    expect(message).toMatch(/SMTP_USER[\s\S]*MAIL_FROM[\s\S]*SMTP_PORT/);
+    expect(message).not.toContain(SMTP_PASSWORD);
+  });
+});
+
+describe("readEnv: mail in production", () => {
+  it("accepts a complete SMTP configuration", () => {
+    expect(() => readEnv({ ...production, ...smtp })).not.toThrow();
+  });
+
+  it("stops the server when MAIL_TRANSPORT=smtp and a setting is missing, without the password", () => {
+    expect(() => readEnv({ ...production, ...smtp, SMTP_USER: undefined, MAIL_FROM: "" })).toThrow(
+      /SMTP_USER[\s\S]*MAIL_FROM/,
+    );
+    expect(() => readEnv({ ...production, ...smtp, MAIL_FROM: undefined })).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining(SMTP_PASSWORD) }),
+    );
+  });
+
+  it("checks SMTP only for MAIL_TRANSPORT=smtp, and only in production", () => {
+    expect(() => readEnv({ ...production, MAIL_TRANSPORT: "graph" })).not.toThrow();
+    expect(() => readEnv({ ...valid, MAIL_TRANSPORT: "smtp" })).not.toThrow();
   });
 });

@@ -1,13 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SmtpConfig } from "@/env";
 import {
   createDevMailer,
   createMailerFromEnv,
+  createSmtpMailer,
   createStubMailer,
+  describeMailError,
   DEV_OUTBOX_LIMIT,
+  MAIL_SEND_TIMEOUT_MS,
   MailConfigError,
+  MailRejectedError,
+  MailTimeoutError,
   readAppUrl,
+  smtpTransportOptions,
   type MailMessage,
+  type SmtpTransporter,
+  type SmtpTransportFactory,
 } from "./mailer";
+
+// nodemailer itself is replaced by a fake transporter in every test: nothing opens a socket.
+const createTransportMock = vi.hoisted(() => vi.fn());
+vi.mock("nodemailer", () => ({ default: { createTransport: createTransportMock } }));
 
 const MESSAGE: MailMessage = { to: "p1@example.com", subject: "GEDP 2027: test", text: "Body" };
 const quiet = () => undefined;
@@ -78,15 +91,162 @@ describe("[WF-07] transport selection by environment (Q-01)", () => {
     expect(() => createMailerFromEnv({ MAIL_TRANSPORT: "sendgrid" })).toThrow(/must be one of dev, smtp, graph/);
   });
 
-  it("smtp and graph are stubs that refuse to send until Q-01 is decided", async () => {
-    for (const transport of ["smtp", "graph"] as const) {
-      const mailer = createMailerFromEnv({ NODE_ENV: "production", MAIL_TRANSPORT: transport });
-      expect(mailer.transport).toBe(transport);
-      const error = await rejection(mailer.send(MESSAGE));
-      expect(error).toBeInstanceOf(MailConfigError);
-      expect(String(error)).toContain("Q-01");
+  it("graph is a stub that refuses to send until Q-01 is decided", async () => {
+    const mailer = createMailerFromEnv({ NODE_ENV: "production", MAIL_TRANSPORT: "graph" });
+    expect(mailer.transport).toBe("graph");
+    const error = await rejection(mailer.send(MESSAGE));
+    expect(error).toBeInstanceOf(MailConfigError);
+    expect(String(error)).toContain("Q-01");
+    expect(await rejection(createStubMailer("graph").send({ ...MESSAGE, to: "bad" }))).toBeInstanceOf(MailConfigError);
+  });
+});
+
+// Synthetic values only; the password is a marker so the tests can prove it never leaks.
+const PASSWORD = "abcdwxyzabcdwxyz";
+const SMTP_ENV = {
+  NODE_ENV: "production",
+  MAIL_TRANSPORT: "smtp",
+  SMTP_USER: "gedp.notifications@example.com",
+  SMTP_PASSWORD: PASSWORD,
+  MAIL_FROM: "GEDP <gedp.notifications@example.com>",
+};
+const CONFIG: SmtpConfig = {
+  host: "smtp.gmail.com",
+  port: 465,
+  secure: true,
+  user: "gedp.notifications@example.com",
+  password: PASSWORD,
+  from: { name: "GEDP", address: "gedp.notifications@example.com" },
+};
+
+function fakeTransporter(sendMail: SmtpTransporter["sendMail"]) {
+  const transporter = { sendMail: vi.fn(sendMail), close: vi.fn() };
+  const factory = vi.fn<SmtpTransportFactory>(() => transporter);
+  return { transporter, factory };
+}
+const accepted = async (mail: { to: string }) => ({ accepted: [mail.to], rejected: [] });
+
+describe("[WF-07] smtp transport (D17: Gmail)", () => {
+  afterEach(() => createTransportMock.mockReset());
+
+  it("MAIL_TRANSPORT=smtp builds ONE pooled nodemailer transporter from the environment", async () => {
+    const { transporter } = fakeTransporter(accepted);
+    createTransportMock.mockReturnValue(transporter);
+    const mailer = createMailerFromEnv(SMTP_ENV);
+    expect(mailer.transport).toBe("smtp");
+    expect(createTransportMock).toHaveBeenCalledTimes(1);
+    expect(createTransportMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pool: true,
+        host: "smtp.gmail.com",
+        port: 465,
+        secure: true,
+        auth: { user: "gedp.notifications@example.com", pass: PASSWORD },
+      }),
+    );
+    await mailer.send(MESSAGE);
+    await mailer.send({ ...MESSAGE, to: "p2@example.com" });
+    expect(createTransportMock).toHaveBeenCalledTimes(1);
+    expect(transporter.sendMail).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends exactly the validated plain-text message from MAIL_FROM", async () => {
+    const { transporter, factory } = fakeTransporter(accepted);
+    await createSmtpMailer(CONFIG, factory).send(MESSAGE);
+    expect(transporter.sendMail).toHaveBeenCalledWith({
+      from: { name: "GEDP", address: "gedp.notifications@example.com" },
+      to: "p1@example.com",
+      subject: "GEDP 2027: test",
+      text: "Body",
+    });
+  });
+
+  it("refuses a malformed message before it reaches the server", async () => {
+    const { transporter, factory } = fakeTransporter(accepted);
+    const mailer = createSmtpMailer(CONFIG, factory);
+    const error = await rejection(mailer.send({ ...MESSAGE, subject: "Hi\r\nBcc: x@example.com" }));
+    expect(error).toBeInstanceOf(MailConfigError);
+    expect(transporter.sendMail).not.toHaveBeenCalled();
+  });
+
+  it("is TLS only: implicit TLS on 465, STARTTLS required on any other port", () => {
+    expect(smtpTransportOptions(CONFIG)).toMatchObject({ secure: true, requireTLS: false });
+    expect(smtpTransportOptions({ ...CONFIG, port: 587, secure: false })).toMatchObject({
+      port: 587,
+      secure: false,
+      requireTLS: true,
+    });
+  });
+
+  it("always verifies the server certificate, TLS 1.2 or newer", () => {
+    expect(smtpTransportOptions(CONFIG).tls).toEqual({ rejectUnauthorized: true, minVersion: "TLSv1.2" });
+  });
+
+  it("never lets nodemailer read files or URLs, nor log the SMTP dialogue", () => {
+    expect(smtpTransportOptions(CONFIG)).toMatchObject({
+      disableFileAccess: true,
+      disableUrlAccess: true,
+      logger: false,
+      debug: false,
+    });
+  });
+
+  it("bounds every socket phase by the send timeout", () => {
+    expect(smtpTransportOptions(CONFIG)).toMatchObject({
+      connectionTimeout: MAIL_SEND_TIMEOUT_MS,
+      greetingTimeout: MAIL_SEND_TIMEOUT_MS,
+      socketTimeout: MAIL_SEND_TIMEOUT_MS,
+    });
+    expect(smtpTransportOptions(CONFIG, 50)).toMatchObject({ socketTimeout: 50 });
+  });
+
+  it("a send that hangs (e.g. queued behind a stuck pool) rejects with MailTimeoutError", async () => {
+    vi.useFakeTimers();
+    try {
+      const { factory } = fakeTransporter(() => new Promise(() => undefined));
+      const pending = rejection(createSmtpMailer(CONFIG, factory, 1_000).send(MESSAGE));
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await pending).toBeInstanceOf(MailTimeoutError);
+    } finally {
+      vi.useRealTimers();
     }
-    expect(await rejection(createStubMailer("smtp").send({ ...MESSAGE, to: "bad" }))).toBeInstanceOf(MailConfigError);
+  });
+
+  it("a recipient the server rejects is a failed send", async () => {
+    const { factory } = fakeTransporter(async (mail) => ({ accepted: [], rejected: [mail.to] }));
+    expect(await rejection(createSmtpMailer(CONFIG, factory).send(MESSAGE))).toBeInstanceOf(MailRejectedError);
+  });
+
+  it("passes the transport error on, and describeMailError keeps only its name and code", async () => {
+    const authError = Object.assign(new Error(`535 Username and Password not accepted for ${CONFIG.user}`), {
+      code: "EAUTH",
+    });
+    const { factory } = fakeTransporter(async () => {
+      throw authError;
+    });
+    const error = await rejection(createSmtpMailer(CONFIG, factory).send(MESSAGE));
+    expect(error).toBe(authError);
+    expect(describeMailError(error)).toBe("Error (EAUTH)");
+  });
+
+  it("close() closes the pool", () => {
+    const { transporter, factory } = fakeTransporter(accepted);
+    createSmtpMailer(CONFIG, factory).close();
+    expect(transporter.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("missing settings are a MailConfigError naming the variables, never their values", () => {
+    const error = (() => {
+      try {
+        createMailerFromEnv({ ...SMTP_ENV, SMTP_USER: "", MAIL_FROM: undefined });
+      } catch (caught: unknown) {
+        return caught;
+      }
+    })();
+    expect(error).toBeInstanceOf(MailConfigError);
+    expect(String(error)).toMatch(/SMTP_USER[\s\S]*MAIL_FROM/);
+    expect(String(error)).not.toContain(PASSWORD);
+    expect(createTransportMock).not.toHaveBeenCalled();
   });
 });
 
