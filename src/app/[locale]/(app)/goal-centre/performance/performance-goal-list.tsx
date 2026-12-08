@@ -19,14 +19,14 @@ import {
 import { GoalPeriod } from "./goal-period";
 import { PerformanceGoalDialog, type DialogTarget } from "./performance-goal-dialog";
 
-const LIST_HEADING_ID = "performance-goal-list-heading";
-
 // Part 2 list (G2-01, G2-02, G2-06, G2-08, G2-09, G2-27): empty at first except for the "+" and
 // "kopiuj" icons; one card per goal, three per row (title, target, due date, weight, progress
 // bar, edit and delete); the two icons stay under the cards on the left. Delete exists only before
 // the document is sent; afterwards the goal window offers "Anuluj cel".
 
 type ListProps = {
+  /** Heading of the section around the list (tabIndex -1): focus goes there when its opener is gone. */
+  headingId: string;
   goals: readonly PerformanceGoalItem[];
   context: PerformanceGoalContext;
   /** null when the year is read-only and the person has no document. */
@@ -38,7 +38,7 @@ type ListProps = {
   copyable: { previousYear: number; count: number };
 };
 
-export function PerformanceGoalList({ goals, context, documentId, canChange, wasSent, canUpdateProgress, copyable }: ListProps) {
+export function PerformanceGoalList({ headingId, goals, context, documentId, canChange, wasSent, canUpdateProgress, copyable }: ListProps) {
   const t = useTranslations("performanceGoals");
   const [target, setTarget] = useState<DialogTarget | null>(null);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
@@ -58,31 +58,23 @@ export function PerformanceGoalList({ goals, context, documentId, canChange, was
 
   // The browser returns focus to the button that opened the window. When that card is gone
   // (deleted: the refreshed list arrives after the window has closed), focus would fall to the page
-  // body; it goes to the list heading instead.
+  // body; it goes to the section heading instead.
   const isRestoringFocus = useRef(false);
-  const restoreFocus = () => {
-    const isLost = document.activeElement === null || document.activeElement === document.body;
-    if (isLost) document.getElementById(LIST_HEADING_ID)?.focus();
-    return isLost;
-  };
   useEffect(() => {
     if (!isRestoringFocus.current) return;
     isRestoringFocus.current = false;
-    restoreFocus();
-  }, [goals]);
+    restoreFocus(headingId);
+  }, [goals, headingId]);
   const handleClosed = () => {
     setTarget(null);
     isRestoringFocus.current = true;
     requestAnimationFrame(() => {
-      if (restoreFocus()) isRestoringFocus.current = false;
+      if (restoreFocus(headingId)) isRestoringFocus.current = false;
     });
   };
 
   return (
     <>
-      <h2 id={LIST_HEADING_ID} tabIndex={-1} className="sr-only">
-        {t("listHeading")}
-      </h2>
       {goals.length === 0 && !mayAdd && <p className="text-ink-soft">{t("emptyReadOnly")}</p>}
       {goals.length > 0 && (
         <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -139,6 +131,13 @@ export function PerformanceGoalList({ goals, context, documentId, canChange, was
       )}
     </>
   );
+}
+
+/** Moves a lost focus (on the page body) to `headingId`; true when it did. */
+function restoreFocus(headingId: string): boolean {
+  const isLost = document.activeElement === null || document.activeElement === document.body;
+  if (isLost) document.getElementById(headingId)?.focus();
+  return isLost;
 }
 
 /** Long enough for the focus change to be announced first; short enough to read as one response. */

@@ -223,14 +223,13 @@
     "noCycle": "Nie ma jeszcze żadnego cyklu GEDP.",
     "viewOnlyNotice": "Ten rok jest tylko do podglądu.",
     "progressTotals": {
+      "totalWeight": "Łączna waga w planie",
       "toStart": "Do rozpoczęcia",
       "ongoing": "W trakcie",
       "completed": "Ukończone",
       "cancelled": "Anulowane"
     },
     "progressCounters": "Postęp celów",
-    "openPart": "Przejdź do sekcji",
-    "backToGoalCentre": "Wróć do Centrum celów",
     "viewSwitch": "Widok Centrum celów"
   },
   "groupGoals": {
@@ -303,7 +302,6 @@
       "weightInvalid": "Waga musi być liczbą całkowitą od 1 do 100"
     },
     "sectionTitle": "Cele wydajnościowe",
-    "listHeading": "Moje cele wydajnościowe",
     "intro": {
       "purpose": "Cele wydajnościowe łączą Twoje zadania i wyniki z szerszymi celami działu i całej firmy – dzięki temu Twój indywidualny wkład wspiera kluczowe cele biznesowe i sukces organizacji.",
       "instructions": "W tej sekcji określ konkretne cele wydajnościowe, które chcesz osiągnąć. Cele można też przekazywać kaskadowo na poziom zespołu.",
@@ -470,8 +468,7 @@
       "FORBIDDEN": "Nie masz uprawnień do tej operacji.",
       "FAILED": "Nie udało się zapisać. Spróbuj ponownie."
     },
-    "planFull": "Ten cykl pozwala na najwyżej {max, plural, one {# cel rozwojowy} few {# cele rozwojowe} other {# celów rozwojowych}} w planie i plan ma już tyle celów. Nowy cel zapisze się jako szkic.",
-    "listHeading": "Moje cele rozwojowe"
+    "planFull": "Ten cykl pozwala na najwyżej {max, plural, one {# cel rozwojowy} few {# cele rozwojowe} other {# celów rozwojowych}} w planie i plan ma już tyle celów. Nowy cel zapisze się jako szkic."
   },
   "workflow": {
     "sendForValidation": "Wyślij do walidacji",

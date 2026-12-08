@@ -144,7 +144,7 @@ async function fillPart1(page: Page): Promise<void> {
 }
 
 async function fillPart2(page: Page, title: string): Promise<void> {
-  await page.goto("/goal-centre/performance");
+  await page.goto("/goal-centre");
   await page.getByRole("button", { name: "Dodaj cel wydajnościowy" }).click();
   const dialog = page.getByRole("dialog", { name: "Nowy cel wydajnościowy" });
   await dialog.locator("#performance-goal-title").fill(title);
@@ -176,7 +176,7 @@ async function fillPart2(page: Page, title: string): Promise<void> {
 const TYPED_COMPETENCY = "Negocjacje z dostawcami";
 
 async function fillPart3(page: Page, actionTitle: string, typedCompetency?: string): Promise<void> {
-  await page.goto("/goal-centre/development");
+  await page.goto("/goal-centre");
   await page.getByRole("button", { name: "Dodaj cel rozwojowy" }).click();
   const dialog = page.getByRole("dialog", { name: "Nowy cel rozwojowy" });
   await dialog.locator("#development-goal-developmentAreaId").selectOption({ label: typedCompetency ? "Przyszła rola" : "Obecna rola" });
@@ -277,7 +277,7 @@ test.describe("[WF] document workflow for the four roles", () => {
     await expect(bhp.getByRole("button", { name: "Zamknij" })).toBeVisible();
     await expect(bhp.getByRole("button", { name: "Edytuj" })).toHaveCount(0);
 
-    await employee.goto("/goal-centre/performance");
+    await employee.goto("/goal-centre");
     const card = employee.getByRole("article").filter({ hasText: goalTitle });
     const progress = card.getByRole("combobox", { name: `Postęp celu: ${goalTitle}` });
     await expect(progress).toBeVisible();
@@ -295,7 +295,7 @@ test.describe("[WF] document workflow for the four roles", () => {
     await expect(view.getByRole("button", { name: "Zamknij" })).toBeVisible();
     await expect(view.getByRole("button", { name: "Edytuj" })).toHaveCount(0);
 
-    await employee.goto("/goal-centre/development");
+    await employee.goto("/goal-centre");
     // Positive check first, so the absence below is checked on the rendered page.
     await expect(employee.getByRole("combobox", { name: `Postęp celu: ${TYPED_COMPETENCY}` })).toHaveCount(1);
     await expect(employee.getByRole("button", { name: "Dodaj cel rozwojowy" })).toHaveCount(0);
@@ -321,7 +321,7 @@ test.describe("[WF] document workflow for the four roles", () => {
     await expectStatus(employee, STATUS.returned);
     await expect(statusPanel(employee).getByText(`Komentarz przełożonego: ${comment}`)).toBeVisible();
 
-    await employee.goto("/goal-centre/performance");
+    await employee.goto("/goal-centre");
     await employee.getByRole("button", { name: `Edytuj cel: ${doc.performanceGoalTitle}` }).click();
     const dialog = employee.getByRole("dialog", { name: doc.performanceGoalTitle });
     await dialog.locator("#performance-goal-description").fill(fixedDescription);
@@ -363,10 +363,10 @@ test.describe("[WF] document workflow for the four roles", () => {
 
     // The employee sees the marker on the goal and in the Part 2 counters.
     const employee = await signInAs(team.employee);
-    await employee.goto("/goal-centre/performance");
+    await employee.goto("/goal-centre");
     const card = employee.getByRole("article").filter({ hasText: doc.performanceGoalTitle });
     await expect(card.getByText("Zmieniony przez N+1", { exact: true })).toBeVisible();
-    await expect(employee.getByText("Zmienione przez N+1: 1")).toBeVisible();
+    await expect(employee.getByRole("region", { name: "Cele wydajnościowe" }).getByText("Zmienione przez N+1: 1")).toBeVisible();
     await card.getByRole("button", { name: `Otwórz cel: ${doc.performanceGoalTitle}` }).click();
     await expect(employee.getByRole("dialog", { name: doc.performanceGoalTitle })).toContainText(changedDescription);
   });
@@ -573,7 +573,7 @@ test.describe("[WF] document workflow for the four roles", () => {
 
     // The employee sees the corrected values.
     const employee = await signInAs(team.employee);
-    await employee.goto("/goal-centre/performance");
+    await employee.goto("/goal-centre");
     await expect(employee.getByRole("article").filter({ hasText: newTitle })).toContainText(`${newWeight}%`);
     await employee.goto("/goal-centre");
     await expect(employee.getByRole("button", { name: "Otwórz: Osobiste zaangażowanie w BHP" })).toContainText(

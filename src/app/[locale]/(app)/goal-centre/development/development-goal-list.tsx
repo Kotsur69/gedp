@@ -11,13 +11,13 @@ import { DevelopmentGoalDialog, type DialogTarget } from "./development-goal-dia
 import { catalogName, competencyName, PROGRESS_FILL_PERCENT, PROGRESS_LABEL_KEY, type DevelopmentGoalItem } from "./goal-format";
 import { StateBadges } from "./goal-summary";
 
-const LIST_HEADING_ID = "development-goal-list-heading";
-
 // Part 3 list (G3-01, G3-02, G3-05): empty at first, one card per goal (competency, development
 // area, progress bar, edit and delete), and the "+" right after the last card. No "copy" icon in
 // Part 3. Delete exists only before the document is sent; afterwards the window offers "Anuluj cel".
 
 type ListProps = {
+  /** Heading of the section around the list (tabIndex -1): focus goes there when its opener is gone. */
+  headingId: string;
   goals: readonly DevelopmentGoalItem[];
   context: DevelopmentGoalContext;
   /** null when the year is read-only and the person has no document. */
@@ -28,7 +28,7 @@ type ListProps = {
   canUpdateProgress: boolean;
 };
 
-export function DevelopmentGoalList({ goals, context, documentId, canChange, wasSent, canUpdateProgress }: ListProps) {
+export function DevelopmentGoalList({ headingId, goals, context, documentId, canChange, wasSent, canUpdateProgress }: ListProps) {
   const t = useTranslations("developmentGoals");
   const [target, setTarget] = useState<DialogTarget | null>(null);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
@@ -46,21 +46,18 @@ export function DevelopmentGoalList({ goals, context, documentId, canChange, was
   const isPlanAtMax = isPlanFull(countInPlan(goals), context.maxGoalsInPlan);
 
   // The browser returns focus to the button that opened the window; when that card is gone
-  // (deleted), focus lands on the list heading instead of the page body.
+  // (deleted), focus lands on the section heading instead of the page body.
   const handleClosed = () => {
     setTarget(null);
     requestAnimationFrame(() => {
       if (document.activeElement === null || document.activeElement === document.body) {
-        document.getElementById(LIST_HEADING_ID)?.focus();
+        document.getElementById(headingId)?.focus();
       }
     });
   };
 
   return (
     <>
-      <h2 id={LIST_HEADING_ID} tabIndex={-1} className="sr-only">
-        {t("listHeading")}
-      </h2>
       {goals.length === 0 && <p className="text-ink-soft">{t("empty")}</p>}
       <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {goals.map((goal) => (

@@ -268,15 +268,23 @@ export async function resetDocuments(people: readonly Person[]): Promise<void> {
   });
 }
 
-type PreparedStatus = Exclude<DocumentStatus, "ZWROCONY">;
-type HistoryStep = { from: DocumentStatus | null; to: DocumentStatus; byValidator: boolean };
+type HistoryStep = { from: DocumentStatus | null; to: DocumentStatus; byValidator: boolean; comment?: string };
+
+/** Comment of a prepared return (WF-03 requires one); the return scenario itself goes through the UI. */
+export const PREPARED_RETURN_COMMENT = "E2E: popraw cele i wyślij ponownie.";
 
 /** The status history a document in `status` has after the normal road there. */
-const HISTORY: Readonly<Record<PreparedStatus, readonly HistoryStep[]>> = {
+const HISTORY: Readonly<Record<DocumentStatus, readonly HistoryStep[]>> = {
   SZKIC: [{ from: null, to: "SZKIC", byValidator: false }],
   DO_WALIDACJI: [
     { from: null, to: "SZKIC", byValidator: false },
     { from: "SZKIC", to: "DO_WALIDACJI", byValidator: false },
+  ],
+  // Sent once and returned: editable again, and goals in it may be cancelled ("Anuluj cel").
+  ZWROCONY: [
+    { from: null, to: "SZKIC", byValidator: false },
+    { from: "SZKIC", to: "DO_WALIDACJI", byValidator: false },
+    { from: "DO_WALIDACJI", to: "ZWROCONY", byValidator: true, comment: PREPARED_RETURN_COMMENT },
   ],
   ZATWIERDZONY: [
     { from: null, to: "SZKIC", byValidator: false },
@@ -327,9 +335,10 @@ async function insertGoals(client: Client, documentId: number, cycle: CycleRow, 
  * A document that meets every closing condition (WF-C1..C5: both Group goals acknowledged, a BHP
  * commitment, one performance goal in the plan with weight 100, one development goal in the plan),
  * in `status`, with the matching history. Replaces whatever the person had in the open cycle.
- * ZWROCONY is not offered: a return carries the validator's comment, so it goes through the UI.
+ * ZWROCONY carries PREPARED_RETURN_COMMENT; the return scenario itself (workflow.spec.ts 2) goes
+ * through the UI.
  */
-export async function prepareCompleteDocument(team: Team, status: PreparedStatus, label: string): Promise<PreparedDocument> {
+export async function prepareCompleteDocument(team: Team, status: DocumentStatus, label: string): Promise<PreparedDocument> {
   const owner = team.employee;
   const validator = team.manager;
   const title = `E2E ${label}: skrócenie czasu przezbrojenia`;
@@ -343,16 +352,16 @@ export async function prepareCompleteDocument(team: Team, status: PreparedStatus
     const document = await client.query<{ id: number }>(
       `INSERT INTO gedp_document (employee_id, cycle_id, status, validator_id, updated_at)
        VALUES ($1, $2, $3::"DocumentStatus", $4, now()) RETURNING id`,
-      [owner.id, cycle.id, status, status === "ZATWIERDZONY" ? validator.id : null],
+      [owner.id, cycle.id, status, status === "ZATWIERDZONY" || status === "ZWROCONY" ? validator.id : null],
     );
     const id = document.rows[0].id;
     await insertGoals(client, id, cycle, title, description);
     // One row per step; the id keeps the order when the timestamps are equal.
     for (const step of HISTORY[status]) {
       await client.query(
-        `INSERT INTO document_status_history (document_id, from_status, to_status, author_id)
-         VALUES ($1, $2::"DocumentStatus", $3::"DocumentStatus", $4)`,
-        [id, step.from, step.to, step.byValidator ? validator.id : owner.id],
+        `INSERT INTO document_status_history (document_id, from_status, to_status, author_id, comment)
+         VALUES ($1, $2::"DocumentStatus", $3::"DocumentStatus", $4, $5)`,
+        [id, step.from, step.to, step.byValidator ? validator.id : owner.id, step.comment ?? null],
       );
     }
     return id;

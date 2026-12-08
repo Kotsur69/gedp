@@ -31,6 +31,15 @@ const nextConfig: NextConfig = {
   },
   // SEC-06: never ship source maps to the browser (also the default; explicit so it stays off).
   productionBrowserSourceMaps: false,
+  // v2-08: Parts 2 and 3 moved onto Goal Centre. The old section URLs (bookmarks, old mails) land on
+  // the section's anchor. Here rather than in a page: config redirects run before the proxy and send
+  // a real 308 (a page's redirect under cacheComponents may come back as a prerendered 200 shell).
+  async redirects() {
+    return [
+      { source: "/goal-centre/performance", destination: "/goal-centre#performance-goals", permanent: true },
+      { source: "/goal-centre/development", destination: "/goal-centre#development-goals", permanent: true },
+    ];
+  },
   // Static security headers on every response, including assets the proxy skips.
   // The nonce-based CSP is per request, so proxy.ts sets it.
   async headers() {

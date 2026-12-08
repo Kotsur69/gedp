@@ -96,16 +96,17 @@ test.describe("[NFR-03] cross-browser and phone-width smoke", () => {
     await expect(page.getByRole("heading", { level: 2, name: "Cele wydajnościowe" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Cele rozwojowe" })).toBeVisible();
 
-    await openScreen(page, "/goal-centre/performance", "performance-goals-title", "performance goals");
-    await page.getByRole("button", { name: "Dodaj cel wydajnościowy" }).click();
-    const form = page.getByRole("dialog", { name: "Nowy cel wydajnościowy" });
-    await expect(form).toBeVisible();
-    await expect(form.getByRole("textbox").first()).toBeVisible();
-    await expectNoHorizontalOverflow(page, "goal form");
-    await page.keyboard.press("Escape");
-    await expect(form).toBeHidden();
+    // v2-08: both goal forms open in the drawer on Goal Centre itself.
+    for (const part of ["wydajnościowy", "rozwojowy"]) {
+      await page.getByRole("button", { name: `Dodaj cel ${part}` }).click();
+      const form = page.getByRole("dialog", { name: `Nowy cel ${part}` });
+      await expect(form).toBeVisible();
+      await expect(form.getByRole("button", { name: "Zapisz i zamknij" })).toBeInViewport();
+      await expectNoHorizontalOverflow(page, `${part} goal form`);
+      await page.keyboard.press("Escape");
+      await expect(form).toBeHidden();
+    }
 
-    await openScreen(page, "/goal-centre/development", "development-goals-title", "development goals");
     await openScreen(page, "/goal-centre/team", "team-title", "Mój zespół");
     await openReports(page, "Zakres: Twoja struktura");
 

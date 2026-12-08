@@ -2,14 +2,22 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { CheckIcon } from "@/components/shell/icons";
 
-// Layout pieces shared by the Goal Centre screens (Part 1 on /goal-centre, Part 3 on
-// /goal-centre/development). Server-renderable: no state, no handlers.
+// Layout pieces shared by the Goal Centre screens (/goal-centre with Parts 1-3, the team views).
+// Server-renderable: no state, no handlers.
 
-export function Panel({ children, labelledBy }: { children: ReactNode; labelledBy: string }) {
+type PanelProps = {
+  children: ReactNode;
+  labelledBy: string;
+  /** v2-08: link target, e.g. /goal-centre#performance-goals (old section URLs redirect there). */
+  id?: string;
+};
+
+export function Panel({ children, labelledBy, id }: PanelProps) {
   return (
     <section
+      id={id}
       aria-labelledby={labelledBy}
-      className="rounded-3xl border border-surface/90 bg-surface/75 p-6 shadow-card backdrop-blur-xl sm:p-8"
+      className="scroll-mt-6 rounded-3xl border border-surface/90 bg-surface/75 p-6 shadow-card backdrop-blur-xl sm:p-8"
     >
       {children}
     </section>
@@ -19,7 +27,8 @@ export function Panel({ children, labelledBy }: { children: ReactNode; labelledB
 export type CounterItem = {
   key: string;
   label: string;
-  value: number;
+  /** A count, or preformatted text such as "60%" (v2-08 total weight in the plan). */
+  value: number | string;
   /** Ring classes; the label carries the meaning, the colour only supports it. */
   tone?: string;
 };
@@ -27,12 +36,13 @@ export type CounterItem = {
 /** Round counters with a label underneath: WF-23 totals across all parts, G3-04 progress counters. */
 export function CounterRings({ label, items }: { label: string; items: readonly CounterItem[] }) {
   return (
+    // Each ring: justify-end is the top in column-reverse, so rings stay level when a label wraps.
     <dl aria-label={label} className="flex flex-wrap gap-3 sm:gap-5">
       {items.map((item) => (
-        <div key={item.key} className="flex w-24 flex-col-reverse items-center gap-2 text-center">
+        <div key={item.key} className="flex w-24 flex-col-reverse items-center justify-end gap-2 text-center">
           <dt className="text-xs leading-tight font-semibold text-ink-soft">{item.label}</dt>
           <dd
-            className={`flex size-14 items-center justify-center rounded-full border-2 bg-surface text-xl font-semibold text-ink tabular-nums ${item.tone ?? "border-line-strong"}`}
+            className={`flex size-14 items-center justify-center rounded-full border-2 bg-surface font-semibold text-ink tabular-nums ${typeof item.value === "string" ? "text-base" : "text-xl"} ${item.tone ?? "border-line-strong"}`}
           >
             {item.value}
           </dd>
@@ -112,5 +122,17 @@ export function Notice({ children }: { children: ReactNode }) {
     <p role="status" className="mt-4 rounded-xl bg-notice-surface px-4 py-3 text-sm font-semibold text-notice">
       {children}
     </p>
+  );
+}
+
+/** The "Pomoc i wsparcie" link inside a part's intro text (G2-03, G3-03). */
+export function HelpLink({ children }: { children: ReactNode }) {
+  return (
+    <Link
+      href="/help"
+      className="font-semibold text-accent underline underline-offset-4 hover:no-underline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent"
+    >
+      {children}
+    </Link>
   );
 }

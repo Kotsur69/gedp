@@ -1,9 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
-import { ChevronRightIcon } from "@/components/shell/icons";
 import { DocumentStatusPanel } from "@/components/workflow/document-status-panel";
 import { developmentGoalCounters } from "@/domain/development-goal";
 import { performanceGoalCounters } from "@/domain/performance-goal";
@@ -12,9 +10,10 @@ import { formatDate } from "@/i18n/format";
 import { requireEmployee } from "@/server/current-employee";
 import { getSelectedCycle } from "@/server/cycles";
 import { db } from "@/server/db";
-import { loadDevelopmentGoals } from "@/server/development-goals";
+import { loadDevelopmentGoalContext, loadDevelopmentGoals } from "@/server/development-goals";
 import { getVisibleTabs } from "@/server/navigation";
-import { loadPerformanceGoals } from "@/server/performance-goals";
+import { countCopyableGoals } from "@/server/performance-goal-copy";
+import { loadGoalFormContext, loadPerformanceGoals } from "@/server/performance-goals";
 import { loadDocumentWorkflow } from "@/server/workflow";
 import {
   aggregateCounters,
@@ -26,14 +25,18 @@ import {
   type GroupGoalView,
   type SectionCounters,
 } from "@/server/group-goals";
-import { CounterRings, Notice, Panel, SectionChips, ViewSwitch, type SectionChip } from "./goal-centre-ui";
+import { DevelopmentSection } from "./development/development-section";
+import { CounterRings, Notice, Panel, SectionChips, ViewSwitch } from "./goal-centre-ui";
 import { GroupGoalCards, type GroupGoalCardData } from "./group-goal-cards";
+import { PerformanceSection } from "./performance/performance-section";
+import { ScrollToHash } from "./scroll-to-hash";
 
 // Goal Centre ("Centrum celów", G1-01..12, WF-23) for the cycle year picked in the header.
-// The person's own document is created as SZKIC on first open of an open cycle. Part 1 (Group
-// goals) lives here; Parts 2 and 3 (performance and development goals) have their own screens,
-// /goal-centre/performance and /goal-centre/development, linked from their summaries below.
-// Every part passes its counters to the top bar.
+// The person's own document is created as SZKIC on first open of an open cycle. All three parts
+// live here (v2-08, M5): Part 1 (Group goals), Part 2 (performance goals) and Part 3 (development
+// goals), each with its own cards; a Part 2 / Part 3 goal opens in a drawer without leaving the page.
+// The old /goal-centre/performance and /goal-centre/development URLs redirect to the sections'
+// anchors (next.config.ts). Every part passes its counters to the top bar.
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations();
@@ -81,7 +84,9 @@ async function GoalCentre() {
   }
 
   const document = await ensureOwnDocument(db(), viewer, cycle);
-  const [part1, part2, part3, workflow] = await Promise.all([
+  // One round of reads for the whole page; only the Part 2 form context waits for the goals, since
+  // it keeps the target types they use even when HR has deactivated them.
+  const [part1, part2, part3, workflow, developmentContext, copyable] = await Promise.all([
     document
       ? loadGroupGoals(db(), viewer, document.id, cycle.status)
       : loadGroupGoalTemplates(db(), cycle.id).then((goals) => ({
@@ -93,7 +98,11 @@ async function GoalCentre() {
     document ? loadPerformanceGoals(db(), viewer, document.id, cycle.status) : null,
     document ? loadDevelopmentGoals(db(), viewer, document.id, cycle.status) : null,
     document ? loadDocumentWorkflow(db(), viewer, document.id, cycle.status) : null,
+    loadDevelopmentGoalContext(db(), cycle),
+    countCopyableGoals(db(), viewer, cycle.year),
   ]);
+  const usedTypeIds = (part2?.goals ?? []).flatMap((goal) => (goal.targetTypeId === null ? [] : [goal.targetTypeId]));
+  const performanceContext = await loadGoalFormContext(db(), cycle.year, usedTypeIds);
 
   const groupCounters = groupGoalCounters(part1.goals);
   const performanceCounters = part2?.counters ?? performanceGoalCounters([]);
@@ -162,6 +171,8 @@ async function GoalCentre() {
             />
           </div>
         </div>
+        {/* Once for all three parts (v2-08): a closed year is view only everywhere. */}
+        {isReadOnly && <Notice>{t("goalCentre.viewOnlyNotice")}</Notice>}
       </Panel>
 
       {/* WF-01..06: status, "Wyślij do walidacji" with what is missing, and the history. */}
@@ -183,7 +194,6 @@ async function GoalCentre() {
           ]}
         />
         <p className="mt-4 max-w-3xl leading-relaxed text-ink-soft">{t("groupGoals.sectionDescription")}</p>
-        {isReadOnly && <Notice>{t("goalCentre.viewOnlyNotice")}</Notice>}
         {isSent && <Notice>{t("groupGoals.documentSent")}</Notice>}
         <div className="mt-6">
           {part1.goals.length === 0 ? (
@@ -201,85 +211,18 @@ async function GoalCentre() {
         </div>
       </Panel>
 
-      <PartSummary
-        titleId="performance-goals-title"
-        title={t("performanceGoals.sectionTitle")}
-        href="/goal-centre/performance"
-        linkLabel={t("goalCentre.openPart")}
-        intro={t("performanceGoals.intro.purpose")}
-        chipsLabel={t("goalCentre.sectionCounters")}
-        chips={[
-          { key: "notInPlan", text: t("goalCentre.counters.notInPlan", { count: performanceCounters.notInPlan }) },
-          { key: "addedToPlan", text: t("goalCentre.counters.addedToPlan", { count: performanceCounters.inPlan }) },
-          {
-            key: "changedByManager",
-            text: t("goalCentre.counters.changedByManager", { count: performanceCounters.changedByManager }),
-          },
-          {
-            key: "totalWeight",
-            text: t("goalCentre.counters.totalWeight", { weight: performanceCounters.totalWeightInPlan }),
-            hasCheck: false,
-          },
-        ]}
+      <PerformanceSection
+        part2={part2}
+        context={performanceContext}
+        // Sent once = sent for the whole document; Part 3 already read it from the status history.
+        wasSent={part3?.wasSent ?? false}
+        copyable={copyable}
+        isReadOnly={isReadOnly}
       />
 
-      <PartSummary
-        titleId="development-goals-title"
-        title={t("developmentGoals.sectionTitle")}
-        href="/goal-centre/development"
-        linkLabel={t("goalCentre.openPart")}
-        intro={t("developmentGoals.intro.purpose")}
-        chipsLabel={t("goalCentre.sectionCounters")}
-        chips={[
-          { key: "drafts", text: t("goalCentre.counters.drafts", { count: developmentCounters.drafts }) },
-          { key: "addedToPlan", text: t("goalCentre.counters.addedToPlan", { count: developmentCounters.inPlan }) },
-          {
-            key: "changedByManager",
-            text: t("goalCentre.counters.changedByManager", { count: developmentCounters.changedByManager }),
-          },
-          {
-            key: "cancelled",
-            text: t("goalCentre.counters.cancelled", { count: developmentCounters.cancelled }),
-            hasCheck: false,
-          },
-        ]}
-      />
+      <DevelopmentSection part3={part3} context={developmentContext} isReadOnly={isReadOnly} />
+      <ScrollToHash />
     </div>
-  );
-}
-
-type PartSummaryProps = {
-  titleId: string;
-  title: string;
-  href: string;
-  linkLabel: string;
-  intro: string;
-  chipsLabel: string;
-  chips: readonly SectionChip[];
-};
-
-/** A part with its own screen: title, counters, first intro sentence and the link to the screen. */
-function PartSummary({ titleId, title, href, linkLabel, intro, chipsLabel, chips }: PartSummaryProps) {
-  return (
-    <Panel labelledBy={titleId}>
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 id={titleId} className="text-2xl font-semibold text-ink">
-            {title}
-          </h2>
-          <SectionChips label={chipsLabel} chips={chips} />
-          <p className="mt-4 max-w-3xl leading-relaxed text-ink-soft">{intro}</p>
-        </div>
-        <Link
-          href={href}
-          aria-describedby={titleId}
-          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 self-start rounded-xl bg-(image:--am-gradient) px-5 font-semibold tracking-[0.04em] text-on-brand transition-opacity duration-200 hover:opacity-90 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none sm:self-end"
-        >
-          {linkLabel}
-          <ChevronRightIcon className="size-4" />
-        </Link>
-      </div>
-    </Panel>
   );
 }
 

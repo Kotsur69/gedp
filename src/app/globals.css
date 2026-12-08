@@ -109,6 +109,48 @@ html:has(dialog[open]) {
   overflow: hidden;
 }
 
+/*
+ * v2-08 goal drawer: the Part 2 / Part 3 goal windows are native modal <dialog>s pinned to the
+ * right edge. Opening slides the panel in and fades the scrim (short, ease-out: a productivity
+ * screen opened many times a day). Closing is instant on purpose: the window's content unmounts
+ * as it closes, so an exit slide would show an empty panel. Reduced motion: no slide, no fade.
+ */
+dialog.goal-drawer {
+  --goal-drawer-duration: 240ms;
+  --goal-drawer-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  inset-inline: auto 0;
+  margin: 0;
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 100%;
+}
+
+dialog.goal-drawer[open] {
+  translate: 0 0;
+  transition: translate var(--goal-drawer-duration) var(--goal-drawer-ease);
+}
+
+dialog.goal-drawer[open]::backdrop {
+  opacity: 1;
+  transition: opacity var(--goal-drawer-duration) ease-out;
+}
+
+@starting-style {
+  dialog.goal-drawer[open] {
+    translate: 100% 0;
+  }
+  dialog.goal-drawer[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.goal-drawer[open],
+  dialog.goal-drawer[open]::backdrop {
+    transition: none;
+  }
+}
+
 body {
   color: var(--color-ink);
   background:

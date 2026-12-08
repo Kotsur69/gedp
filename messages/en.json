@@ -223,14 +223,13 @@
     "noCycle": "There is no GEDP cycle yet.",
     "viewOnlyNotice": "This year is view only.",
     "progressTotals": {
+      "totalWeight": "Total weight in plan",
       "toStart": "To start",
       "ongoing": "Ongoing",
       "completed": "Completed",
       "cancelled": "Cancelled"
     },
     "progressCounters": "Goal progress",
-    "openPart": "Go to section",
-    "backToGoalCentre": "Back to Goal Centre",
     "viewSwitch": "Goal Centre view"
   },
   "groupGoals": {
@@ -303,7 +302,6 @@
       "weightInvalid": "The weight must be a whole number from 1 to 100"
     },
     "sectionTitle": "Performance goals",
-    "listHeading": "My performance goals",
     "intro": {
       "purpose": "Performance goals link your tasks and results to the wider goals of your department and the whole company, so that your individual contribution supports key business targets and the organisation's success.",
       "instructions": "In this section, define the specific performance goals you want to achieve. Goals can also be cascaded down to the team level.",
@@ -470,8 +468,7 @@
       "FORBIDDEN": "You are not allowed to do this.",
       "FAILED": "Saving failed. Please try again."
     },
-    "planFull": "This cycle allows at most {max, plural, one {# development goal} other {# development goals}} in the plan, and the plan already holds that many. A new goal will be saved as a draft.",
-    "listHeading": "My development goals"
+    "planFull": "This cycle allows at most {max, plural, one {# development goal} other {# development goals}} in the plan, and the plan already holds that many. A new goal will be saved as a draft."
   },
   "workflow": {
     "sendForValidation": "Send for validation",

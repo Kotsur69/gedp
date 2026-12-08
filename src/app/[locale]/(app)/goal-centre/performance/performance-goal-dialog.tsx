@@ -37,9 +37,10 @@ import { FIELD_ORDER, fieldId, PerformanceGoalFields } from "./performance-goal-
 import { PerformanceGoalSummary } from "./performance-goal-summary";
 import { useGoalForm } from "./use-goal-form";
 
-// Part 2 goal window (G2-20..22, G2-25): the form for a new or edited goal with "Zamknij" and
-// "Zapisz i zamknij" (v2-08: one save button - the server puts a complete goal into the plan), the
-// read-only view, and the delete / cancel / discard confirmations inside the window. Display and input only: the server checks every rule
+// Part 2 goal window (G2-20..22, G2-25), a right-side drawer (v2-08, .goal-drawer in globals.css):
+// the form for a new or edited goal with "Zamknij" and "Zapisz i zamknij" (v2-08: one save button -
+// the server puts a complete goal into the plan), the read-only view, and the delete / cancel /
+// discard confirmations inside the window. Display and input only: the server checks every rule
 // again and refreshes the page after a change.
 
 export type DialogTarget = { kind: "create" } | { kind: "view" | "edit" | "confirmDelete"; goalId: number };
@@ -132,7 +133,7 @@ export function PerformanceGoalDialog({ target, onClosed, ...rest }: DialogProps
       onKeyDown={handleKeyDown}
       onCancel={handleCancel}
       onClose={onClosed}
-      className="m-auto max-h-[94dvh] w-[min(100%-2rem,64rem)] overflow-hidden rounded-3xl border border-line bg-surface p-0 text-ink shadow-card backdrop:bg-scrim backdrop:backdrop-blur-sm"
+      className="goal-drawer w-[min(100%,52rem)] overflow-hidden border-l border-line bg-surface p-0 text-ink shadow-card backdrop:bg-scrim backdrop:backdrop-blur-sm sm:rounded-l-3xl"
     >
       {activeTarget && (
         <DialogBody
@@ -322,7 +323,7 @@ function DialogBody(props: BodyProps) {
   };
 
   return (
-    <div className="flex max-h-[94dvh] flex-col">
+    <div className="flex h-full flex-col">
       <header className="border-b border-line px-6 pt-6 pb-4 sm:px-8">
         <p className="text-xs font-semibold tracking-wider text-accent uppercase">{t("sectionTitle")}</p>
         <h2
@@ -336,7 +337,7 @@ function DialogBody(props: BodyProps) {
         {goal && <StateBadges goal={goal} />}
       </header>
 
-      <div className="overflow-y-auto px-6 py-6 sm:px-8">
+      <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-8">
         {mode === "edit" && (
           <PerformanceGoalFields
             values={form.values}

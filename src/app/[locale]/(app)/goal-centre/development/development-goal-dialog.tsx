@@ -41,9 +41,9 @@ import {
 import { catalogName, competencyName, type DevelopmentGoalItem } from "./goal-format";
 import { GoalSummary, StateBadges } from "./goal-summary";
 
-// Part 3 goal window (G3-21, IMG17 layout): summary with "Anuluj cel" / "Zamknij" / "Edytuj", the
-// form for a new or edited goal, and the delete / cancel / discard confirmations (in the window,
-// not window.confirm). Display and input only: every rule is enforced again by the server, which
+// Part 3 goal window (G3-21, IMG17 layout), a right-side drawer (v2-08, .goal-drawer in globals.css):
+// summary with "Anuluj cel" / "Zamknij" / "Edytuj", the form for a new or edited goal, and the
+// delete / cancel / discard confirmations (in the window, not window.confirm). Display and input only: every rule is enforced again by the server, which
 // refreshes the page after a change.
 
 export type DialogTarget = { kind: "create" } | { kind: "view" | "edit" | "confirmDelete"; goalId: number };
@@ -121,7 +121,7 @@ export function DevelopmentGoalDialog({ target, onClosed, ...rest }: DialogProps
       aria-labelledby={TITLE_ID}
       onCancel={handleCancel}
       onClose={onClosed}
-      className="m-auto max-h-[92dvh] w-[min(100%-2rem,48rem)] overflow-hidden rounded-3xl border border-line bg-surface p-0 text-ink shadow-card backdrop:bg-scrim backdrop:backdrop-blur-sm"
+      className="goal-drawer w-[min(100%,44rem)] overflow-hidden border-l border-line bg-surface p-0 text-ink shadow-card backdrop:bg-scrim backdrop:backdrop-blur-sm sm:rounded-l-3xl"
     >
       {activeTarget && (
         <DialogBody
@@ -328,7 +328,7 @@ function DialogBody(props: BodyProps) {
   };
 
   return (
-    <div className="flex max-h-[92dvh] flex-col">
+    <div className="flex h-full flex-col">
       <header className="border-b border-line px-6 pt-6 pb-4 sm:px-8">
         <h2 id={TITLE_ID} tabIndex={-1} className="text-xl font-semibold text-balance focus:outline-none sm:text-2xl">
           {heading}
@@ -336,7 +336,7 @@ function DialogBody(props: BodyProps) {
         {goal && <StateBadges goal={goal} />}
       </header>
 
-      <div className="overflow-y-auto px-6 py-5 sm:px-8">
+      <div className="flex-1 overflow-y-auto px-6 py-5 sm:px-8">
         {mode === "edit" && (
           <DevelopmentGoalFields
             values={values}

@@ -40,7 +40,7 @@ test.describe("[WF-01] unfinished drafts before sending", () => {
 
     // A title-only draft, saved with "Zapisz i zamknij" (G2-20).
     const draftTitle = "E2E drafts: szkolenie operatorów suwnicy";
-    await page.goto("/goal-centre/performance");
+    await page.goto("/goal-centre");
     await page.getByRole("button", { name: "Dodaj cel wydajnościowy" }).click();
     const dialog = page.getByRole("dialog", { name: "Nowy cel wydajnościowy" });
     await dialog.locator("#performance-goal-title").fill(draftTitle);
