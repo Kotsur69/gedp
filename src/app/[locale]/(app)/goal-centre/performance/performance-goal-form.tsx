@@ -13,6 +13,8 @@ import {
   GOAL_TARGET_MAX_LENGTH,
   GOAL_TEXT_MAX_LENGTH,
   GOAL_TITLE_MAX_LENGTH,
+  GOAL_WEIGHT_MIN,
+  minPlanWeight,
   PLAN_WEIGHT_TARGET,
   type GoalField as GoalFieldName,
   type GoalInputErrorCode,
@@ -108,7 +110,7 @@ export function PerformanceGoalFields(props: FieldsProps) {
   const set = (field: keyof PerformanceGoalFormValues) => (value: string) => onChange({ ...values, [field]: value });
   const errorText = (field: GoalFieldName) => {
     const code = errors[field];
-    return code ? t(`fieldErrors.${code}`, { year: context.cycleYear }) : null;
+    return code ? t(`fieldErrors.${code}`, { year: context.cycleYear, min: minPlanWeight(context.minGoalWeight) }) : null;
   };
   const required = t("requiredMark");
   const field = (name: GoalFieldName) => ({
@@ -127,6 +129,9 @@ export function PerformanceGoalFields(props: FieldsProps) {
   const type = findTargetType(context.targetTypes, values.targetTypeId === "" ? null : Number(values.targetTypeId));
   const locale = useLocale() as Locale;
   const unit = type && isUnitCode(type.code) ? t(`targetUnits.${type.code}`) : null;
+  // v2-05: a cycle minimum above the 1% floor is stated up front, not only after a refused save.
+  const minWeight = minPlanWeight(context.minGoalWeight);
+  const weightHint = minWeight > GOAL_WEIGHT_MIN ? t("fields.weightHintMin", { min: minWeight }) : t("fields.weightHint");
 
   return (
     <div className="flex flex-col gap-6">
@@ -245,7 +250,7 @@ export function PerformanceGoalFields(props: FieldsProps) {
             ))}
           </select>
         </GoalField>
-        <GoalField label={t("fields.weight")} hint={t("fields.weightHint")} {...field("weight")}>
+        <GoalField label={t("fields.weight")} hint={weightHint} {...field("weight")}>
           <WeightInput
             id={fieldId("weight")}
             value={values.weight}

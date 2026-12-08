@@ -8,6 +8,7 @@ import { GoalField } from "@/components/goals/goal-field";
 import {
   cycleSettingsSchema,
   MAX_CYCLE_YEAR,
+  MAX_MIN_GOAL_WEIGHT,
   MAX_MIN_GOALS,
   MAX_WEIGHT_SUM,
   MIN_CYCLE_YEAR,
@@ -17,7 +18,8 @@ import { NumberField } from "../cycle-fields";
 import { FormStatus, PRIMARY_BUTTON, toNumberOrNull, useCycleSave, useFieldError } from "../cycle-form-kit";
 
 // "Rok i terminy" (HR-05): year, goal-setting dates and the closing-condition thresholds the
-// document workflow reads from the cycle (WF-C4 / WF-C5).
+// document workflow reads from the cycle (WF-C4 / WF-C5), with the v2-05 limits: at most N goals
+// in the plan per part (empty = no limit) and a minimum weight per performance goal.
 
 export type CycleSettingsValues = {
   year: number;
@@ -26,6 +28,9 @@ export type CycleSettingsValues = {
   minPerformanceGoals: number;
   requiredWeightSum: number;
   minDevelopmentGoals: number;
+  maxPerformanceGoals: number | null;
+  maxDevelopmentGoals: number | null;
+  minGoalWeight: number;
 };
 
 type CycleSettingsFormProps = {
@@ -42,6 +47,9 @@ const FIELDS = [
   "minPerformanceGoals",
   "requiredWeightSum",
   "minDevelopmentGoals",
+  "maxPerformanceGoals",
+  "maxDevelopmentGoals",
+  "minGoalWeight",
 ] as const;
 type Field = (typeof FIELDS)[number];
 type FormValues = Record<Field, string>;
@@ -53,9 +61,13 @@ const toForm = (values: CycleSettingsValues): FormValues => ({
   minPerformanceGoals: String(values.minPerformanceGoals),
   requiredWeightSum: String(values.requiredWeightSum),
   minDevelopmentGoals: String(values.minDevelopmentGoals),
+  maxPerformanceGoals: values.maxPerformanceGoals === null ? "" : String(values.maxPerformanceGoals),
+  maxDevelopmentGoals: values.maxDevelopmentGoals === null ? "" : String(values.maxDevelopmentGoals),
+  minGoalWeight: String(values.minGoalWeight),
 });
 
 const fieldId = (field: Field) => `cycle-settings-${field}`;
+type ThresholdField = Exclude<Field, "year" | "goalSettingOpensAt" | "goalSettingClosesAt">;
 
 export function CycleSettingsForm({ cycleId, initial, isEditable, canChangeYear }: CycleSettingsFormProps) {
   const t = useTranslations("admin.cycles.settings");
@@ -87,6 +99,10 @@ export function CycleSettingsForm({ cycleId, initial, isEditable, canChangeYear 
         minPerformanceGoals: toNumberOrNull(values.minPerformanceGoals),
         requiredWeightSum: toNumberOrNull(values.requiredWeightSum),
         minDevelopmentGoals: toNumberOrNull(values.minDevelopmentGoals),
+        // Empty = no limit (null); the schema refuses anything else that is not a whole number.
+        maxPerformanceGoals: toNumberOrNull(values.maxPerformanceGoals),
+        maxDevelopmentGoals: toNumberOrNull(values.maxDevelopmentGoals),
+        minGoalWeight: toNumberOrNull(values.minGoalWeight),
       },
       action: updateCycleSettingsAction,
       fields: FIELDS,
@@ -112,7 +128,7 @@ export function CycleSettingsForm({ cycleId, initial, isEditable, canChangeYear 
     </GoalField>
   );
 
-  const thresholdField = (field: "minPerformanceGoals" | "requiredWeightSum" | "minDevelopmentGoals", max: number) => (
+  const thresholdField = (field: ThresholdField, max: number) => (
     <NumberField
       id={fieldId(field)}
       label={t(field)}
@@ -149,10 +165,17 @@ export function CycleSettingsForm({ cycleId, initial, isEditable, canChangeYear 
       <fieldset className="rounded-2xl border border-line p-4 sm:p-5">
         <legend className="px-1 font-semibold text-ink">{t("closingTitle")}</legend>
         <p className="text-sm text-ink-soft">{t("closingIntro")}</p>
-        <div className="mt-4 grid gap-5 md:grid-cols-3">
+        <h3 className="mt-5 text-sm font-semibold text-ink">{t("performanceGroup")}</h3>
+        <div className="mt-3 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
           {thresholdField("minPerformanceGoals", MAX_MIN_GOALS)}
+          {thresholdField("maxPerformanceGoals", MAX_MIN_GOALS)}
           {thresholdField("requiredWeightSum", MAX_WEIGHT_SUM)}
+          {thresholdField("minGoalWeight", MAX_MIN_GOAL_WEIGHT)}
+        </div>
+        <h3 className="mt-6 text-sm font-semibold text-ink">{t("developmentGroup")}</h3>
+        <div className="mt-3 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
           {thresholdField("minDevelopmentGoals", MAX_MIN_GOALS)}
+          {thresholdField("maxDevelopmentGoals", MAX_MIN_GOALS)}
         </div>
       </fieldset>
 

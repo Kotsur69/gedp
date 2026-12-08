@@ -32,6 +32,10 @@ export interface SnapshotCycle {
   competencies: readonly CatalogOption[];
   developmentAreas: readonly CatalogOption[];
   groupGoalTemplates: readonly { id: number; type: string }[];
+  /** v2-05: at most this many goals in the plan (null = no limit), and the minimum weight in the plan. */
+  maxPerformanceGoals: number | null;
+  maxDevelopmentGoals: number | null;
+  minGoalWeight: number;
 }
 
 /** Goal state as stored (GoalState in prisma/schema.prisma). */
@@ -191,6 +195,7 @@ export const GOALS_IMPORT_ISSUE_CODES = [
   "GOAL_CANCELLED",
   "DUPLICATE_ROW",
   "TOO_MANY_GOALS",
+  "GOALS_MAX_REACHED",
   "STATE_INVALID",
   "STATE_DOWNGRADE",
   "PROGRESS_INVALID",

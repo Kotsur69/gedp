@@ -3,6 +3,8 @@ import { createTestDb, hasTestDb, insertPeople, resetTestDb } from "../../tests/
 import {
   canAddToPlan,
   goalFieldErrors,
+  isPlanFull,
+  minPlanWeight,
   performanceGoalCounters,
   performanceGoalSchema,
   progressFromPercent,
@@ -16,6 +18,7 @@ import {
   cancelPerformanceGoal,
   createPerformanceGoal,
   deletePerformanceGoal,
+  loadGoalFormContext,
   loadPerformanceGoals,
   MAX_GOALS_PER_DOCUMENT,
   performanceGoalHttpStatus,
@@ -33,6 +36,8 @@ const CONTEXT: PerformanceGoalContext = {
     { id: 2, code: "TEKST", namePl: "Tekst", nameEn: "Text", isNumeric: false },
     { id: 3, code: "PROCENT", namePl: "Procent", nameEn: "Percent", isNumeric: true },
   ],
+  minGoalWeight: 0,
+  maxGoalsInPlan: null,
 };
 
 const FULL_GOAL = {
@@ -63,6 +68,35 @@ describe("shared goal schema - weight (G2-17, G2-23)", () => {
     expect(errorsOf("PLAN", { ...FULL_GOAL, weight: 1 })).toEqual({});
     expect(errorsOf("PLAN", { ...FULL_GOAL, weight: 100 })).toEqual({});
     expect(errorsOf("PLAN", { ...FULL_GOAL, weight: "30" })).toEqual({ weight: "WEIGHT_INVALID" });
+  });
+});
+
+describe("shared goal schema - v2-05 minimum weight in the plan", () => {
+  const withMin = { ...CONTEXT, minGoalWeight: 25 };
+
+  it("PLAN refuses a weight below the cycle's minimum", () => {
+    expect(errorsOf("PLAN", { ...FULL_GOAL, weight: 24 }, withMin)).toEqual({ weight: "WEIGHT_BELOW_MIN" });
+    expect(errorsOf("PLAN", { ...FULL_GOAL, weight: 25 }, withMin)).toEqual({});
+  });
+
+  it("a draft may still hold a smaller weight; the minimum applies when it enters the plan", () => {
+    expect(errorsOf("DRAFT", { title: "Draft", weight: 5 }, withMin)).toEqual({});
+  });
+
+  it("minimum 0 keeps the hard 1-100 range only; an invalid weight reports WEIGHT_INVALID once", () => {
+    expect(errorsOf("PLAN", { ...FULL_GOAL, weight: 1 })).toEqual({});
+    expect(errorsOf("PLAN", { ...FULL_GOAL, weight: 0 }, withMin)).toEqual({ weight: "WEIGHT_INVALID" });
+    const parsed = performanceGoalSchema("PLAN", withMin).safeParse({ ...FULL_GOAL, weight: 0 });
+    expect(parsed.success ? [] : parsed.error.issues.map((issue) => issue.message)).toEqual(["WEIGHT_INVALID"]);
+  });
+
+  it("isPlanFull: only a set maximum fills the plan", () => {
+    expect(isPlanFull(5, null)).toBe(false);
+    expect(isPlanFull(2, 3)).toBe(false);
+    expect(isPlanFull(3, 3)).toBe(true);
+    expect(isPlanFull(0, 0)).toBe(true);
+    expect(minPlanWeight(0)).toBe(1);
+    expect(minPlanWeight(30)).toBe(30);
   });
 });
 
@@ -571,5 +605,87 @@ describe.skipIf(!hasTestDb)("performance goals - database", () => {
       changedByManager: false,
     });
     expect(await db.auditLog.count({ where: { action: "UPDATE_BY_MANAGER" } })).toBe(0);
+  });
+
+  describe("v2-05 cycle limits", () => {
+    const setLimits = (data: { maxPerformanceGoals?: number | null; minGoalWeight?: number }) =>
+      db.cycle.update({ where: { id: cycleId }, data });
+
+    it("'Dodaj do planu' is refused once the plan holds the maximum; a draft is still allowed", async () => {
+      await setLimits({ maxPerformanceGoals: 2 });
+      const documentId = await ownDocument("A");
+      await createPerformanceGoal(db, as("A"), { documentId, mode: "PLAN", goal: planGoal() });
+      await createPerformanceGoal(db, as("A"), { documentId, mode: "PLAN", goal: planGoal() });
+
+      await expectCode(
+        createPerformanceGoal(db, as("A"), { documentId, mode: "PLAN", goal: planGoal() }),
+        "GOALS_MAX_REACHED",
+        409,
+      );
+      const draft = await createPerformanceGoal(db, as("A"), { documentId, mode: "DRAFT", goal: planGoal() });
+      expect(draft.state).toBe("SZKIC");
+      await expectCode(
+        updatePerformanceGoal(db, as("A"), { goalId: draft.id, mode: "PLAN", goal: planGoal() }),
+        "GOALS_MAX_REACHED",
+        409,
+      );
+      expect(await db.performanceGoal.count({ where: { documentId, state: "W_PLANIE" } })).toBe(2);
+    });
+
+    it("a goal already in the plan can still be edited at the maximum", async () => {
+      await setLimits({ maxPerformanceGoals: 1 });
+      const documentId = await ownDocument("A");
+      const planned = await createPerformanceGoal(db, as("A"), { documentId, mode: "PLAN", goal: planGoal() });
+      const edited = await updatePerformanceGoal(db, as("A"), {
+        goalId: planned.id,
+        mode: "PLAN",
+        goal: { ...planGoal(), title: "Edited in the plan" },
+      });
+      expect(edited).toMatchObject({ state: "W_PLANIE", title: "Edited in the plan" });
+    });
+
+    it("no maximum (null) means no limit", async () => {
+      const documentId = await ownDocument("A");
+      for (let n = 0; n < 3; n += 1) {
+        await createPerformanceGoal(db, as("A"), { documentId, mode: "PLAN", goal: planGoal() });
+      }
+      expect(await db.performanceGoal.count({ where: { documentId, state: "W_PLANIE" } })).toBe(3);
+    });
+
+    it("the server re-checks the minimum weight inside the transaction (WEIGHT_BELOW_MIN, 400)", async () => {
+      await setLimits({ minGoalWeight: 50 });
+      const documentId = await ownDocument("A");
+      await expectCode(
+        createPerformanceGoal(db, as("A"), { documentId, mode: "PLAN", goal: { ...planGoal(), weight: 40 } }),
+        "WEIGHT_BELOW_MIN",
+        400,
+      );
+      const draft = await createPerformanceGoal(db, as("A"), { documentId, mode: "DRAFT", goal: { ...planGoal(), weight: 40 } });
+      expect(draft.weight).toBe(40);
+      const planned = await createPerformanceGoal(db, as("A"), { documentId, mode: "PLAN", goal: { ...planGoal(), weight: 50 } });
+      expect(planned.state).toBe("W_PLANIE");
+    });
+
+    it("the form context carries the cycle's limits", async () => {
+      await setLimits({ maxPerformanceGoals: 4, minGoalWeight: 10 });
+      const context = await loadGoalFormContext(db, 2027);
+      expect(context).toMatchObject({ cycleYear: 2027, minGoalWeight: 10, maxGoalsInPlan: 4 });
+    });
+
+    it("the database refuses limits that make 100% unreachable or a maximum below the minimum", async () => {
+      await expect(db.cycle.update({ where: { id: cycleId }, data: { minPerformanceGoals: 3, minGoalWeight: 40 } })).rejects.toThrow();
+      await expect(db.cycle.update({ where: { id: cycleId }, data: { minPerformanceGoals: 2, maxPerformanceGoals: 1 } })).rejects.toThrow();
+      await expect(db.cycle.update({ where: { id: cycleId }, data: { minGoalWeight: 101 } })).rejects.toThrow();
+      // Weights are 1-100: 5 goals weigh at least 5%, so a required sum of 3% is unreachable even with no minimum.
+      await expect(
+        db.cycle.update({ where: { id: cycleId }, data: { minPerformanceGoals: 5, requiredWeightSum: 3 } }),
+      ).rejects.toThrow();
+      // No goal in the plan can never reach 100%.
+      await expect(db.cycle.update({ where: { id: cycleId }, data: { minPerformanceGoals: 0, maxPerformanceGoals: 0 } })).rejects.toThrow();
+      // An empty plan with a required sum of 0 is a valid configuration.
+      await expect(
+        db.cycle.update({ where: { id: cycleId }, data: { minPerformanceGoals: 0, requiredWeightSum: 0, maxPerformanceGoals: 0 } }),
+      ).resolves.toMatchObject({ maxPerformanceGoals: 0 });
+    });
   });
 });

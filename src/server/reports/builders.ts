@@ -60,7 +60,7 @@ export interface CompletenessReport {
   rows: CompletenessRow[];
 }
 
-/** Which RPT-02 check a closing condition belongs to; the goal-count rule of WF-C4 is not one. */
+/** Which RPT-02 check a closing condition belongs to; the goal-count rules (min / max) are not ones. */
 function issueOf(missing: MissingCondition): CompletenessIssue | null {
   switch (missing.key) {
     case "workflow.conditions.leadershipAcknowledged":
@@ -73,6 +73,8 @@ function issueOf(missing: MissingCondition): CompletenessIssue | null {
     case "workflow.conditions.minDevelopmentGoals":
       return "noDevelopmentGoal";
     case "workflow.conditions.minPerformanceGoals":
+    case "workflow.conditions.maxPerformanceGoals":
+    case "workflow.conditions.maxDevelopmentGoals":
       return null;
   }
 }

@@ -34,6 +34,7 @@ const CONTEXT: DevelopmentGoalContext = {
     { id: 11, namePl: "Obecna rola", nameEn: "Current role", isActive: true },
     { id: 12, namePl: "Stary obszar", nameEn: "Old area", isActive: false },
   ],
+  maxGoalsInPlan: null,
 };
 
 const FULL_GOAL = {
@@ -410,5 +411,32 @@ describe.skipIf(!hasTestDb)("development goals - database", () => {
     const ownerView = await loadDevelopmentGoals(db, as("A"), documentId, "OTWARTY");
     expect(ownerView.counters.changedByManager).toBe(1);
     expect(ownerView.goals[0]?.changedByManager).toBe(true);
+  });
+
+  it("[v2-05] 'Dodaj do planu' is refused once the plan holds the cycle's maximum; drafts stay allowed", async () => {
+    await db.cycle.update({ where: { id: cycleId }, data: { maxDevelopmentGoals: 1 } });
+    expect(await loadDevelopmentGoalContext(db, { id: cycleId, year: 2027 })).toMatchObject({ maxGoalsInPlan: 1 });
+    const documentId = await ownDocument("A");
+    const planned = await createDevelopmentGoal(db, as("A"), { documentId, mode: "PLAN", goal: planGoal() });
+
+    await expectCode(
+      createDevelopmentGoal(db, as("A"), { documentId, mode: "PLAN", goal: planGoal() }),
+      "GOALS_MAX_REACHED",
+      409,
+    );
+    const draft = await createDevelopmentGoal(db, as("A"), { documentId, mode: "DRAFT", goal: planGoal() });
+    await expectCode(
+      updateDevelopmentGoal(db, as("A"), { goalId: draft.id, mode: "PLAN", goal: planGoal() }),
+      "GOALS_MAX_REACHED",
+      409,
+    );
+    // The goal already in the plan keeps its place and can still be edited.
+    const edited = await updateDevelopmentGoal(db, as("A"), {
+      goalId: planned.id,
+      mode: "PLAN",
+      goal: { ...planGoal(), actionTitle: "Edited in the plan" },
+    });
+    expect(edited.state).toBe("W_PLANIE");
+    expect(await db.developmentGoal.count({ where: { documentId, state: "W_PLANIE" } })).toBe(1);
   });
 });

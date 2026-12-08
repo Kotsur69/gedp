@@ -286,7 +286,12 @@ export function planPerformanceRow(read: CellReader<PerformanceGoalField>, ctx: 
     (type) => type.isActive || type.code === DEFAULT_TARGET_TYPE_CODE || type.id === stored?.targetTypeId,
   );
   const mode = state === "W_PLANIE" ? "PLAN" : "DRAFT";
-  const parsed = performanceGoalSchema(mode, { cycleYear: ctx.cycle.year, targetTypes }).safeParse(input);
+  const parsed = performanceGoalSchema(mode, {
+    cycleYear: ctx.cycle.year,
+    targetTypes,
+    minGoalWeight: ctx.cycle.minGoalWeight,
+    maxGoalsInPlan: ctx.cycle.maxPerformanceGoals,
+  }).safeParse(input);
   if (!parsed.success) {
     reportSchemaIssues(goalIssues(parsed.error), (field) => P[PERFORMANCE_FORM_FIELDS[field]], issues, report);
   }
@@ -395,7 +400,7 @@ export function planDevelopmentRow(read: CellReader<DevelopmentGoalField>, ctx: 
     progress: progressFromPercent(progress ?? PROGRESS_MIN),
   };
   const mode = state === "W_PLANIE" ? "PLAN" : "DRAFT";
-  const context = { cycleYear: ctx.cycle.year, competencies, developmentAreas };
+  const context = { cycleYear: ctx.cycle.year, competencies, developmentAreas, maxGoalsInPlan: ctx.cycle.maxDevelopmentGoals };
   const parsed = developmentGoalSchema(mode, context).safeParse(input);
   if (!parsed.success) {
     reportSchemaIssues(developmentGoalIssues(parsed.error), (field) => D[DEVELOPMENT_FORM_FIELDS[field]], issues, report);

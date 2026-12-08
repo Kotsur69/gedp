@@ -32,6 +32,8 @@ const STALE_PAGE_CODES: ReadonlySet<DevelopmentGoalErrorCode> = new Set([
   "GOAL_CANCELLED",
   "DOCUMENT_ALREADY_SENT",
   "DOCUMENT_NOT_SENT",
+  // v2-05: the plan filled up elsewhere (another tab, HR lowered the maximum): show the hint.
+  "GOALS_MAX_REACHED",
 ]);
 
 function failure(error: unknown, step: string): DevelopmentGoalActionResult {

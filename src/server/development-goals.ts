@@ -15,7 +15,7 @@ import {
   type DevelopmentGoalState,
   type GoalSaveMode,
 } from "@/domain/development-goal";
-import { progressFromPercent, progressToPercent } from "@/domain/performance-goal";
+import { isPlanFull, progressFromPercent, progressToPercent, type CycleGoalLimits } from "@/domain/performance-goal";
 import {
   HR_CORRECTION_AUDIT_ACTION,
   parseHrCorrectionReason,
@@ -44,6 +44,8 @@ import { ForbiddenError, NotFoundError, requireDocumentPermission, type Viewer }
 // write -> audit row in the same transaction.
 //
 // - create / update: DRAFT keeps the goal SZKIC, PLAN validates every field and sets W_PLANIE.
+//   v2-05: a goal entering the plan is refused once the plan holds the cycle's maximum
+//   (GOALS_MAX_REACHED), read from the cycle row the document lock holds FOR SHARE.
 // - delete: only while the document has never been sent; afterwards "Anuluj cel" (ANULOWANY).
 // - the catalogue (competency, development area) is read from the document's own cycle inside the
 //   transaction; only active entries are accepted (G3-20).
@@ -79,7 +81,8 @@ export type DevelopmentGoalStateErrorCode =
   | "GOAL_CANCELLED"
   | "DOCUMENT_ALREADY_SENT"
   | "DOCUMENT_NOT_SENT"
-  | "TOO_MANY_GOALS";
+  | "TOO_MANY_GOALS"
+  | "GOALS_MAX_REACHED";
 
 export type DevelopmentGoalErrorCode =
   | DevelopmentGoalInputErrorCode
@@ -96,6 +99,7 @@ const STATE_ERROR_CODES: ReadonlySet<DevelopmentGoalErrorCode> = new Set<Develop
   "DOCUMENT_ALREADY_SENT",
   "DOCUMENT_NOT_SENT",
   "TOO_MANY_GOALS",
+  "GOALS_MAX_REACHED",
 ]);
 
 export class DevelopmentGoalError extends Error {
@@ -191,23 +195,34 @@ const stateFor = (mode: GoalSaveMode): DevelopmentGoalState => (mode === "PLAN" 
 // Reading
 // ---------------------------------------------------------------------------
 
-export type CatalogReader = Pick<PrismaClient, "competency" | "developmentArea">;
+export type CatalogReader = Pick<PrismaClient, "competency" | "developmentArea" | "cycle">;
 
 const catalogSelect = { id: true, namePl: true, nameEn: true, isActive: true } as const;
 
+type Catalog = Pick<DevelopmentGoalContext, "competencies" | "developmentAreas">;
+
+async function loadCatalog(db: Pick<CatalogReader, "competency" | "developmentArea">, cycleId: number): Promise<Catalog> {
+  const [competencies, developmentAreas] = await Promise.all([
+    db.competency.findMany({ where: { cycleId }, select: catalogSelect, orderBy: { id: "asc" } }),
+    db.developmentArea.findMany({ where: { cycleId }, select: catalogSelect, orderBy: { id: "asc" } }),
+  ]);
+  return { competencies, developmentAreas };
+}
+
 /**
  * Competencies and development areas of one cycle (G3-20), active and inactive: the form offers
- * only the active ones, and an inactive one still names the competency of an older goal.
+ * only the active ones, and an inactive one still names the competency of an older goal. Plus the
+ * cycle's v2-05 maximum of goals in the plan.
  */
 export async function loadDevelopmentGoalContext(
   db: CatalogReader,
   cycle: { id: number; year: number },
 ): Promise<DevelopmentGoalContext> {
-  const [competencies, developmentAreas] = await Promise.all([
-    db.competency.findMany({ where: { cycleId: cycle.id }, select: catalogSelect, orderBy: { id: "asc" } }),
-    db.developmentArea.findMany({ where: { cycleId: cycle.id }, select: catalogSelect, orderBy: { id: "asc" } }),
+  const [catalog, limits] = await Promise.all([
+    loadCatalog(db, cycle.id),
+    db.cycle.findUniqueOrThrow({ where: { id: cycle.id }, select: { maxDevelopmentGoals: true } }),
   ]);
-  return { cycleYear: cycle.year, competencies, developmentAreas };
+  return { cycleYear: cycle.year, ...catalog, maxGoalsInPlan: limits.maxDevelopmentGoals };
 }
 
 export type DevelopmentGoalReader = Pick<
@@ -301,11 +316,19 @@ async function lockGoal<D>(
 
 const lockEditableGoal = (tx: Tx, viewer: Viewer, goalId: number) => lockGoal(tx, viewer, goalId, lockEditableDocument);
 
-function contextFor(
-  tx: Tx,
-  document: Pick<LockedGoalDocument, "cycleId" | "cycleYear">,
-): Promise<DevelopmentGoalContext> {
-  return loadDevelopmentGoalContext(tx, { id: document.cycleId, year: document.cycleYear });
+type DocumentInCycle = Pick<LockedGoalDocument, "cycleId" | "cycleYear" | "limits">;
+
+/** Inside a write: the catalogue of the document's cycle and the limits read with the lock. */
+async function contextFor(tx: Tx, document: DocumentInCycle): Promise<DevelopmentGoalContext> {
+  const catalog = await loadCatalog(tx, document.cycleId);
+  return { cycleYear: document.cycleYear, ...catalog, maxGoalsInPlan: document.limits.maxDevelopmentGoals };
+}
+
+/** v2-05: "Dodaj do planu" for a goal not yet in the plan, refused once the plan holds the maximum. */
+async function assertPlanHasRoom(tx: Tx, documentId: number, limits: CycleGoalLimits): Promise<void> {
+  if (limits.maxDevelopmentGoals === null) return;
+  const inPlan = await tx.developmentGoal.count({ where: { documentId, state: "W_PLANIE" } });
+  if (isPlanFull(inPlan, limits.maxDevelopmentGoals)) throw new DevelopmentGoalError("GOALS_MAX_REACHED");
 }
 
 function goalColumns(data: DevelopmentGoalData, state: DevelopmentGoalState, previousPercent?: number) {
@@ -337,6 +360,7 @@ export async function createDevelopmentGoal(
       throw new DevelopmentGoalError("TOO_MANY_GOALS");
     }
     const data = parseGoal(mode, goal, await contextFor(tx, document));
+    if (mode === "PLAN") await assertPlanHasRoom(tx, documentId, document.limits);
     const created = toView(
       await tx.developmentGoal.create({
         data: { documentId, ...goalColumns(data, stateFor(mode)) },
@@ -373,6 +397,8 @@ export async function updateDevelopmentGoal(
 
     const saveMode: GoalSaveMode = before.state === "W_PLANIE" ? "PLAN" : mode;
     const data = parseGoal(saveMode, goal, await contextFor(tx, document));
+    // A goal already in the plan keeps its place; only a draft entering the plan needs room.
+    if (saveMode === "PLAN" && before.state !== "W_PLANIE") await assertPlanHasRoom(tx, row.documentId, document.limits);
     const state = stateFor(saveMode);
     // Unchanged goal: no write and no audit row, so repeated saves cannot grow audit_log.
     if (JSON.stringify(snapshot({ ...data, state })) === JSON.stringify(snapshot(before))) return before;
@@ -436,7 +462,7 @@ export async function correctDevelopmentGoalAsHr(
 }
 
 interface ContentEditor {
-  lockDocument: DocumentLocker<Pick<LockedGoalDocument, "cycleId" | "cycleYear">>;
+  lockDocument: DocumentLocker<DocumentInCycle>;
   auditAction: string;
   /** WF-04 sets "Zmieniony przez N+1"; HR-07 leaves the flag as it is. */
   marksChangedByManager: boolean;

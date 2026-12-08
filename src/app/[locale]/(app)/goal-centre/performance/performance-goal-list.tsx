@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { GoalProgressSelect } from "@/components/goals/goal-progress-select";
 import { CopyIcon, PencilIcon, PlusIcon, TrashIcon } from "@/components/shell/icons";
-import type { PerformanceGoalContext } from "@/domain/performance-goal";
+import { countInPlan, isPlanFull, type PerformanceGoalContext } from "@/domain/performance-goal";
 import type { Locale } from "@/i18n/config";
 import { StateBadges } from "../development/goal-summary";
 import { CopyGoalsDialog } from "./copy-goals-dialog";
@@ -43,6 +43,9 @@ export function PerformanceGoalList({ goals, context, documentId, canChange, was
   const [target, setTarget] = useState<DialogTarget | null>(null);
   const [isCopyOpen, setIsCopyOpen] = useState(false);
   const mayAdd = canChange && documentId !== null;
+  // v2-05: "+" still opens a new goal (a draft is allowed); the line beside it says why it cannot
+  // go into the plan.
+  const isPlanAtMax = isPlanFull(countInPlan(goals), context.maxGoalsInPlan);
 
   // The browser returns focus to the button that opened the window. When that card is gone
   // (deleted: the refreshed list arrives after the window has closed), focus would fall to the page
@@ -89,7 +92,7 @@ export function PerformanceGoalList({ goals, context, documentId, canChange, was
         </ul>
       )}
       {mayAdd && (
-        <div className={`flex gap-3 ${goals.length > 0 ? "mt-6" : ""}`}>
+        <div className={`flex flex-wrap items-center gap-3 ${goals.length > 0 ? "mt-6" : ""}`}>
           {goals.length === 0 && <span className="sr-only">{t("empty")}</span>}
           <BrandIconButton label={t("addGoal")} onClick={() => setTarget({ kind: "create" })}>
             <PlusIcon className="size-6" />
@@ -97,6 +100,9 @@ export function PerformanceGoalList({ goals, context, documentId, canChange, was
           <BrandIconButton label={t("copyGoals")} onClick={() => setIsCopyOpen(true)}>
             <CopyIcon className="size-5" />
           </BrandIconButton>
+          {isPlanAtMax && (
+            <p className="max-w-md text-sm text-ink-soft">{t("planFull", { max: context.maxGoalsInPlan ?? 0 })}</p>
+          )}
         </div>
       )}
       <PerformanceGoalDialog

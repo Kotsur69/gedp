@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { CLOSING_SECTION_TOTALS } from "@/domain/closing-conditions";
+import { closingSectionTotals } from "@/domain/closing-conditions";
 import { createTestDb, hasTestDb, insertPeople, resetTestDb } from "../../tests/setup/db-client";
 import { HIERARCHY_TX_OPTIONS, rebuildHierarchy } from "./hierarchy";
 import { scopedEmployeesWhere, type Viewer } from "./permissions";
@@ -14,7 +14,15 @@ import {
   type TeamMember,
 } from "./team";
 
-const { groupGoals: GROUP_TOTAL, goals: GOALS_TOTAL } = CLOSING_SECTION_TOTALS;
+// Cycle rules of the summarizeDocuments fixtures: no maximums, so 3 + 3 checks (v2-04).
+const RULES = {
+  minPerformanceGoals: 1,
+  requiredWeightSum: 100,
+  minDevelopmentGoals: 1,
+  maxPerformanceGoals: null,
+  maxDevelopmentGoals: null,
+};
+const { groupGoals: GROUP_TOTAL, goals: GOALS_TOTAL } = closingSectionTotals(RULES);
 const ALL_MET = { groupGoals: { met: GROUP_TOTAL, total: GROUP_TOTAL }, goals: { met: GOALS_TOTAL, total: GOALS_TOTAL } };
 const NONE_MET = { groupGoals: { met: 0, total: GROUP_TOTAL }, goals: { met: 0, total: GOALS_TOTAL } };
 
@@ -93,7 +101,7 @@ describe("summarizeDocuments", () => {
   const T1 = new Date("2027-01-12T08:00:00Z");
   const T2 = new Date("2027-01-15T08:00:00Z");
   const rows: CompletionRows = {
-    rules: { minPerformanceGoals: 1, requiredWeightSum: 100, minDevelopmentGoals: 1 },
+    rules: RULES,
     templates: [
       { id: 1, type: "PRZYWODZTWO" },
       { id: 2, type: "WARTOSCI" },

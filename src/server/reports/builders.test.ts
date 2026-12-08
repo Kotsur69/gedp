@@ -57,7 +57,13 @@ describe("[RPT-01] buildStatusReport", () => {
 
 describe("[RPT-02] buildCompletenessReport", () => {
   const completion: CompletionRows = {
-    rules: { minPerformanceGoals: 1, requiredWeightSum: 100, minDevelopmentGoals: 1 },
+    rules: {
+      minPerformanceGoals: 1,
+      requiredWeightSum: 100,
+      minDevelopmentGoals: 1,
+      maxPerformanceGoals: null,
+      maxDevelopmentGoals: null,
+    },
     templates: [
       { id: 1, type: "PRZYWODZTWO" },
       { id: 2, type: "WARTOSCI" },

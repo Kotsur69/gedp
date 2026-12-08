@@ -36,6 +36,9 @@
       "id": 1,
       "year": 2027,
       "status": "OTWARTY",
+      "maxPerformanceGoals": null,
+      "maxDevelopmentGoals": null,
+      "minGoalWeight": 0,
       "targetTypes": [
         {
           "id": 1,
@@ -109,6 +112,9 @@
       "id": 2,
       "year": 2026,
       "status": "ZAMKNIETY",
+      "maxPerformanceGoals": null,
+      "maxDevelopmentGoals": null,
+      "minGoalWeight": 0,
       "targetTypes": [],
       "competencies": [],
       "developmentAreas": [],

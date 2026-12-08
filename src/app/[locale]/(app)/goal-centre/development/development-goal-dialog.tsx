@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState, useTransition, type ReactNode, type RefObject, type SyntheticEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { CorrectionReasonField } from "@/components/goals/correction-reason-field";
+import { GoalActionButton } from "@/components/goals/goal-action-button";
 import {
   developmentGoalFieldErrors,
   developmentGoalSchema,
   type DevelopmentGoalContext,
   type GoalSaveMode,
 } from "@/domain/development-goal";
+import { countInPlan, isPlanFull } from "@/domain/performance-goal";
 import {
   isHrCorrectionReasonErrorCode,
   parseHrCorrectionReason,
@@ -50,6 +52,7 @@ const TITLE_ID = "development-goal-dialog-title";
 const ERROR_ID = "development-goal-dialog-error";
 const CONFIRM_NO_ID = "development-goal-dialog-no";
 const REASON_ID = "development-goal-dialog-reason";
+const PLAN_HINT_ID = "development-goal-dialog-plan-hint";
 
 /** Asked on Escape; returns true when the body handled it (unsaved edits -> discard question). */
 type CancelRequest = () => boolean;
@@ -131,6 +134,10 @@ function DialogBody(props: BodyProps) {
   const locale = useLocale() as Locale;
   const goal = target.kind === "create" ? null : (goals.find((candidate) => candidate.id === target.goalId) ?? null);
   const [mode, setMode] = useState<Mode>(target.kind === "create" ? "edit" : target.kind);
+  // v2-05: a goal not yet in the plan cannot enter a plan holding the cycle's maximum (the server
+  // refuses it too). The validator and HR never add to the plan.
+  const isPlanAtMax =
+    goal?.state !== "W_PLANIE" && editor === "owner" && isPlanFull(countInPlan(goals), context.maxGoalsInPlan);
   const [initialValues, setInitialValues] = useState(() => toFormValues(goal));
   const [values, setValues] = useState<GoalFormValues>(initialValues);
   const [fieldErrors, setFieldErrors] = useState<GoalFieldErrors>({});
@@ -200,6 +207,8 @@ function DialogBody(props: BodyProps) {
 
   const handleSave = (requested: GoalSaveMode) => {
     if (documentId === null || isPending) return;
+    // The hint next to the button already says why; a press changes nothing.
+    if (requested === "PLAN" && isPlanAtMax) return;
     // A goal already in the plan stays there, so its save is checked like "Dodaj do planu".
     const saveMode: GoalSaveMode = goal?.state === "W_PLANIE" ? "PLAN" : requested;
     const payload = toPayload(values);
@@ -319,6 +328,11 @@ function DialogBody(props: BodyProps) {
       </div>
 
       <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-line px-6 py-4 sm:px-8">
+        {mode === "edit" && mayAddToPlan && isPlanAtMax && (
+          <p id={PLAN_HINT_ID} className="mr-auto max-w-sm text-sm text-ink-soft">
+            {t("planFull", { max: context.maxGoalsInPlan ?? 0 })}
+          </p>
+        )}
         {mode === "view" && (
           <>
             {mayChange && wasSent && !isContentOnly && (
@@ -345,9 +359,14 @@ function DialogBody(props: BodyProps) {
               {isPending ? t("saving") : tCentre("saveAndClose")}
             </ActionButton>
             {mayAddToPlan && (
-              <ActionButton onClick={() => handleSave("PLAN")} isBusy={isPending}>
+              <GoalActionButton
+                onClick={() => handleSave("PLAN")}
+                isBusy={isPending}
+                isDisabled={isPlanAtMax}
+                describedBy={isPlanAtMax ? PLAN_HINT_ID : undefined}
+              >
                 {tCentre("addToPlan")}
-              </ActionButton>
+              </GoalActionButton>
             )}
           </>
         )}
@@ -376,6 +395,7 @@ const ACTION_ERROR_KEYS = [
   "DOCUMENT_ALREADY_SENT",
   "DOCUMENT_NOT_SENT",
   "TOO_MANY_GOALS",
+  "GOALS_MAX_REACHED",
   "INVALID_INPUT",
   "FORBIDDEN",
   "FAILED",

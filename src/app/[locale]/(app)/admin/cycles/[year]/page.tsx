@@ -124,6 +124,9 @@ async function GuardedCycle({ params }: CyclePageProps) {
                 minPerformanceGoals: config.minPerformanceGoals,
                 requiredWeightSum: config.requiredWeightSum,
                 minDevelopmentGoals: config.minDevelopmentGoals,
+                maxPerformanceGoals: config.maxPerformanceGoals,
+                maxDevelopmentGoals: config.maxDevelopmentGoals,
+                minGoalWeight: config.minGoalWeight,
               }}
               isEditable={config.isEditable}
               canChangeYear={config.canChangeYear}

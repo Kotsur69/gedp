@@ -92,6 +92,9 @@ export async function loadGoalsSnapshot(
       id: true,
       year: true,
       status: true,
+      maxPerformanceGoals: true,
+      maxDevelopmentGoals: true,
+      minGoalWeight: true,
       targetTypes: {
         orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
         select: { id: true, code: true, namePl: true, nameEn: true, isNumeric: true, isActive: true },

@@ -55,6 +55,10 @@ const WORLD = {
       id: 1,
       year: YEAR,
       status: "OTWARTY",
+      // v2-05: no limits here; goals.test.ts sets them on a copy of this world.
+      maxPerformanceGoals: null,
+      maxDevelopmentGoals: null,
+      minGoalWeight: 0,
       targetTypes: [
         { id: 1, code: "TEKST", namePl: "Tekst", nameEn: "Text", isNumeric: false, isActive: true },
         { id: 2, code: "LICZBA", namePl: "Liczba", nameEn: "Number", isNumeric: true, isActive: true },
@@ -75,7 +79,18 @@ const WORLD = {
       ],
     },
     // Last year's cycle is closed: the forms do not change it, and neither does the import.
-    { id: 2, year: YEAR - 1, status: "ZAMKNIETY", targetTypes: [], competencies: [], developmentAreas: [], groupGoalTemplates: [] },
+    {
+      id: 2,
+      year: YEAR - 1,
+      status: "ZAMKNIETY",
+      maxPerformanceGoals: null,
+      maxDevelopmentGoals: null,
+      minGoalWeight: 0,
+      targetTypes: [],
+      competencies: [],
+      developmentAreas: [],
+      groupGoalTemplates: [],
+    },
   ],
   documents: [
     {

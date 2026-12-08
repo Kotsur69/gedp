@@ -6,6 +6,7 @@ import {
   DEFAULT_TARGET_TYPE_CODE,
   GOAL_SAVE_MODES,
   goalIssues,
+  isPlanFull,
   performanceGoalCounters,
   performanceGoalSchema,
   progressFromPercent,
@@ -14,6 +15,7 @@ import {
   type GoalInputErrorCode,
   type GoalProgress,
   type GoalSaveMode,
+  type CycleGoalLimits,
   type PerformanceGoalContext,
   type PerformanceGoalCounters,
   type PerformanceGoalData,
@@ -46,7 +48,9 @@ import { ForbiddenError, NotFoundError, requireDocumentPermission, type Viewer }
 // write -> audit row in the same transaction.
 //
 // - create / update: DRAFT keeps the goal SZKIC (partial data), PLAN validates every field and sets
-//   W_PLANIE ("Dodaj do planu").
+//   W_PLANIE ("Dodaj do planu"). v2-05: PLAN refuses a weight below the cycle's minimum
+//   (WEIGHT_BELOW_MIN), and a goal entering the plan is refused once the plan holds the cycle's
+//   maximum (GOALS_MAX_REACHED). Both read the cycle row the document lock holds FOR SHARE.
 // - delete: only while the document has never been sent (G2-25). Once sent, N+1 has seen the plan,
 //   so a goal can only be cancelled.
 // - cancel ("Anuluj cel"): only after the document has been sent; the goal stays as ANULOWANY.
@@ -90,6 +94,7 @@ export type GoalStateErrorCode =
   | "DOCUMENT_ALREADY_SENT"
   | "DOCUMENT_NOT_SENT"
   | "TOO_MANY_GOALS"
+  | "GOALS_MAX_REACHED"
   | "DEFAULT_TARGET_TYPE_MISSING"
   | "NOTHING_TO_COPY";
 
@@ -105,6 +110,7 @@ const STATE_ERROR_CODES: ReadonlySet<PerformanceGoalErrorCode> = new Set<GoalSta
   "DOCUMENT_ALREADY_SENT",
   "DOCUMENT_NOT_SENT",
   "TOO_MANY_GOALS",
+  "GOALS_MAX_REACHED",
   "DEFAULT_TARGET_TYPE_MISSING",
   "NOTHING_TO_COPY",
 ]);
@@ -279,24 +285,30 @@ const targetTypeOrder: Prisma.TargetTypeOrderByWithRelationInput[] = [{ sortOrde
 const targetTypeOptionSelect = { id: true, code: true, namePl: true, nameEn: true, isNumeric: true } as const;
 
 /**
- * Form context for a document: cycle year and selectable target types (same data the server uses).
- * Target types belong to a cycle (HR-05); the year is unique, so it names the cycle.
+ * Form context for a document: cycle year, selectable target types and the v2-05 limits (same data
+ * the server uses). Target types belong to a cycle (HR-05); the year is unique, so it names the cycle.
  * `keepTypeIds`: types the document's goals already use, kept even if HR has deactivated them.
  */
 export async function loadGoalFormContext(
-  db: Pick<PrismaClient, "targetType">,
+  db: Pick<PrismaClient, "targetType" | "cycle">,
   cycleYear: number,
   keepTypeIds: readonly number[] = [],
 ): Promise<PerformanceGoalContext> {
-  const targetTypes = await db.targetType.findMany({
-    where: {
-      cycle: { year: cycleYear },
-      OR: [{ isActive: true }, { code: DEFAULT_TARGET_TYPE_CODE }, { id: { in: [...keepTypeIds] } }],
-    },
-    select: targetTypeOptionSelect,
-    orderBy: targetTypeOrder,
-  });
-  return { cycleYear, targetTypes };
+  const [targetTypes, cycle] = await Promise.all([
+    db.targetType.findMany({
+      where: {
+        cycle: { year: cycleYear },
+        OR: [{ isActive: true }, { code: DEFAULT_TARGET_TYPE_CODE }, { id: { in: [...keepTypeIds] } }],
+      },
+      select: targetTypeOptionSelect,
+      orderBy: targetTypeOrder,
+    }),
+    db.cycle.findUniqueOrThrow({
+      where: { year: cycleYear },
+      select: { minGoalWeight: true, maxPerformanceGoals: true },
+    }),
+  ]);
+  return { cycleYear, targetTypes, minGoalWeight: cycle.minGoalWeight, maxGoalsInPlan: cycle.maxPerformanceGoals };
 }
 
 // ---------------------------------------------------------------------------
@@ -362,6 +374,26 @@ async function loadTargetTypes(tx: Tx, cycleId: number, keepTypeId: number | nul
   });
 }
 
+/** The schema context inside a write: the locked cycle's year and limits, the cycle's target types. */
+function writeContext(
+  document: { cycleYear: number; limits: CycleGoalLimits },
+  targetTypes: readonly TargetTypeOption[],
+): PerformanceGoalContext {
+  return {
+    cycleYear: document.cycleYear,
+    targetTypes,
+    minGoalWeight: document.limits.minGoalWeight,
+    maxGoalsInPlan: document.limits.maxPerformanceGoals,
+  };
+}
+
+/** v2-05: "Dodaj do planu" for a goal not yet in the plan, refused once the plan holds the maximum. */
+async function assertPlanHasRoom(tx: Tx, documentId: number, limits: CycleGoalLimits): Promise<void> {
+  if (limits.maxPerformanceGoals === null) return;
+  const inPlan = await tx.performanceGoal.count({ where: { documentId, state: "W_PLANIE" } });
+  if (isPlanFull(inPlan, limits.maxPerformanceGoals)) throw new PerformanceGoalError("GOALS_MAX_REACHED");
+}
+
 function parseWithTypes(mode: GoalSaveMode, goal: unknown, context: PerformanceGoalContext): PerformanceGoalData {
   const data = parseGoal(mode, goal, context);
   // The schema falls back to "Tekst"; no type here means the target_type seed is missing.
@@ -394,11 +426,12 @@ export async function createPerformanceGoal(
   parseGoal(mode, goal);
 
   return db.$transaction(async (tx) => {
-    const { cycleId, cycleYear } = await lockEditableDocument(tx, viewer, documentId);
+    const document = await lockEditableDocument(tx, viewer, documentId);
     if ((await tx.performanceGoal.count({ where: { documentId } })) >= MAX_GOALS_PER_DOCUMENT) {
       throw new PerformanceGoalError("TOO_MANY_GOALS");
     }
-    const data = parseWithTypes(mode, goal, { cycleYear, targetTypes: await loadTargetTypes(tx, cycleId, null) });
+    const data = parseWithTypes(mode, goal, writeContext(document, await loadTargetTypes(tx, document.cycleId, null)));
+    if (mode === "PLAN") await assertPlanHasRoom(tx, documentId, document.limits);
     const row = await tx.performanceGoal.create({
       data: { documentId, ...goalColumns(data, mode) },
       select: goalSelect,
@@ -435,7 +468,9 @@ export async function updatePerformanceGoal(
 
     const saveMode: GoalSaveMode = before.state === "W_PLANIE" ? "PLAN" : mode;
     const targetTypes = await loadTargetTypes(tx, document.cycleId, before.targetTypeId);
-    const data = parseWithTypes(saveMode, goal, { cycleYear: document.cycleYear, targetTypes });
+    const data = parseWithTypes(saveMode, goal, writeContext(document, targetTypes));
+    // A goal already in the plan keeps its place; only a draft entering the plan needs room.
+    if (saveMode === "PLAN" && before.state !== "W_PLANIE") await assertPlanHasRoom(tx, row.documentId, document.limits);
     // Unchanged goal: no write and no audit row, so repeated saves cannot grow audit_log.
     const unchanged =
       JSON.stringify(snapshot({ ...data, state: stateFor(saveMode) })) === JSON.stringify(snapshot(before));
@@ -501,7 +536,7 @@ export async function correctPerformanceGoalAsHr(
 }
 
 interface ContentEditor {
-  lockDocument: DocumentLocker<{ cycleId: number; cycleYear: number }>;
+  lockDocument: DocumentLocker<{ cycleId: number; cycleYear: number; limits: CycleGoalLimits }>;
   auditAction: string;
   /** WF-04 sets "Zmieniony przez N+1"; HR-07 leaves the flag as it is. */
   marksChangedByManager: boolean;
@@ -527,7 +562,7 @@ async function updateGoalContent(
 
     const saveMode: GoalSaveMode = before.state === "W_PLANIE" ? "PLAN" : "DRAFT";
     const targetTypes = await loadTargetTypes(tx, document.cycleId, before.targetTypeId);
-    const data = parseWithTypes(saveMode, goal, { cycleYear: document.cycleYear, targetTypes });
+    const data = parseWithTypes(saveMode, goal, writeContext(document, targetTypes));
     // Unchanged goal: no write, no flag and no audit row.
     if (JSON.stringify(snapshot({ ...data, state: before.state })) === JSON.stringify(snapshot(before))) return before;
 

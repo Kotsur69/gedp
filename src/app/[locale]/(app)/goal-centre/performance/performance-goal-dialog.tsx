@@ -20,7 +20,7 @@ import {
   type GoalEditor,
   type HrCorrectionReasonErrorCode,
 } from "@/domain/hr-correction";
-import type { GoalSaveMode, PerformanceGoalContext } from "@/domain/performance-goal";
+import { countInPlan, isPlanFull, type GoalSaveMode, type PerformanceGoalContext } from "@/domain/performance-goal";
 import { StateBadges } from "../development/goal-summary";
 import {
   cancelPerformanceGoalAction,
@@ -147,6 +147,10 @@ function DialogBody(props: BodyProps) {
   const goal = target.kind === "create" ? null : (goals.find((candidate) => candidate.id === target.goalId) ?? null);
   const [mode, setMode] = useState<Mode>(target.kind === "create" ? "edit" : target.kind);
   const form = useGoalForm(goal, goals, context);
+  // v2-05: a goal not yet in the plan cannot enter a plan holding the cycle's maximum (the server
+  // refuses it too). The validator and HR never add to the plan.
+  const isPlanAtMax =
+    goal?.state !== "W_PLANIE" && editor === "owner" && isPlanFull(countInPlan(goals), context.maxGoalsInPlan);
   const [actionError, setActionError] = useState<PerformanceGoalActionErrorCode | null>(null);
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState<HrCorrectionReasonErrorCode | null>(null);
@@ -216,6 +220,8 @@ function DialogBody(props: BodyProps) {
 
   const handleSave = (requested: GoalSaveMode) => {
     if (documentId === null || isPending) return;
+    // The hint next to the button already says why; a press changes nothing.
+    if (requested === "PLAN" && isPlanAtMax) return;
     // A goal already in the plan stays there, so its save is checked like "Dodaj do planu".
     const saveMode: GoalSaveMode = goal?.state === "W_PLANIE" ? "PLAN" : requested;
     const firstInvalid = form.checkSave(saveMode);
@@ -277,7 +283,9 @@ function DialogBody(props: BodyProps) {
   // The validator and HR only change content: no "Dodaj do planu", no "Anuluj cel".
   const isContentOnly = editor !== "owner";
   const mayAddToPlan = !isInPlan && !isContentOnly;
-  const showPlanHint = mode === "edit" && mayAddToPlan && !form.canAddToPlan;
+  const canAddToPlan = form.canAddToPlan && !isPlanAtMax;
+  const showPlanHint = mode === "edit" && mayAddToPlan && !canAddToPlan;
+  const planHint = isPlanAtMax ? t("planFull", { max: context.maxGoalsInPlan ?? 0 }) : t("addToPlanBlocked");
   const confirmText = {
     confirmDelete: tCentre("deleteConfirm"),
     confirmCancel: tCentre("cancelConfirm"),
@@ -343,7 +351,7 @@ function DialogBody(props: BodyProps) {
       <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-line px-6 py-4 sm:px-8">
         {showPlanHint && (
           <p id={PLAN_HINT_ID} className="mr-auto max-w-sm text-sm text-ink-soft">
-            {t("addToPlanBlocked")}
+            {planHint}
           </p>
         )}
         {mode === "view" && (
@@ -376,7 +384,7 @@ function DialogBody(props: BodyProps) {
               <GoalActionButton
                 onClick={() => handleSave("PLAN")}
                 isBusy={isPending}
-                isDisabled={!form.canAddToPlan}
+                isDisabled={!canAddToPlan}
                 describedBy={showPlanHint ? PLAN_HINT_ID : undefined}
               >
                 {tCentre("addToPlan")}
@@ -415,6 +423,7 @@ const ACTION_ERROR_KEYS = [
   "DOCUMENT_ALREADY_SENT",
   "DOCUMENT_NOT_SENT",
   "TOO_MANY_GOALS",
+  "GOALS_MAX_REACHED",
   "NOTHING_TO_COPY",
   "DEFAULT_TARGET_TYPE_MISSING",
   "INVALID_INPUT",

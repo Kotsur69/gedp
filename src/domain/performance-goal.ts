@@ -10,8 +10,9 @@ import { z } from "zod";
 //   without a title cannot be told apart in the list]. Every value that IS given must be valid.
 // - PLAN ("Dodaj do planu"): every field required and valid; the goal becomes W_PLANIE.
 //
-// Context-dependent rules (due date inside the cycle year, numeric target for numeric target types)
-// need the cycle and the target_type table. Without a context the schema checks everything else;
+// Context-dependent rules (due date inside the cycle year, numeric target for numeric target types,
+// v2-05: a weight in the plan of at least the cycle's minimum) need the cycle and the target_type
+// table. Without a context the schema checks everything else;
 // the server uses that to refuse a bad payload before touching the database, then parses again
 // with the context inside the write transaction. The form always passes the context.
 //
@@ -66,6 +67,7 @@ export const PERFORMANCE_GOAL_ERROR_CODES = [
   "TARGET_NOT_NUMBER",
   "WEIGHT_REQUIRED",
   "WEIGHT_INVALID",
+  "WEIGHT_BELOW_MIN",
 ] as const;
 export type GoalInputErrorCode = (typeof PERFORMANCE_GOAL_ERROR_CODES)[number];
 
@@ -82,6 +84,39 @@ export interface PerformanceGoalContext {
   cycleYear: number;
   /** Selectable target types (active ones, plus the goal's current type when editing). */
   targetTypes: readonly TargetTypeOption[];
+  /** v2-05: cycle.min_goal_weight; 0 = no minimum beyond GOAL_WEIGHT_MIN. PLAN mode only. */
+  minGoalWeight: number;
+  /** v2-05: cycle.max_performance_goals; null = no limit. Checked by isPlanFull, not by the schema. */
+  maxGoalsInPlan: number | null;
+}
+
+// ---------------------------------------------------------------------------
+// Per-cycle plan limits (v2-05, decision D8)
+// ---------------------------------------------------------------------------
+
+/** The goal limits HR sets per cycle (cycle.max_*_goals, cycle.min_goal_weight). */
+export interface CycleGoalLimits {
+  /** Null = no limit. */
+  maxPerformanceGoals: number | null;
+  /** Null = no limit. */
+  maxDevelopmentGoals: number | null;
+  /** 0 = no minimum beyond GOAL_WEIGHT_MIN. */
+  minGoalWeight: number;
+}
+
+/** The smallest weight a goal in the plan may have: the cycle's minimum, never below 1. */
+export function minPlanWeight(minGoalWeight: number): number {
+  return Math.max(GOAL_WEIGHT_MIN, minGoalWeight);
+}
+
+/** True when the plan already holds `maxGoalsInPlan` goals, so "Dodaj do planu" must refuse. */
+export function isPlanFull(goalsInPlan: number, maxGoalsInPlan: number | null): boolean {
+  return maxGoalsInPlan !== null && goalsInPlan >= maxGoalsInPlan;
+}
+
+/** Goals in the plan (W_PLANIE), the number the v2-05 maximum applies to. */
+export function countInPlan(goals: readonly { state: PerformanceGoalState }[]): number {
+  return goals.filter((goal) => goal.state === "W_PLANIE").length;
 }
 
 /** Validated goal fields, ready to store. Null = not filled in (drafts only). */
@@ -197,6 +232,16 @@ function effectiveTargetType(goal: GoalShape, context: PerformanceGoalContext): 
   return context.targetTypes.find((t) => t.id === goal.targetTypeId);
 }
 
+const isValidWeight = (weight: number | null): weight is number =>
+  weight !== null && Number.isInteger(weight) && weight >= GOAL_WEIGHT_MIN && weight <= GOAL_WEIGHT_MAX;
+
+/** v2-05: in the plan, a weight is at least the cycle's minimum (a draft may hold any valid weight). */
+function checkPlanWeight(goal: GoalShape, mode: GoalSaveMode, context: PerformanceGoalContext, report: IssueSink): void {
+  // zod still runs refinements after a field check failed: an invalid weight already has WEIGHT_INVALID.
+  if (mode !== "PLAN" || !isValidWeight(goal.weight)) return;
+  if (goal.weight < minPlanWeight(context.minGoalWeight)) report("weight", "WEIGHT_BELOW_MIN");
+}
+
 function checkRequired(goal: GoalShape, mode: GoalSaveMode, report: IssueSink): void {
   if (goal.title === null) report("title", "TITLE_REQUIRED");
   if (mode === "DRAFT") return;
@@ -236,7 +281,9 @@ export function performanceGoalSchema(mode: GoalSaveMode, context?: PerformanceG
     .superRefine((goal, ctx) => {
       const report: IssueSink = (field, code) => ctx.addIssue({ code: "custom", path: [field], message: code });
       checkRequired(goal, mode, report);
-      if (context) checkAgainstContext(goal, context, report);
+      if (!context) return;
+      checkAgainstContext(goal, context, report);
+      checkPlanWeight(goal, mode, context, report);
     })
     .transform((goal): PerformanceGoalData => {
       const type = context ? effectiveTargetType(goal, context) : undefined;

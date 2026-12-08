@@ -277,7 +277,8 @@
       "target": "Wartość docelowa",
       "targetHint": "Określ dokładny oczekiwany wynik – ilościowy lub jakościowy",
       "weight": "Waga celu (%)",
-      "weightHint": "Określ znaczenie tego celu wśród Twoich celów; wagi wszystkich celów powinny sumować się do 100%"
+      "weightHint": "Określ znaczenie tego celu wśród Twoich celów; wagi wszystkich celów powinny sumować się do 100%",
+      "weightHintMin": "Co najmniej {min}% (minimum tego cyklu). Wagi wszystkich celów w planie powinny sumować się do 100%"
     },
     "card": {
       "target": "Wartość docelowa:",
@@ -315,6 +316,7 @@
     "requiredMark": "(pole obowiązkowe)",
     "requiredLegend": "Pola oznaczone * są wymagane, aby dodać cel do planu. Szkic zapiszesz z samym tytułem.",
     "addToPlanBlocked": "Uzupełnij poprawnie wszystkie wymagane pola, aby dodać cel do planu.",
+    "planFull": "Ten cykl pozwala na najwyżej {max, plural, one {# cel wydajnościowy} few {# cele wydajnościowe} other {# celów wydajnościowych}} w planie i plan ma już tyle celów. Nowy cel możesz zapisać jako szkic.",
     "weightTotal": "Łączna waga celów w planie razem z tym celem: {weight}%",
     "weightTotalOk": "Wagi celów w planie sumują się do 100%.",
     "weightTotalMissing": "Do 100% brakuje {weight} pkt proc.",
@@ -345,7 +347,8 @@
       "TARGET_REQUIRED": "Określ wartość docelową",
       "TARGET_NOT_NUMBER": "Wartość docelowa musi być liczbą (np. 120 albo 12,5)",
       "WEIGHT_REQUIRED": "Podaj wagę celu",
-      "WEIGHT_INVALID": "Waga musi być liczbą całkowitą od 1 do 100"
+      "WEIGHT_INVALID": "Waga musi być liczbą całkowitą od 1 do 100",
+      "WEIGHT_BELOW_MIN": "W tym cyklu cel w planie musi mieć wagę co najmniej {min}%"
     },
     "actionErrors": {
       "NOT_EDITABLE": "Tego celu nie można już zmienić – dokument został wysłany albo cykl jest zamknięty.",
@@ -354,6 +357,7 @@
       "DOCUMENT_ALREADY_SENT": "Dokument był już wysłany do walidacji – cel można tylko anulować.",
       "DOCUMENT_NOT_SENT": "Cel można anulować dopiero po wysłaniu dokumentu. Wcześniej możesz go usunąć.",
       "TOO_MANY_GOALS": "Osiągnięto maksymalną liczbę celów wydajnościowych.",
+      "GOALS_MAX_REACHED": "Plan ma już maksymalną liczbę celów wydajnościowych ustaloną dla tego cyklu. Zapisz cel jako szkic.",
       "NOTHING_TO_COPY": "Nie ma celów z poprzedniego roku do skopiowania.",
       "DEFAULT_TARGET_TYPE_MISSING": "Brakuje typu celu „Tekst”. Zgłoś to administratorowi HR.",
       "INVALID_INPUT": "Popraw zaznaczone pola.",
@@ -447,10 +451,12 @@
       "DOCUMENT_ALREADY_SENT": "Dokument był już wysłany do walidacji – cel można tylko anulować.",
       "DOCUMENT_NOT_SENT": "Cel można anulować dopiero po wysłaniu dokumentu. Wcześniej możesz go usunąć.",
       "TOO_MANY_GOALS": "Osiągnięto maksymalną liczbę celów rozwojowych.",
+      "GOALS_MAX_REACHED": "Plan ma już maksymalną liczbę celów rozwojowych ustaloną dla tego cyklu. Zapisz cel jako szkic.",
       "INVALID_INPUT": "Popraw zaznaczone pola.",
       "FORBIDDEN": "Nie masz uprawnień do tej operacji.",
       "FAILED": "Nie udało się zapisać. Spróbuj ponownie."
     },
+    "planFull": "Ten cykl pozwala na najwyżej {max, plural, one {# cel rozwojowy} few {# cele rozwojowe} other {# celów rozwojowych}} w planie i plan ma już tyle celów. Nowy cel możesz zapisać jako szkic.",
     "listHeading": "Moje cele rozwojowe"
   },
   "workflow": {
@@ -465,8 +471,10 @@
       "valuesAcknowledged": "potwierdzenia Wartości firmy",
       "safetyCommitment": "zobowiązania BHP",
       "minPerformanceGoals": "co najmniej {min, plural, one {# celu wydajnościowego} other {# celów wydajnościowych}} w planie",
+      "maxPerformanceGoals": "zmniejszenia planu do najwyżej {max, plural, one {# celu wydajnościowego} other {# celów wydajnościowych}} – obecnie {current}",
       "weightSum": "sumy wag {required}% – obecnie {current}%",
-      "minDevelopmentGoals": "co najmniej {min, plural, one {# celu rozwojowego} other {# celów rozwojowych}} w planie"
+      "minDevelopmentGoals": "co najmniej {min, plural, one {# celu rozwojowego} other {# celów rozwojowych}} w planie",
+      "maxDevelopmentGoals": "zmniejszenia planu do najwyżej {max, plural, one {# celu rozwojowego} other {# celów rozwojowych}} – obecnie {current}"
     },
     "statusHistory": "Historia statusów",
     "changedBy": "Autor zmiany: {name}",
@@ -759,6 +767,7 @@
           "GOAL_CANCELLED": "Cel jest anulowany i nie można go zmienić",
           "DUPLICATE_ROW": "Ten sam rekord występuje w pliku więcej niż raz",
           "TOO_MANY_GOALS": "Dokument przekroczyłby limit celów",
+          "GOALS_MAX_REACHED": "Plan przekroczyłby maksymalną liczbę celów ustaloną dla cyklu",
           "STATE_INVALID": "Stan musi być SZKIC albo W_PLANIE",
           "PROGRESS_INVALID": "Postęp musi być liczbą całkowitą od 0 do 100",
           "GOAL_TYPE_INVALID": "Typ celu Grupy musi być PRZYWODZTWO, WARTOSCI albo BHP",
@@ -780,6 +789,7 @@
           "TARGET_NOT_NUMBER": "Wartość docelowa musi być liczbą dla tego typu",
           "WEIGHT_REQUIRED": "Waga jest wymagana dla celu w planie",
           "WEIGHT_INVALID": "Waga musi być liczbą całkowitą od 1 do 100",
+          "WEIGHT_BELOW_MIN": "Waga celu w planie jest niższa niż minimalna waga ustalona dla cyklu",
           "COMPETENCY_REQUIRED": "Kompetencja jest wymagana",
           "COMPETENCY_INVALID": "Nie ma takiej kompetencji w katalogu cyklu",
           "COMPETENCY_INACTIVE": "Kompetencja jest nieaktywna",
@@ -959,12 +969,20 @@
         "dateHint": "Opcjonalne.",
         "closingTitle": "Warunki zamknięcia dokumentu",
         "closingIntro": "Dokument można wysłać do walidacji, gdy spełnia te progi.",
+        "performanceGroup": "Cele wydajnościowe (Część 2)",
+        "developmentGroup": "Cele rozwojowe (Część 3)",
         "minPerformanceGoals": "Minimalna liczba celów wydajnościowych",
         "minPerformanceGoalsHint": "Od 0 do 50. Liczą się cele dodane do planu.",
+        "maxPerformanceGoals": "Maksymalna liczba celów wydajnościowych",
+        "maxPerformanceGoalsHint": "Puste = bez limitu. Od 0 do 50, nie mniej niż minimum. Liczą się cele w planie.",
         "requiredWeightSum": "Wymagana suma wag (%)",
         "requiredWeightSumHint": "Od 0 do 100. Zwykle 100.",
+        "minGoalWeight": "Minimalna waga celu (%)",
+        "minGoalWeightHint": "Od 0 do 100. 0 = brak dodatkowego minimum (waga i tak wynosi co najmniej 1%).",
         "minDevelopmentGoals": "Minimalna liczba celów rozwojowych",
         "minDevelopmentGoalsHint": "Od 0 do 50.",
+        "maxDevelopmentGoals": "Maksymalna liczba celów rozwojowych",
+        "maxDevelopmentGoalsHint": "Puste = bez limitu. Od 0 do 50, nie mniej niż minimum.",
         "submit": "Zapisz rok i terminy"
       },
       "status": {
@@ -1051,6 +1069,9 @@
         "OUT_OF_RANGE": "Wartość spoza dozwolonego zakresu.",
         "INVALID_DATE": "Podaj prawidłową datę.",
         "DATES_ORDER": "Zamknięcie nie może być wcześniej niż otwarcie.",
+        "MAX_BELOW_MIN": "Maksimum nie może być mniejsze niż minimalna liczba celów.",
+        "MIN_WEIGHT_UNREACHABLE": "Minimalna liczba celów razy minimalna waga przekracza wymaganą sumę wag – suma byłaby nieosiągalna. Zmniejsz minimalną wagę lub liczbę celów albo zwiększ sumę.",
+        "WEIGHT_SUM_UNREACHABLE": "Przy tych limitach żaden plan nie osiągnie wymaganej sumy wag (każdy cel waży od minimalnej wagi do 100%). Zmień maksimum celów, minimalną wagę albo sumę.",
         "CODE_FORMAT": "Kod: od 2 do 30 znaków, wielkie litery, cyfry i _, na początku litera.",
         "NOT_FOUND": "Ta pozycja już nie istnieje. Strona została odświeżona.",
         "YEAR_TAKEN": "Cykl na ten rok już istnieje.",

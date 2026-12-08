@@ -277,7 +277,8 @@
       "target": "Target",
       "targetHint": "Define the precise outcome, quantitative or qualitative, expected to be achieved",
       "weight": "Goal weight (%)",
-      "weightHint": "Define the importance of this goal among your goals; all goal weights should add up to 100%"
+      "weightHint": "Define the importance of this goal among your goals; all goal weights should add up to 100%",
+      "weightHintMin": "At least {min}% (this cycle's minimum). All goal weights in the plan should add up to 100%"
     },
     "card": {
       "target": "Target:",
@@ -315,6 +316,7 @@
     "requiredMark": "(required field)",
     "requiredLegend": "Fields marked * are required to add the goal to the plan. A draft needs only a title.",
     "addToPlanBlocked": "Fill in every required field correctly to add the goal to the plan.",
+    "planFull": "This cycle allows at most {max, plural, one {# performance goal} other {# performance goals}} in the plan, and the plan already holds that many. You can save a new goal as a draft.",
     "weightTotal": "Total weight of goals in the plan, including this goal: {weight}%",
     "weightTotalOk": "The weights of the goals in the plan add up to 100%.",
     "weightTotalMissing": "{weight} percentage points short of 100%.",
@@ -345,7 +347,8 @@
       "TARGET_REQUIRED": "Please define a target",
       "TARGET_NOT_NUMBER": "The target must be a number (e.g. 120 or 12.5)",
       "WEIGHT_REQUIRED": "Enter the goal weight",
-      "WEIGHT_INVALID": "The weight must be a whole number from 1 to 100"
+      "WEIGHT_INVALID": "The weight must be a whole number from 1 to 100",
+      "WEIGHT_BELOW_MIN": "In this cycle a goal in the plan must weigh at least {min}%"
     },
     "actionErrors": {
       "NOT_EDITABLE": "This goal can no longer be changed – the document has been sent or the cycle is closed.",
@@ -354,6 +357,7 @@
       "DOCUMENT_ALREADY_SENT": "The document has already been sent for validation – the goal can only be cancelled.",
       "DOCUMENT_NOT_SENT": "A goal can be cancelled only after the document has been sent. Before that, you can delete it.",
       "TOO_MANY_GOALS": "The maximum number of performance goals has been reached.",
+      "GOALS_MAX_REACHED": "The plan already holds the maximum number of performance goals set for this cycle. Save the goal as a draft.",
       "NOTHING_TO_COPY": "There are no goals from last year to copy.",
       "DEFAULT_TARGET_TYPE_MISSING": "The “Text” target type is missing. Please report this to the HR administrator.",
       "INVALID_INPUT": "Correct the highlighted fields.",
@@ -447,10 +451,12 @@
       "DOCUMENT_ALREADY_SENT": "The document has already been sent for validation – the goal can only be cancelled.",
       "DOCUMENT_NOT_SENT": "A goal can be cancelled only after the document has been sent. Until then you can delete it.",
       "TOO_MANY_GOALS": "You have reached the maximum number of development goals.",
+      "GOALS_MAX_REACHED": "The plan already holds the maximum number of development goals set for this cycle. Save the goal as a draft.",
       "INVALID_INPUT": "Correct the highlighted fields.",
       "FORBIDDEN": "You are not allowed to do this.",
       "FAILED": "Saving failed. Please try again."
     },
+    "planFull": "This cycle allows at most {max, plural, one {# development goal} other {# development goals}} in the plan, and the plan already holds that many. You can save a new goal as a draft.",
     "listHeading": "My development goals"
   },
   "workflow": {
@@ -465,8 +471,10 @@
       "valuesAcknowledged": "acknowledgement of Company values",
       "safetyCommitment": "a health and safety commitment",
       "minPerformanceGoals": "at least {min, plural, one {# performance goal} other {# performance goals}} in the plan",
+      "maxPerformanceGoals": "reducing the plan to at most {max, plural, one {# performance goal} other {# performance goals}} – currently {current}",
       "weightSum": "a total weight of {required}% – currently {current}%",
-      "minDevelopmentGoals": "at least {min, plural, one {# development goal} other {# development goals}} in the plan"
+      "minDevelopmentGoals": "at least {min, plural, one {# development goal} other {# development goals}} in the plan",
+      "maxDevelopmentGoals": "reducing the plan to at most {max, plural, one {# development goal} other {# development goals}} – currently {current}"
     },
     "statusHistory": "Status history",
     "changedBy": "Changed by: {name}",
@@ -759,6 +767,7 @@
           "GOAL_CANCELLED": "The goal is cancelled and cannot be changed",
           "DUPLICATE_ROW": "The same record appears more than once in the file",
           "TOO_MANY_GOALS": "The document would exceed the goal limit",
+          "GOALS_MAX_REACHED": "The plan would exceed the maximum number of goals set for the cycle",
           "STATE_INVALID": "State must be SZKIC or W_PLANIE",
           "PROGRESS_INVALID": "Progress must be a whole number from 0 to 100",
           "GOAL_TYPE_INVALID": "Group goal type must be PRZYWODZTWO, WARTOSCI or BHP",
@@ -780,6 +789,7 @@
           "TARGET_NOT_NUMBER": "Target value must be a number for this type",
           "WEIGHT_REQUIRED": "Weight is required for a goal in the plan",
           "WEIGHT_INVALID": "Weight must be a whole number from 1 to 100",
+          "WEIGHT_BELOW_MIN": "The weight of a goal in the plan is below the minimum weight set for the cycle",
           "COMPETENCY_REQUIRED": "Competency is required",
           "COMPETENCY_INVALID": "No such competency in the cycle catalogue",
           "COMPETENCY_INACTIVE": "Competency is inactive",
@@ -959,12 +969,20 @@
         "dateHint": "Optional.",
         "closingTitle": "Document closing conditions",
         "closingIntro": "A document can be sent for validation once it meets these thresholds.",
+        "performanceGroup": "Performance goals (Part 2)",
+        "developmentGroup": "Development goals (Part 3)",
         "minPerformanceGoals": "Minimum number of performance goals",
         "minPerformanceGoalsHint": "0 to 50. Goals added to the plan count.",
+        "maxPerformanceGoals": "Maximum number of performance goals",
+        "maxPerformanceGoalsHint": "Empty = no limit. From 0 to 50, not below the minimum. Goals in the plan count.",
         "requiredWeightSum": "Required sum of weights (%)",
         "requiredWeightSumHint": "0 to 100. Usually 100.",
+        "minGoalWeight": "Minimum goal weight (%)",
+        "minGoalWeightHint": "From 0 to 100. 0 = no extra minimum (a weight is at least 1% anyway).",
         "minDevelopmentGoals": "Minimum number of development goals",
         "minDevelopmentGoalsHint": "0 to 50.",
+        "maxDevelopmentGoals": "Maximum number of development goals",
+        "maxDevelopmentGoalsHint": "Empty = no limit. From 0 to 50, not below the minimum.",
         "submit": "Save year and dates"
       },
       "status": {
@@ -1051,6 +1069,9 @@
         "OUT_OF_RANGE": "The value is outside the allowed range.",
         "INVALID_DATE": "Enter a valid date.",
         "DATES_ORDER": "Closing cannot be earlier than opening.",
+        "MAX_BELOW_MIN": "The maximum cannot be lower than the minimum number of goals.",
+        "MIN_WEIGHT_UNREACHABLE": "The minimum number of goals times the minimum weight exceeds the required weight sum, so the sum could never be reached. Lower the minimum weight or the number of goals, or raise the sum.",
+        "WEIGHT_SUM_UNREACHABLE": "With these limits no plan can reach the required weight sum (each goal weighs from the minimum weight to 100%). Change the maximum of goals, the minimum weight or the sum.",
         "CODE_FORMAT": "Code: 2 to 30 characters, capital letters, digits and _, starting with a letter.",
         "NOT_FOUND": "This entry no longer exists. The page has been refreshed.",
         "YEAR_TAKEN": "A cycle for this year already exists.",

@@ -157,6 +157,9 @@ export interface CycleConfig {
   minPerformanceGoals: number;
   requiredWeightSum: number;
   minDevelopmentGoals: number;
+  maxPerformanceGoals: number | null;
+  maxDevelopmentGoals: number | null;
+  minGoalWeight: number;
   documentCount: number;
   /** Year of another open cycle, or null. */
   otherOpenYear: number | null;
@@ -224,6 +227,9 @@ export async function loadCycleConfig(db: CycleReadDb, viewer: Viewer, year: num
     minPerformanceGoals: cycle.minPerformanceGoals,
     requiredWeightSum: cycle.requiredWeightSum,
     minDevelopmentGoals: cycle.minDevelopmentGoals,
+    maxPerformanceGoals: cycle.maxPerformanceGoals,
+    maxDevelopmentGoals: cycle.maxDevelopmentGoals,
+    minGoalWeight: cycle.minGoalWeight,
     documentCount,
     otherOpenYear: otherOpen?.year ?? null,
     isEditable: isCycleConfigEditable(cycle.status),
@@ -328,6 +334,9 @@ async function copyCycle(tx: Tx, viewer: Viewer, year: number, sourceCycleId: nu
     minPerformanceGoals: source.minPerformanceGoals,
     requiredWeightSum: source.requiredWeightSum,
     minDevelopmentGoals: source.minDevelopmentGoals,
+    maxPerformanceGoals: source.maxPerformanceGoals,
+    maxDevelopmentGoals: source.maxDevelopmentGoals,
+    minGoalWeight: source.minGoalWeight,
   };
   const cycle = await tx.cycle.create({
     data: {
@@ -376,6 +385,9 @@ const SETTINGS_FIELDS = [
   "minPerformanceGoals",
   "requiredWeightSum",
   "minDevelopmentGoals",
+  "maxPerformanceGoals",
+  "maxDevelopmentGoals",
+  "minGoalWeight",
 ] as const satisfies readonly (keyof CycleSettings)[];
 
 async function readSettings(tx: Tx, cycleId: number): Promise<CycleSettings> {
@@ -388,6 +400,9 @@ async function readSettings(tx: Tx, cycleId: number): Promise<CycleSettings> {
       minPerformanceGoals: true,
       requiredWeightSum: true,
       minDevelopmentGoals: true,
+      maxPerformanceGoals: true,
+      maxDevelopmentGoals: true,
+      minGoalWeight: true,
     },
   });
   return {
@@ -407,8 +422,9 @@ export interface SettingsWriteResult extends WriteResult {
 }
 
 /**
- * Year, goal-setting dates and closing thresholds of a cycle that is not closed. The year moves
- * only while the cycle is in preparation and has no document (YEAR_LOCKED otherwise).
+ * Year, goal-setting dates, closing thresholds and goal limits (v2-05) of a cycle that is not
+ * closed. The year moves only while the cycle is in preparation and has no document (YEAR_LOCKED
+ * otherwise).
  */
 export async function updateCycleSettings(
   db: CycleAdminDb,

@@ -243,4 +243,30 @@ describe.skipIf(!hasTestDb)("[RPT-12] bi reporting schema - database", () => {
       },
     ]);
   });
+
+  it("[v2-05] a plan over the cycle's maximum is not complete, like the closing conditions", async () => {
+    const flagsOf = async () =>
+      (
+        await asBiRole<{ performance_complete: boolean; development_complete: boolean; is_complete: boolean }[]>(
+          db,
+          `SELECT performance_complete, development_complete, is_complete
+           FROM bi.document_completeness WHERE document_id = ${docs.completeId}`,
+        )
+      )[0];
+    // The complete document has 2 performance goals (60 + 40) and 1 development goal in the plan.
+    await db.cycle.update({ where: { year: 2027 }, data: { maxPerformanceGoals: 2, maxDevelopmentGoals: 1 } });
+    try {
+      expect(await flagsOf()).toEqual({ performance_complete: true, development_complete: true, is_complete: true });
+      await db.cycle.update({
+        where: { year: 2027 },
+        data: { minDevelopmentGoals: 0, maxDevelopmentGoals: 0 },
+      });
+      expect(await flagsOf()).toEqual({ performance_complete: true, development_complete: false, is_complete: false });
+    } finally {
+      await db.cycle.update({
+        where: { year: 2027 },
+        data: { minDevelopmentGoals: 1, maxPerformanceGoals: null, maxDevelopmentGoals: null },
+      });
+    }
+  });
 });

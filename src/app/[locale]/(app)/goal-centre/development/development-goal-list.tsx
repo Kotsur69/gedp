@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { GoalProgressSelect } from "@/components/goals/goal-progress-select";
 import { PencilIcon, PlusIcon, TrashIcon } from "@/components/shell/icons";
 import type { DevelopmentGoalContext } from "@/domain/development-goal";
+import { countInPlan, isPlanFull } from "@/domain/performance-goal";
 import type { Locale } from "@/i18n/config";
 import { DevelopmentGoalDialog, type DialogTarget } from "./development-goal-dialog";
 import { catalogName, PROGRESS_FILL_PERCENT, PROGRESS_LABEL_KEY, type DevelopmentGoalItem } from "./goal-format";
@@ -31,6 +32,9 @@ export function DevelopmentGoalList({ goals, context, documentId, canChange, was
   const t = useTranslations("developmentGoals");
   const [target, setTarget] = useState<DialogTarget | null>(null);
   const mayAdd = canChange && documentId !== null;
+  // v2-05: "+" still opens a new goal (a draft is allowed); the line below says why it cannot go
+  // into the plan.
+  const isPlanAtMax = isPlanFull(countInPlan(goals), context.maxGoalsInPlan);
 
   // The browser returns focus to the button that opened the window; when that card is gone
   // (deleted), focus lands on the list heading instead of the page body.
@@ -68,6 +72,9 @@ export function DevelopmentGoalList({ goals, context, documentId, canChange, was
           </li>
         )}
       </ul>
+      {mayAdd && isPlanAtMax && (
+        <p className="mt-3 max-w-md text-sm text-ink-soft">{t("planFull", { max: context.maxGoalsInPlan ?? 0 })}</p>
+      )}
       <DevelopmentGoalDialog
         target={target}
         goals={goals}

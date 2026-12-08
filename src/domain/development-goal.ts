@@ -76,6 +76,8 @@ export interface DevelopmentGoalContext {
   competencies: readonly CatalogOption[];
   /** Every development area of the document's cycle; only active ones may be chosen. */
   developmentAreas: readonly CatalogOption[];
+  /** v2-05: cycle.max_development_goals; null = no limit. Checked by isPlanFull, not by the schema. */
+  maxGoalsInPlan: number | null;
 }
 
 /** Validated goal fields, ready to store. Null = not filled in (drafts only). */

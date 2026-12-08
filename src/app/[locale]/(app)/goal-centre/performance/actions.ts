@@ -34,6 +34,8 @@ const STALE_PAGE_CODES: ReadonlySet<PerformanceGoalErrorCode> = new Set([
   "DOCUMENT_ALREADY_SENT",
   "DOCUMENT_NOT_SENT",
   "NOTHING_TO_COPY",
+  // v2-05: the plan filled up elsewhere (another tab, HR lowered the maximum): show the hint.
+  "GOALS_MAX_REACHED",
 ]);
 
 function failure(error: unknown, step: string): PerformanceGoalActionResult {

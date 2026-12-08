@@ -138,8 +138,9 @@ describe("goals import in the pipeline - nothing is saved before confirm", () =>
     const { db, calls, rawValues } = fakeDb(true);
     const request = { mode: "IMPORT_VALID_ROWS" as const, fingerprint: preview.fingerprint };
     const result = await confirmImport(db, goalsImport, HR, fixture("valid.xlsx"), request, SCOPED);
-    // Advisory lock, then the documents of the people and years in the file only - not every document.
-    expect(rawValues).toEqual([[2027_0002], ["AM0090001", "AM0090002", "AM0090004", 2027]]);
+    // Advisory lock, then the documents of the people and years in the file only - not every document -
+    // then (v2-05) the named cycles FOR SHARE, so their goal limits hold until the commit.
+    expect(rawValues).toEqual([[2027_0002], ["AM0090001", "AM0090002", "AM0090004", 2027], [2027]]);
     expect(result).toMatchObject({ status: "IMPORTED", counts: { newCount: 1, changedCount: 2, deactivatedCount: 0, errorCount: 0 } });
     expect(calls).toEqual([
       "importBatch.create",

@@ -196,6 +196,38 @@ describe("goals import - valid file: diff preview", () => {
   });
 });
 
+describe("goals import - v2-05 cycle limits, like the forms", () => {
+  type Limits = Partial<Pick<GoalsSnapshot["cycles"][number], "maxPerformanceGoals" | "maxDevelopmentGoals" | "minGoalWeight">>;
+  const withLimits = (limits: Limits): GoalsSnapshot => ({
+    ...WORLD,
+    cycles: WORLD.cycles.map((cycle) => (cycle.status === "OTWARTY" ? { ...cycle, ...limits } : cycle)),
+  });
+  const planWith = async (limits: Limits) =>
+    planGoals(await workbook("valid.xlsx"), withLimits(limits), DEFAULT_GOALS_IMPORT_OPTIONS);
+  const codesAt = (result: GoalsPlan) => result.errors.map((e) => [e.sheet, e.line, e.code]);
+
+  it("no limits: the valid file stays valid", async () => {
+    expect((await planWith({})).errors).toEqual([]);
+  });
+
+  it("refuses a goal entering a plan that already holds the cycle's maximum (GOALS_MAX_REACHED)", async () => {
+    // Anna's plan holds goal 101; her new development goal enters a plan limited to 0.
+    expect(codesAt(await planWith({ maxDevelopmentGoals: 0 }))).toEqual([[DEV, 3, "GOALS_MAX_REACHED"]]);
+  });
+
+  it("a goal already in the plan keeps its place under the maximum", async () => {
+    // Goal 101 is in the plan and stays there (line 2): a maximum of 1 is not exceeded by it.
+    const result = await planWith({ maxPerformanceGoals: 1 });
+    expect(codesAt(result).filter(([sheet, line]) => sheet === PERF && line === 2)).toEqual([]);
+  });
+
+  it("refuses a weight in the plan below the cycle's minimum (WEIGHT_BELOW_MIN)", async () => {
+    // Goal 101 (in the plan) keeps weight 40.
+    const result = await planWith({ minGoalWeight: 50 });
+    expect(result.errors).toContainEqual(expect.objectContaining({ sheet: PERF, line: 2, code: "WEIGHT_BELOW_MIN" }));
+  });
+});
+
 describe("goals import - HR-12 scope", () => {
   const twoPeopleOneType: Partial<GoalsImportOptions> = {
     limitToScope: true,

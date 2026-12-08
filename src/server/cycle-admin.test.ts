@@ -88,6 +88,8 @@ describe.skipIf(!hasTestDb)("cycle panel - database", () => {
         minPerformanceGoals: 2,
         requiredWeightSum: 100,
         minDevelopmentGoals: 1,
+        maxPerformanceGoals: 5,
+        minGoalWeight: 10,
       },
     });
     const types = ["PRZYWODZTWO", "WARTOSCI", "BHP"] as const;
@@ -146,6 +148,10 @@ describe.skipIf(!hasTestDb)("cycle panel - database", () => {
       minPerformanceGoals: 2,
       requiredWeightSum: 100,
       minDevelopmentGoals: 1,
+      // v2-05: the limits travel with the copy.
+      maxPerformanceGoals: 5,
+      maxDevelopmentGoals: null,
+      minGoalWeight: 10,
       gaps: [],
     });
     // Row ids and usage counts differ between the cycles by design; everything else must match.
@@ -192,6 +198,9 @@ describe.skipIf(!hasTestDb)("cycle panel - database", () => {
       minPerformanceGoals: 3,
       requiredWeightSum: 100,
       minDevelopmentGoals: 2,
+      maxPerformanceGoals: null,
+      maxDevelopmentGoals: 4,
+      minGoalWeight: 0,
     });
 
     const source = await loadCycleConfig(db, hr(), 2026);
@@ -201,7 +210,44 @@ describe.skipIf(!hasTestDb)("cycle panel - database", () => {
     });
     expect(source?.targetTypes.find((item) => item.code === "LICZBA")).toMatchObject({ isNumeric: true });
     expect(source?.groupGoals.find((item) => item.type === "BHP")).toMatchObject({ contentPl: "BHP PL" });
-    expect(source).toMatchObject({ goalSettingOpensAt: "2026-01-25", minPerformanceGoals: 2, minDevelopmentGoals: 1 });
+    expect(source).toMatchObject({
+      goalSettingOpensAt: "2026-01-25",
+      minPerformanceGoals: 2,
+      minDevelopmentGoals: 1,
+      maxPerformanceGoals: 5,
+      maxDevelopmentGoals: null,
+      minGoalWeight: 10,
+    });
+  });
+
+  it("[v2-05] saves the goal limits, audits them, and refuses an unreachable configuration", async () => {
+    const { id } = await createCycle(db, hr(), { year: 2027, sourceCycleId: null });
+    const settings = {
+      cycleId: id,
+      year: 2027,
+      goalSettingOpensAt: null,
+      goalSettingClosesAt: null,
+      minPerformanceGoals: 2,
+      requiredWeightSum: 100,
+      minDevelopmentGoals: 1,
+      maxPerformanceGoals: 6,
+      maxDevelopmentGoals: 3,
+      minGoalWeight: 15,
+    };
+    await expect(updateCycleSettings(db, hr(), settings)).resolves.toMatchObject({ changed: true });
+    expect(await loadCycleConfig(db, hr(), 2027)).toMatchObject({ maxPerformanceGoals: 6, maxDevelopmentGoals: 3, minGoalWeight: 15 });
+    const audit = await db.auditLog.findFirst({ where: { entity: "cycle", action: "UPDATE", entityId: String(id) } });
+    expect(audit?.after).toMatchObject({ maxPerformanceGoals: 6, maxDevelopmentGoals: 3, minGoalWeight: 15 });
+
+    // 2 goals of at least 60% weigh at least 120%: 100% could never be reached.
+    await expect(updateCycleSettings(db, hr(), { ...settings, minGoalWeight: 60 })).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+      fieldErrors: { minGoalWeight: "MIN_WEIGHT_UNREACHABLE" },
+    });
+    await expect(updateCycleSettings(db, hr(), { ...settings, maxDevelopmentGoals: 0 })).rejects.toMatchObject({
+      fieldErrors: { maxDevelopmentGoals: "MAX_BELOW_MIN" },
+    });
+    expect(await loadCycleConfig(db, hr(), 2027)).toMatchObject({ minGoalWeight: 15, maxDevelopmentGoals: 3 });
   });
 
   it("[HR-05] a deactivated competency is not selectable in a new goal", async () => {
@@ -274,6 +320,9 @@ describe.skipIf(!hasTestDb)("cycle panel - database", () => {
       minPerformanceGoals: 1,
       requiredWeightSum: 100,
       minDevelopmentGoals: 1,
+      maxPerformanceGoals: null,
+      maxDevelopmentGoals: null,
+      minGoalWeight: 0,
     };
     await expectCode(updateCycleSettings(db, hr(), { ...settings, cycleId: id, year: 2026 }), "YEAR_TAKEN");
     await expect(updateCycleSettings(db, hr(), { ...settings, cycleId: id, year: 2027 })).resolves.toEqual({

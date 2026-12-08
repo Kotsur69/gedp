@@ -24,6 +24,11 @@ export const MAX_GROUP_GOAL_TEXT_LENGTH = 20_000;
 export const MAX_MIN_GOALS = 50;
 /** Weights are whole percent. */
 export const MAX_WEIGHT_SUM = 100;
+/** v2-05: a minimum weight per goal in the plan; 0 = none beyond the 1-100 range of a weight. */
+export const MAX_MIN_GOAL_WEIGHT = 100;
+/** Same as GOAL_WEIGHT_MIN / GOAL_WEIGHT_MAX in performance-goal.ts: the hard range of one weight. */
+const GOAL_WEIGHT_FLOOR = 1;
+const GOAL_WEIGHT_CEILING = 100;
 const MAX_INT4 = 2_147_483_647;
 /** Upper-case code, stable across copied cycles (icons and labels are keyed by it). */
 export const TARGET_TYPE_CODE_PATTERN = /^[A-Z][A-Z0-9_]{1,29}$/;
@@ -40,6 +45,9 @@ export const CYCLE_CONFIG_ERROR_CODES = [
   "OUT_OF_RANGE",
   "INVALID_DATE",
   "DATES_ORDER",
+  "MAX_BELOW_MIN",
+  "MIN_WEIGHT_UNREACHABLE",
+  "WEIGHT_SUM_UNREACHABLE",
   "CODE_FORMAT",
   "NOT_FOUND",
   "YEAR_TAKEN",
@@ -73,6 +81,9 @@ const year = z
   .max(MAX_CYCLE_YEAR, "OUT_OF_RANGE");
 
 const count = (max: number) => z.number("REQUIRED").int("OUT_OF_RANGE").min(0, "OUT_OF_RANGE").max(max, "OUT_OF_RANGE");
+/** v2-05: an upper limit; null (an empty field) = no limit. */
+const optionalCount = (max: number) =>
+  z.union([z.number("OUT_OF_RANGE").int("OUT_OF_RANGE").min(0, "OUT_OF_RANGE").max(max, "OUT_OF_RANGE"), z.null()], "OUT_OF_RANGE");
 
 /** "" or null = no date; otherwise a real calendar day as YYYY-MM-DD. */
 const optionalDate = z
@@ -120,15 +131,35 @@ export const cycleSettingsSchema = z
     minPerformanceGoals: count(MAX_MIN_GOALS),
     requiredWeightSum: count(MAX_WEIGHT_SUM),
     minDevelopmentGoals: count(MAX_MIN_GOALS),
+    maxPerformanceGoals: optionalCount(MAX_MIN_GOALS),
+    maxDevelopmentGoals: optionalCount(MAX_MIN_GOALS),
+    minGoalWeight: count(MAX_MIN_GOAL_WEIGHT),
   })
   .strict()
-  .refine(
-    (value) =>
+  .superRefine((value, ctx) => {
+    const report = (field: string, message: CycleConfigErrorCode) =>
+      ctx.addIssue({ code: "custom", path: [field], message });
+    const isOpenBeforeClose =
       value.goalSettingOpensAt === null ||
       value.goalSettingClosesAt === null ||
-      value.goalSettingOpensAt <= value.goalSettingClosesAt,
-    { message: "DATES_ORDER", path: ["goalSettingClosesAt"] },
+      value.goalSettingOpensAt <= value.goalSettingClosesAt;
+    if (!isOpenBeforeClose) report("goalSettingClosesAt", "DATES_ORDER");
+    // zod still runs refinements after a field check failed; that field already has its error.
+    if (!hasValidLimitFields(value)) return;
+    for (const issue of goalLimitIssues(value)) report(issue.field, issue.code);
+  });
+
+function hasValidLimitFields(value: CycleGoalLimitSettings): boolean {
+  const isCount = (n: unknown, max: number) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max;
+  return (
+    isCount(value.minPerformanceGoals, MAX_MIN_GOALS) &&
+    isCount(value.minDevelopmentGoals, MAX_MIN_GOALS) &&
+    isCount(value.requiredWeightSum, MAX_WEIGHT_SUM) &&
+    isCount(value.minGoalWeight, MAX_MIN_GOAL_WEIGHT) &&
+    (value.maxPerformanceGoals === null || isCount(value.maxPerformanceGoals, MAX_MIN_GOALS)) &&
+    (value.maxDevelopmentGoals === null || isCount(value.maxDevelopmentGoals, MAX_MIN_GOALS))
   );
+}
 
 export const cycleStatusChangeSchema = z
   .object({ cycleId: id, status: z.enum(CYCLE_STATUSES, "INVALID_INPUT") })
@@ -194,6 +225,57 @@ export function cycleConfigFieldErrors(error: z.ZodError): CycleConfigFieldError
 // ---------------------------------------------------------------------------
 // Rules
 // ---------------------------------------------------------------------------
+
+/** v2-05: the goal-count and weight settings of a cycle (cycle_* CHECKs in the migration). */
+export interface CycleGoalLimitSettings {
+  minPerformanceGoals: number;
+  maxPerformanceGoals: number | null;
+  requiredWeightSum: number;
+  minDevelopmentGoals: number;
+  maxDevelopmentGoals: number | null;
+  minGoalWeight: number;
+}
+
+export interface GoalLimitIssue {
+  field: keyof CycleGoalLimitSettings;
+  code: Extract<CycleConfigErrorCode, "MAX_BELOW_MIN" | "MIN_WEIGHT_UNREACHABLE" | "WEIGHT_SUM_UNREACHABLE">;
+}
+
+/**
+ * Settings no plan could ever satisfy, so every document would stay blocked at "Wyślij do
+ * walidacji". A plan of n performance goals (min <= n <= max) can reach the required weight sum only
+ * when n * smallest weight <= sum <= n * 100. The database keeps the plainest cases out as well
+ * (CHECK cycle_max_goals_not_below_min, cycle_min_goal_weight_reachable,
+ * cycle_max_goals_reach_weight_sum).
+ */
+export function goalLimitIssues(settings: CycleGoalLimitSettings): GoalLimitIssue[] {
+  const issues: GoalLimitIssue[] = [];
+  const isBelow = (max: number | null, min: number) => max !== null && max < min;
+  if (isBelow(settings.maxPerformanceGoals, settings.minPerformanceGoals)) {
+    issues.push({ field: "maxPerformanceGoals", code: "MAX_BELOW_MIN" });
+  }
+  if (isBelow(settings.maxDevelopmentGoals, settings.minDevelopmentGoals)) {
+    issues.push({ field: "maxDevelopmentGoals", code: "MAX_BELOW_MIN" });
+  }
+  if (issues.length > 0) return issues;
+
+  const smallestWeight = Math.max(GOAL_WEIGHT_FLOOR, settings.minGoalWeight);
+  const { minPerformanceGoals: fewest, requiredWeightSum: sum } = settings;
+  const most = settings.maxPerformanceGoals ?? MAX_MIN_GOALS;
+  // The required number of goals, each at the minimum weight, already exceeds the sum.
+  if (fewest * smallestWeight > sum) {
+    const field = settings.minGoalWeight > GOAL_WEIGHT_FLOOR ? "minGoalWeight" : "minPerformanceGoals";
+    return [{ field, code: "MIN_WEIGHT_UNREACHABLE" }];
+  }
+  // Smallest plan whose weights can add up to the sum, and the largest whose minimums still fit.
+  const fewestThatReach = Math.max(fewest, Math.ceil(sum / GOAL_WEIGHT_CEILING));
+  const mostThatFit = Math.min(most, Math.floor(sum / smallestWeight));
+  if (fewestThatReach > mostThatFit) {
+    const field = settings.maxPerformanceGoals !== null && most < fewestThatReach ? "maxPerformanceGoals" : "requiredWeightSum";
+    return [{ field, code: "WEIGHT_SUM_UNREACHABLE" }];
+  }
+  return [];
+}
 
 /** A closed cycle is history: its configuration is read-only until HR reopens it. */
 export function isCycleConfigEditable(status: CycleStatusValue): boolean {

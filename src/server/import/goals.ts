@@ -10,6 +10,7 @@ import {
   type SkipReason,
 } from "@/domain/goals-import";
 import { MAX_DEVELOPMENT_GOALS_PER_DOCUMENT } from "@/server/development-goals";
+import { isPlanFull } from "@/domain/performance-goal";
 import { MAX_GOALS_PER_DOCUMENT } from "@/server/performance-goals";
 import { GOALS_COLUMNS, GOALS_SHEET_NAMES, type GoalsColumn } from "./goals-columns";
 import {
@@ -39,6 +40,8 @@ import { readWorkbook, type RawRow, type RawSheet, type RawWorkbook } from "./ta
 //  - a person without a document in the cycle gets one (SZKIC), as on first opening the Goal Centre
 //  - one row per record: a second row for the same goal / Group goal is DUPLICATE_ROW
 //  - at most MAX_*_GOALS_PER_DOCUMENT goals per document, like the forms (TOO_MANY_GOALS)
+//  - v2-05: at most cycle.max_*_goals goals in the plan per document, like "Dodaj do planu"
+//    (GOALS_MAX_REACHED), and a weight in the plan of at least cycle.min_goal_weight (goal schema)
 // Planning is pure (planGoals over a GoalsSnapshot); nothing is written before confirm.
 
 const SKIP_NO_KEY = "";
@@ -144,6 +147,8 @@ interface Candidate {
   result: RowResult | null;
   /** Document the row writes into, as employeeId:cycleId. */
   documentKey: string | null;
+  /** v2-05: the cycle's maximum of goals of this kind in the plan; null = no limit (or no cycle). */
+  maxInPlan: number | null;
 }
 
 interface Lookup {
@@ -222,6 +227,32 @@ const ROW_PLANNERS: Readonly<Record<GoalsImportDataType, (read: CellReader<strin
   groupGoals: planGroupRow,
 };
 
+const PLAN_LIMIT_OF: Readonly<Record<GoalsImportDataType, "maxPerformanceGoals" | "maxDevelopmentGoals" | null>> = {
+  performanceGoals: "maxPerformanceGoals",
+  developmentGoals: "maxDevelopmentGoals",
+  groupGoals: null,
+};
+
+function maxInPlanOf(ctx: RowContext | null, dataType: GoalsImportDataType): number | null {
+  const limit = PLAN_LIMIT_OF[dataType];
+  return ctx === null || limit === null ? null : ctx.cycle[limit];
+}
+
+function storedInPlanCount(document: SnapshotDocument | null, dataType: GoalsImportDataType): number {
+  if (!document || dataType === "groupGoals") return 0;
+  const goals = dataType === "performanceGoals" ? document.performanceGoals : document.developmentGoals;
+  return goals.filter((goal) => goal.state === "W_PLANIE").length;
+}
+
+/** The row puts a goal into the plan that is not there yet (new W_PLANIE, or SZKIC -> W_PLANIE). */
+function entersPlan(result: RowResult | null): boolean {
+  const after = result?.after;
+  if (!after || after.dataType === "groupGoals") return false;
+  const before = result.before;
+  const wasInPlan = before !== null && before.dataType !== "groupGoals" && before.state === "W_PLANIE";
+  return after.state === "W_PLANIE" && !wasInPlan;
+}
+
 function storedGoalCount(document: SnapshotDocument | null, dataType: GoalsImportDataType): number {
   if (!document) return 0;
   if (dataType === "performanceGoals") return document.performanceGoals.length;
@@ -255,6 +286,25 @@ function rejectOverLimit(candidates: readonly Candidate[], lookup: Lookup): void
     counts.set(key, count);
     const max = MAX_GOALS[candidate.dataType];
     if (count > max) reject(candidate, "TOO_MANY_GOALS", `A document may have at most ${max} goals of this kind`);
+  }
+}
+
+/**
+ * v2-05: valid rows that put a goal into a plan already holding the cycle's maximum are errors
+ * (counted in file order, after the goals already in the plan). A goal never leaves the plan in an
+ * import (STATE_DOWNGRADE), so the count only grows.
+ */
+function rejectOverPlanLimit(candidates: readonly Candidate[], lookup: Lookup): void {
+  const counts = new Map<string, number>();
+  for (const candidate of candidates.filter((c) => isValid(c) && c.maxInPlan !== null && entersPlan(c.result))) {
+    const key = `${candidate.dataType}:${candidate.documentKey}`;
+    const document = lookup.documents.get(candidate.documentKey ?? "") ?? null;
+    const inPlan = counts.get(key) ?? storedInPlanCount(document, candidate.dataType);
+    if (isPlanFull(inPlan, candidate.maxInPlan)) {
+      reject(candidate, "GOALS_MAX_REACHED", `The plan may hold at most ${candidate.maxInPlan} goals of this kind`);
+      continue;
+    }
+    counts.set(key, inPlan + 1);
   }
 }
 
@@ -320,11 +370,13 @@ export function planGoals(
       const result = ctx ? ROW_PLANNERS[sheet.dataType](read, ctx) : null;
       issues.push(...(result?.issues ?? []));
       const documentKey = ctx ? documentKeyOf(ctx.employee.id, ctx.cycle.id) : null;
-      candidates.push({ dataType: sheet.dataType, sheet: name, line: row.line, issues, result, documentKey });
+      const maxInPlan = maxInPlanOf(ctx, sheet.dataType);
+      candidates.push({ dataType: sheet.dataType, sheet: name, line: row.line, issues, result, documentKey, maxInPlan });
     }
   }
   rejectDuplicates(candidates);
   rejectOverLimit(candidates, lookup);
+  rejectOverPlanLimit(candidates, lookup);
 
   const created: PlannedChange<GoalsRecord>[] = [];
   const changed: PlannedChange<GoalsRecord>[] = [];
@@ -369,6 +421,10 @@ async function lockNamedDocuments(tx: Prisma.TransactionClient, workbook: RawWor
       ORDER BY d.id
       FOR UPDATE OF d`;
   }
+  // v2-05: the named cycles too, FOR SHARE like the goal forms (goal-document.ts), so HR cannot
+  // change the goal limits between the re-plan and the commit. After the documents, in the same
+  // order as the forms (document, then cycle); share locks do not block each other.
+  await tx.$executeRaw`SELECT id FROM cycle WHERE year IN (${Prisma.join(years)}) ORDER BY id FOR SHARE`;
 }
 
 export const goalsImport: ImportHandler<GoalsRecord, RawWorkbook, GoalsImportOptions> = {

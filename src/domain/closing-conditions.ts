@@ -7,19 +7,23 @@
 //   WF-C2  Group Values acknowledged
 //   WF-C3  BHP: own commitment written (non-empty)
 //   WF-C4  >= cycle.minPerformanceGoals in the plan AND their weight sum = cycle.requiredWeightSum
-//   WF-C5  >= cycle.minDevelopmentGoals in the plan
+//          AND (v2-05) <= cycle.maxPerformanceGoals in the plan when HR set a maximum
+//   WF-C5  >= cycle.minDevelopmentGoals in the plan AND (v2-05) <= cycle.maxDevelopmentGoals
 //
-// Thresholds come from the cycle, never from this file: Q-03 is open, so HR can change them per
-// cycle (database defaults 1 / 100 / 1).
+// Thresholds come from the cycle, never from this file: HR sets them per cycle (D8; database
+// defaults 1 / 100 / 1, no maximum).
 
 export type ClosingGroupGoalType = "PRZYWODZTWO" | "WARTOSCI" | "BHP";
 export type ClosingGoalState = "SZKIC" | "W_PLANIE" | "ANULOWANY";
 
-/** Per-cycle thresholds (cycle.min_performance_goals, required_weight_sum, min_development_goals). */
+/** Per-cycle thresholds (cycle.min_performance_goals, required_weight_sum, min_development_goals, max_*). */
 export interface ClosingCycleConfig {
   minPerformanceGoals: number;
   requiredWeightSum: number;
   minDevelopmentGoals: number;
+  /** v2-05: null = no limit, so the "at most" check does not apply. */
+  maxPerformanceGoals: number | null;
+  maxDevelopmentGoals: number | null;
 }
 
 /** What the conditions look at in one document. */
@@ -42,8 +46,10 @@ export type MissingCondition =
   | { condition: "WF-C2"; key: "workflow.conditions.valuesAcknowledged"; params: NoParams }
   | { condition: "WF-C3"; key: "workflow.conditions.safetyCommitment"; params: NoParams }
   | { condition: "WF-C4"; key: "workflow.conditions.minPerformanceGoals"; params: { min: number; current: number } }
+  | { condition: "WF-C4"; key: "workflow.conditions.maxPerformanceGoals"; params: { max: number; current: number } }
   | { condition: "WF-C4"; key: "workflow.conditions.weightSum"; params: { required: number; current: number } }
-  | { condition: "WF-C5"; key: "workflow.conditions.minDevelopmentGoals"; params: { min: number; current: number } };
+  | { condition: "WF-C5"; key: "workflow.conditions.minDevelopmentGoals"; params: { min: number; current: number } }
+  | { condition: "WF-C5"; key: "workflow.conditions.maxDevelopmentGoals"; params: { max: number; current: number } };
 
 export type MissingConditionKey = MissingCondition["key"];
 
@@ -58,34 +64,56 @@ export interface ClosingConditionsResult {
 export type ClosingSection = "groupGoals" | "goals";
 
 /**
- * Which counter each check belongs to. A Record over every message key, so a new condition (e.g.
- * v2-05 max-goal checks) fails to compile until it is assigned, and every total below follows it.
+ * Which counter each check belongs to. A Record over every message key, so a new condition fails to
+ * compile until it is assigned, and every total below follows it.
  */
 const SECTION_OF_CONDITION: Readonly<Record<MissingConditionKey, ClosingSection>> = {
   "workflow.conditions.leadershipAcknowledged": "groupGoals",
   "workflow.conditions.valuesAcknowledged": "groupGoals",
   "workflow.conditions.safetyCommitment": "groupGoals",
   "workflow.conditions.minPerformanceGoals": "goals",
+  "workflow.conditions.maxPerformanceGoals": "goals",
   "workflow.conditions.weightSum": "goals",
   "workflow.conditions.minDevelopmentGoals": "goals",
+  "workflow.conditions.maxDevelopmentGoals": "goals",
 };
 
-const CONDITION_SECTIONS: readonly ClosingSection[] = Object.values(SECTION_OF_CONDITION);
+const CONDITION_KEYS = Object.keys(SECTION_OF_CONDITION) as MissingConditionKey[];
+
+/** v2-05: an "at most" check exists only in a cycle where HR set that maximum. */
+const LIMIT_OF_CONDITION: Partial<Record<MissingConditionKey, "maxPerformanceGoals" | "maxDevelopmentGoals">> = {
+  "workflow.conditions.maxPerformanceGoals": "maxPerformanceGoals",
+  "workflow.conditions.maxDevelopmentGoals": "maxDevelopmentGoals",
+};
 
 function countInSection(sections: readonly ClosingSection[], section: ClosingSection): number {
   return sections.filter((candidate) => candidate === section).length;
 }
 
-/** Everything checkClosingConditions can report, derived from SECTION_OF_CONDITION. */
-export const CLOSING_CONDITION_COUNT = CONDITION_SECTIONS.length;
+/** Every check checkClosingConditions can report, derived from SECTION_OF_CONDITION (8 since v2-05). */
+export const CLOSING_CONDITION_COUNT = CONDITION_KEYS.length;
 
-/** Checks per counter, derived from SECTION_OF_CONDITION (today 3 + 3). */
-export const CLOSING_SECTION_TOTALS: Readonly<Record<ClosingSection, number>> = {
-  groupGoals: countInSection(CONDITION_SECTIONS, "groupGoals"),
-  goals: countInSection(CONDITION_SECTIONS, "goals"),
-};
+/** The checks that apply in a cycle: all but the "at most" checks of a limit HR left empty. */
+export function applicableConditionKeys(cycle: ClosingCycleConfig): MissingConditionKey[] {
+  return CONDITION_KEYS.filter((key) => {
+    const limit = LIMIT_OF_CONDITION[key];
+    return limit === undefined || cycle[limit] !== null;
+  });
+}
+
+/**
+ * Checks per counter in a cycle, derived from SECTION_OF_CONDITION: 3 + 3 without maximums, up to
+ * 3 + 5 when HR set both (v2-04 counters "Cele Grupy x/3", "Cele x/n").
+ */
+export function closingSectionTotals(cycle: ClosingCycleConfig): Record<ClosingSection, number> {
+  const sections = applicableConditionKeys(cycle).map((key) => SECTION_OF_CONDITION[key]);
+  return { groupGoals: countInSection(sections, "groupGoals"), goals: countInSection(sections, "goals") };
+}
 
 const THRESHOLDS = ["minPerformanceGoals", "requiredWeightSum", "minDevelopmentGoals"] as const;
+const LIMITS = ["maxPerformanceGoals", "maxDevelopmentGoals"] as const;
+
+const isCount = (value: unknown): boolean => Number.isInteger(value) && (value as number) >= 0;
 
 /**
  * A cycle row is data from the database; a negative or fractional threshold is a configuration
@@ -96,8 +124,15 @@ function assertCycleConfig(cycle: ClosingCycleConfig): void {
   // Named fields only: a full cycle row may be passed and carries other columns.
   for (const name of THRESHOLDS) {
     const value = cycle[name];
-    if (!Number.isInteger(value) || value < 0) {
+    if (!isCount(value)) {
       throw new RangeError(`Closing conditions: cycle.${name} must be a non-negative integer, got ${String(value)}`);
+    }
+  }
+  // undefined is refused too: a caller that forgot to read the column must not silently lose the check.
+  for (const name of LIMITS) {
+    const value = cycle[name];
+    if (value !== null && !isCount(value)) {
+      throw new RangeError(`Closing conditions: cycle.${name} must be null or a non-negative integer, got ${String(value)}`);
     }
   }
 }
@@ -117,7 +152,8 @@ function isGroupTypeDone(document: ClosingDocument, type: ClosingGroupGoalType):
 /** WF-C1..C5 for one document. Drafts and cancelled goals neither count nor add weight. */
 export function checkClosingConditions(document: ClosingDocument): ClosingConditionsResult {
   assertCycleConfig(document.cycle);
-  const { minPerformanceGoals, requiredWeightSum, minDevelopmentGoals } = document.cycle;
+  const { minPerformanceGoals, requiredWeightSum, minDevelopmentGoals, maxPerformanceGoals, maxDevelopmentGoals } =
+    document.cycle;
   const missing: MissingCondition[] = [];
 
   if (!isGroupTypeDone(document, "PRZYWODZTWO")) {
@@ -138,6 +174,13 @@ export function checkClosingConditions(document: ClosingDocument): ClosingCondit
       params: { min: minPerformanceGoals, current: performanceInPlan.length },
     });
   }
+  if (maxPerformanceGoals !== null && performanceInPlan.length > maxPerformanceGoals) {
+    missing.push({
+      condition: "WF-C4",
+      key: "workflow.conditions.maxPerformanceGoals",
+      params: { max: maxPerformanceGoals, current: performanceInPlan.length },
+    });
+  }
   // Reported whenever it is off, also with no goal in the plan ("obecnie 0%"), so the owner always
   // sees the current sum next to the button.
   const weightSum = performanceInPlan.reduce((sum, goal) => sum + (goal.weight ?? 0), 0);
@@ -155,6 +198,13 @@ export function checkClosingConditions(document: ClosingDocument): ClosingCondit
       condition: "WF-C5",
       key: "workflow.conditions.minDevelopmentGoals",
       params: { min: minDevelopmentGoals, current: developmentInPlan },
+    });
+  }
+  if (maxDevelopmentGoals !== null && developmentInPlan > maxDevelopmentGoals) {
+    missing.push({
+      condition: "WF-C5",
+      key: "workflow.conditions.maxDevelopmentGoals",
+      params: { max: maxDevelopmentGoals, current: developmentInPlan },
     });
   }
 
@@ -190,13 +240,16 @@ export interface ClosingProgress {
 export type ClosingProgressBySection = Record<ClosingSection, ClosingProgress>;
 
 /**
- * WF-21 completion in the team view, split per counter (v2-04: "Cele Grupy 2/3", "Cele 3/3").
- * Each check is reported at most once by checkClosingConditions, so met = total - missing.
+ * WF-21 completion in the team view, split per counter (v2-04: "Cele Grupy 2/3", "Cele 3/3"; with
+ * v2-05 maximums "Cele 4/5"). Each applicable check is reported at most once by
+ * checkClosingConditions, and an "at most" check only when its maximum is set, so
+ * met = total - missing never goes below 0.
  */
 export function closingProgressBySection(document: ClosingDocument): ClosingProgressBySection {
+  const totals = closingSectionTotals(document.cycle);
   const missingSections = checkClosingConditions(document).missing.map(({ key }) => SECTION_OF_CONDITION[key]);
   const progressOf = (section: ClosingSection): ClosingProgress => {
-    const total = CLOSING_SECTION_TOTALS[section];
+    const total = totals[section];
     return { met: total - countInSection(missingSections, section), total };
   };
   return { groupGoals: progressOf("groupGoals"), goals: progressOf("goals") };

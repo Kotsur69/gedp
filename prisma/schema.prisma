@@ -133,6 +133,11 @@ model Cycle {
   minPerformanceGoals Int         @default(1) @map("min_performance_goals")
   requiredWeightSum   Int         @default(100) @map("required_weight_sum")
   minDevelopmentGoals Int         @default(1) @map("min_development_goals")
+  // v2-05 (D8): upper limits of goals in the plan (null = no limit) and a minimum weight per goal
+  // in the plan (0 = none beyond the 1-100 range). CHECKs in the migration keep 100% reachable.
+  maxPerformanceGoals Int?        @map("max_performance_goals")
+  maxDevelopmentGoals Int?        @map("max_development_goals")
+  minGoalWeight       Int         @default(0) @map("min_goal_weight")
   createdAt           DateTime    @default(now()) @map("created_at")
   updatedAt           DateTime    @updatedAt @map("updated_at")
 

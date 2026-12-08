@@ -25,7 +25,16 @@ export interface Person {
 
 export interface State {
   people: Person[];
-  cycle: { id: number; year: number; status: string; minPerformanceGoals: number; requiredWeightSum: number; minDevelopmentGoals: number };
+  cycle: {
+    id: number;
+    year: number;
+    status: string;
+    minPerformanceGoals: number;
+    requiredWeightSum: number;
+    minDevelopmentGoals: number;
+    maxPerformanceGoals: number | null;
+    maxDevelopmentGoals: number | null;
+  };
   documents: { id: number; employeeId: number; cycleId: number; status: DocumentStatusValue; validatorId: number | null }[];
   templates: { id: number; cycleId: number; type: string }[];
   acks: { id: number; documentId: number; templateId: number; hsCommitment: string | null; acknowledgedAt: Date }[];
@@ -90,7 +99,16 @@ export function seed(statusA: DocumentStatusValue = "SZKIC", statusB: DocumentSt
       person(OV, null),
       person(HR, null),
     ],
-    cycle: { id: 1, year: 2027, status: "OTWARTY", minPerformanceGoals: 1, requiredWeightSum: 100, minDevelopmentGoals: 1 },
+    cycle: {
+      id: 1,
+      year: 2027,
+      status: "OTWARTY",
+      minPerformanceGoals: 1,
+      requiredWeightSum: 100,
+      minDevelopmentGoals: 1,
+      maxPerformanceGoals: null,
+      maxDevelopmentGoals: null,
+    },
     documents: [
       { id: DOC_A, employeeId: A, cycleId: 1, status: statusA, validatorId: null },
       { id: DOC_B, employeeId: B, cycleId: 1, status: statusB, validatorId: null },

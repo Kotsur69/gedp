@@ -162,7 +162,13 @@ export async function loadCompletionRows(
   const [rules, templates, acks, performanceGoals, developmentGoals] = await Promise.all([
     db.cycle.findUniqueOrThrow({
       where: { id: cycleId },
-      select: { minPerformanceGoals: true, requiredWeightSum: true, minDevelopmentGoals: true },
+      select: {
+        minPerformanceGoals: true,
+        requiredWeightSum: true,
+        minDevelopmentGoals: true,
+        maxPerformanceGoals: true,
+        maxDevelopmentGoals: true,
+      },
     }),
     db.groupGoalTemplate.findMany({ where: { cycleId }, select: { id: true, type: true } }),
     db.groupGoalAck.findMany({

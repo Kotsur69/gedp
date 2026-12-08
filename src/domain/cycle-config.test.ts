@@ -7,6 +7,7 @@ import {
   cycleConfigFieldErrors,
   cycleReadinessGaps,
   cycleSettingsSchema,
+  goalLimitIssues,
   groupGoalTextSchema,
   isCycleConfigEditable,
   MAX_NAME_LENGTH,
@@ -27,6 +28,9 @@ const SETTINGS = {
   minPerformanceGoals: 1,
   requiredWeightSum: 100,
   minDevelopmentGoals: 1,
+  maxPerformanceGoals: null,
+  maxDevelopmentGoals: null,
+  minGoalWeight: 0,
 };
 
 function fieldErrors(schema: z.ZodType, input: unknown) {
@@ -56,12 +60,67 @@ describe("[HR-05] cycle settings form", () => {
     [{ minPerformanceGoals: -1 }, { minPerformanceGoals: "OUT_OF_RANGE" }],
     [{ requiredWeightSum: 101 }, { requiredWeightSum: "OUT_OF_RANGE" }],
     [{ minDevelopmentGoals: 51 }, { minDevelopmentGoals: "OUT_OF_RANGE" }],
+    [{ maxPerformanceGoals: 51 }, { maxPerformanceGoals: "OUT_OF_RANGE" }],
+    [{ maxDevelopmentGoals: 2.5 }, { maxDevelopmentGoals: "OUT_OF_RANGE" }],
+    [{ maxPerformanceGoals: "5" }, { maxPerformanceGoals: "OUT_OF_RANGE" }],
+    [{ minGoalWeight: 101 }, { minGoalWeight: "OUT_OF_RANGE" }],
+    [{ minGoalWeight: -1 }, { minGoalWeight: "OUT_OF_RANGE" }],
+    [{ minGoalWeight: null }, { minGoalWeight: "REQUIRED" }],
   ])("refuses %j", (change, errors) => {
     expect(fieldErrors(cycleSettingsSchema, { ...SETTINGS, ...change })).toEqual(errors);
   });
 
   it("an unknown key is a hand-crafted request", () => {
     expect(cycleSettingsSchema.safeParse({ ...SETTINGS, status: "OTWARTY" }).success).toBe(false);
+  });
+});
+
+describe("[v2-05] goal limits per cycle", () => {
+  it("accepts maximums, an empty maximum (no limit) and a minimum weight", () => {
+    const limits = { ...SETTINGS, minPerformanceGoals: 3, maxPerformanceGoals: 5, maxDevelopmentGoals: 2, minGoalWeight: 10 };
+    expect(cycleSettingsSchema.parse(limits)).toEqual(limits);
+    expect(cycleSettingsSchema.parse({ ...limits, maxPerformanceGoals: null })).toMatchObject({ maxPerformanceGoals: null });
+  });
+
+  it("a maximum equal to the minimum is fine; below it is refused for each part", () => {
+    expect(fieldErrors(cycleSettingsSchema, { ...SETTINGS, minPerformanceGoals: 2, maxPerformanceGoals: 2 })).toEqual({});
+    expect(fieldErrors(cycleSettingsSchema, { ...SETTINGS, minPerformanceGoals: 3, maxPerformanceGoals: 2 })).toEqual({
+      maxPerformanceGoals: "MAX_BELOW_MIN",
+    });
+    expect(fieldErrors(cycleSettingsSchema, { ...SETTINGS, minDevelopmentGoals: 2, maxDevelopmentGoals: 1 })).toEqual({
+      maxDevelopmentGoals: "MAX_BELOW_MIN",
+    });
+  });
+
+  it("refuses a minimum weight that makes 100% unreachable (min goals x min weight > required sum)", () => {
+    // 3 goals of at least 40% weigh at least 120%.
+    expect(fieldErrors(cycleSettingsSchema, { ...SETTINGS, minPerformanceGoals: 3, minGoalWeight: 40 })).toEqual({
+      minGoalWeight: "MIN_WEIGHT_UNREACHABLE",
+    });
+    // Exactly 100%: 4 x 25.
+    expect(fieldErrors(cycleSettingsSchema, { ...SETTINGS, minPerformanceGoals: 4, minGoalWeight: 25 })).toEqual({});
+  });
+
+  it("refuses a maximum too small to reach the sum (each goal weighs at most 100%)", () => {
+    expect(fieldErrors(cycleSettingsSchema, { ...SETTINGS, minPerformanceGoals: 0, maxPerformanceGoals: 0 })).toEqual({
+      maxPerformanceGoals: "WEIGHT_SUM_UNREACHABLE",
+    });
+  });
+
+  it("refuses a sum no plan size can hit between the minimum weight and 100% per goal", () => {
+    // One goal must weigh >= 60%, two goals >= 120%: a sum of 50 fits neither.
+    expect(
+      goalLimitIssues({ ...SETTINGS, minPerformanceGoals: 0, requiredWeightSum: 50, minGoalWeight: 60 }),
+    ).toEqual([{ field: "requiredWeightSum", code: "WEIGHT_SUM_UNREACHABLE" }]);
+    // A required sum of 0 needs a plan with no goal, so a minimum of 1 goal can never close.
+    expect(goalLimitIssues({ ...SETTINGS, requiredWeightSum: 0 })).toEqual([
+      { field: "minPerformanceGoals", code: "MIN_WEIGHT_UNREACHABLE" },
+    ]);
+    expect(goalLimitIssues({ ...SETTINGS, minPerformanceGoals: 0, requiredWeightSum: 0 })).toEqual([]);
+  });
+
+  it("the database defaults are reachable", () => {
+    expect(goalLimitIssues(SETTINGS)).toEqual([]);
   });
 });
 
