@@ -1,14 +1,15 @@
 // Prisma client for DB-backed tests (see test-db-url.ts for the safety guard).
-import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
+import { createPgAdapter } from "@/server/db-adapter";
 import { testDatabaseUrl } from "./test-db-url";
 
 export const hasTestDb = testDatabaseUrl() !== null;
 
+/** A client opened the way the app opens its own (UTC sessions, src/server/db-adapter.ts). */
 export function createTestDb(): PrismaClient {
   const url = testDatabaseUrl();
   if (!url) throw new Error("TEST_DATABASE_URL is not set");
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+  return new PrismaClient({ adapter: createPgAdapter({ connectionString: url }) });
 }
 
 /**

@@ -157,6 +157,13 @@ ORDER BY created_at DESC;
 To send a `FAILED` row again, put it back in the queue:
 `UPDATE notification_outbox SET status = 'PENDING', attempts = 0, next_attempt_at = now() WHERE id = ...;`
 
+### Database time zone (deployment)
+
+The production server must keep app sessions in UTC: every client asks for `TimeZone=UTC`
+(`src/server/db-adapter.ts`) and the role `gedp_app` defaults to it (migration
+`20261208200000_app_role_utc_timezone`), because Prisma writes dates without an offset. Do not
+put `options=` in `DATABASE_URL` or run `ALTER ROLE gedp_app IN DATABASE ... SET timezone`.
+
 ## Status
 
 Early stage — version 0.1 (requirements + project skeleton). Every push to

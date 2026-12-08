@@ -7,8 +7,8 @@
 // Runs with the react-server condition (see package.json) so `server-only` imports resolve.
 import { chmodSync, closeSync, existsSync, openSync, writeSync } from "node:fs";
 import path from "node:path";
-import { PrismaPg } from "@prisma/adapter-pg";
 import { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { createPgAdapter } from "@/server/db-adapter";
 import { upsertTestLogins, type IssuedLogin } from "@/server/test-logins";
 
 const LOCAL_DB_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -70,7 +70,7 @@ async function main(): Promise<void> {
   const url = databaseUrl();
   // Open the file BEFORE rotating passwords: if it cannot be written, nothing changes in the DB.
   const fd = openSync(target, "w", OWNER_ONLY);
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+  const db = new PrismaClient({ adapter: createPgAdapter({ connectionString: url }) });
   try {
     let logins: IssuedLogin[];
     try {

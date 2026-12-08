@@ -3,8 +3,8 @@
 // seeded documents are replaced, so running `npm run db:seed` twice leaves the database in the same state.
 // The employee_hierarchy closure table is rebuilt from the seeded managers at the end.
 
-import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, type Prisma } from "../src/generated/prisma/client";
+import { createPgAdapter } from "../src/server/db-adapter";
 import { rebuildHierarchy } from "../src/server/hierarchy";
 import {
   COMPETENCIES,
@@ -295,7 +295,7 @@ async function main(): Promise<void> {
   if (!connectionString) throw new Error("DATABASE_URL is not set - copy .env.example to .env");
   assertLocalDatabase(connectionString);
 
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  const prisma = new PrismaClient({ adapter: createPgAdapter({ connectionString }) });
   try {
     const specs = buildEmployeeSpecs();
     const docCount = await prisma.$transaction(

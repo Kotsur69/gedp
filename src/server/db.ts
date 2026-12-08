@@ -1,6 +1,6 @@
 import "server-only";
-import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
+import { createPgAdapter } from "@/server/db-adapter";
 
 // One Prisma client per server process (also survives dev hot reloads). Created lazily, so
 // `next build` without DATABASE_URL works; the first query fails loudly if it is missing.
@@ -22,7 +22,8 @@ export function db(): PrismaClient {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is not set");
   const isServerless = Boolean(process.env.VERCEL);
-  const adapter = new PrismaPg({
+  // Every session in UTC, whatever the server's default zone (v2-10b, src/server/db-adapter.ts).
+  const adapter = createPgAdapter({
     connectionString,
     max: isServerless ? DB_POOL_MAX_CONNECTIONS_SERVERLESS : DB_POOL_MAX_CONNECTIONS_LOCAL,
     idleTimeoutMillis: DB_POOL_IDLE_TIMEOUT_MS,
