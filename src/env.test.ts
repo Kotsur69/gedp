@@ -3,7 +3,17 @@ import { assertNoPublicSecrets, databaseRole, readEnv, readSmtpConfig, validateE
 import { assertEnvOrExit } from "./instrumentation-node";
 
 const valid = { DATABASE_URL: "postgresql://gedp_app:p@h/db", AUTH_SECRET: "x".repeat(32) };
-const production = { ...valid, NODE_ENV: "production" };
+// Synthetic values; the password is a marker so the tests can prove it never appears in an error.
+const SMTP_PASSWORD = "abcdwxyzabcdwxyz";
+const smtp = {
+  MAIL_TRANSPORT: "smtp",
+  SMTP_USER: "gedp.notifications@example.com",
+  SMTP_PASSWORD,
+  MAIL_FROM: "GEDP <gedp.notifications@example.com>",
+};
+const APP_URL = { GEDP_APP_URL: "https://gedp.example.com" };
+// Production must be able to send mail (v2-10), so its fixture carries a complete mail setup.
+const production = { ...valid, NODE_ENV: "production", ...smtp, ...APP_URL };
 
 describe("readEnv", () => {
   it("accepts a complete environment and defaults NODE_ENV", () => {
@@ -174,14 +184,6 @@ describe("assertEnvOrExit", () => {
   });
 });
 
-// Synthetic values; the password is a marker so the tests can prove it never appears in an error.
-const SMTP_PASSWORD = "abcdwxyzabcdwxyz";
-const smtp = {
-  MAIL_TRANSPORT: "smtp",
-  SMTP_USER: "gedp.notifications@example.com",
-  SMTP_PASSWORD,
-  MAIL_FROM: "GEDP <gedp.notifications@example.com>",
-};
 
 describe("readSmtpConfig (MAIL_TRANSPORT=smtp, D17)", () => {
   it("defaults to Gmail on 465 with implicit TLS", () => {
@@ -247,22 +249,79 @@ describe("readSmtpConfig (MAIL_TRANSPORT=smtp, D17)", () => {
   });
 });
 
-describe("readEnv: mail in production", () => {
+describe("readEnv: mail in production (v2-10, checked at startup)", () => {
   it("accepts a complete SMTP configuration", () => {
-    expect(() => readEnv({ ...production, ...smtp })).not.toThrow();
+    expect(() => readEnv(production)).not.toThrow();
   });
 
   it("stops the server when MAIL_TRANSPORT=smtp and a setting is missing, without the password", () => {
-    expect(() => readEnv({ ...production, ...smtp, SMTP_USER: undefined, MAIL_FROM: "" })).toThrow(
-      /SMTP_USER[\s\S]*MAIL_FROM/,
-    );
-    expect(() => readEnv({ ...production, ...smtp, MAIL_FROM: undefined })).toThrow(
+    expect(() => readEnv({ ...production, SMTP_USER: undefined, MAIL_FROM: "" })).toThrow(/SMTP_USER[\s\S]*MAIL_FROM/);
+    expect(() => readEnv({ ...production, MAIL_FROM: undefined })).toThrow(
       expect.objectContaining({ message: expect.not.stringContaining(SMTP_PASSWORD) }),
     );
   });
 
-  it("checks SMTP only for MAIL_TRANSPORT=smtp, and only in production", () => {
-    expect(() => readEnv({ ...production, MAIL_TRANSPORT: "graph" })).not.toThrow();
-    expect(() => readEnv({ ...valid, MAIL_TRANSPORT: "smtp" })).not.toThrow();
+  it.each([
+    ["unset", undefined, /MAIL_TRANSPORT: is required in production/],
+    ["unknown", "sendgrid", /MAIL_TRANSPORT must be one of dev, smtp, graph/],
+    ["the graph stub", "graph", /graph is not implemented yet \(Q-01\)/],
+    ["the dev outbox", "dev", /dev is refused in production/],
+  ])("refuses a transport that cannot deliver: %s", (_label, MAIL_TRANSPORT, message) => {
+    expect(() => readEnv({ ...production, MAIL_TRANSPORT })).toThrow(message);
+  });
+
+  it("allows the dev outbox only with the explicit E2E opt-in", () => {
+    const e2e = { ...valid, NODE_ENV: "production", ...APP_URL, MAIL_TRANSPORT: "dev" };
+    expect(() => readEnv({ ...e2e, MAIL_DEV_ALLOW_IN_PRODUCTION: "true" })).not.toThrow();
+    expect(() => readEnv({ ...e2e, MAIL_DEV_ALLOW_IN_PRODUCTION: "1" })).toThrow(/dev is refused/);
+  });
+
+  it.each([
+    [undefined, /GEDP_APP_URL: is required in production/],
+    ["http://gedp.example.com", /GEDP_APP_URL must use https/],
+    ["gedp.example.com", /GEDP_APP_URL must be an absolute URL/],
+    ["https://user:secret@gedp.example.com", /GEDP_APP_URL must not contain credentials/],
+    ["https://gedp.example.com/?a=1", /GEDP_APP_URL must not have a query or fragment/],
+  ])("requires a valid link base: GEDP_APP_URL=%j", (GEDP_APP_URL, message) => {
+    expect(() => readEnv({ ...production, GEDP_APP_URL })).toThrow(message);
+  });
+
+  it("refuses a localhost link base in production, except for the E2E opt-in", () => {
+    const local = { GEDP_APP_URL: "http://localhost:3000" };
+    expect(() => readEnv({ ...production, ...local })).toThrow(/must not point to localhost in production/);
+    const e2e = { ...production, ...local, MAIL_TRANSPORT: "dev", MAIL_DEV_ALLOW_IN_PRODUCTION: "true" };
+    expect(() => readEnv(e2e)).not.toThrow();
+  });
+
+  it("never echoes a rejected GEDP_APP_URL's credentials", () => {
+    expect(() => readEnv({ ...production, GEDP_APP_URL: "https://user:topsecret@gedp.example.com" })).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining("topsecret") }),
+    );
+  });
+
+  it("lists every mail problem in one error", () => {
+    expect(() => readEnv({ ...valid, NODE_ENV: "production" })).toThrow(/MAIL_TRANSPORT[\s\S]*GEDP_APP_URL/);
+  });
+
+  it("development and test start without any mail setting (dev outbox, local link)", () => {
+    expect(() => readEnv(valid)).not.toThrow();
+    expect(() => readEnv({ ...valid, NODE_ENV: "test", MAIL_TRANSPORT: "smtp" })).not.toThrow();
+  });
+
+  it("the startup check exits a production server whose mail cannot be sent, naming the variable", () => {
+    for (const [name, value] of Object.entries({ ...production, MAIL_TRANSPORT: "", NEXT_PHASE: "" })) {
+      vi.stubEnv(name, value);
+    }
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      assertEnvOrExit();
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/MAIL_TRANSPORT: is required in production/));
+      expect(log).toHaveBeenCalledWith(expect.not.stringContaining(SMTP_PASSWORD));
+      expect(exit).toHaveBeenCalledWith(1);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
   });
 });

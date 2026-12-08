@@ -10,28 +10,31 @@ import {
   rejection,
   seed,
   viewer,
+  type OutboxRow,
   type State,
 } from "../../../tests/setup/workflow-fake-db";
-import { transitionDocument } from "../workflow";
-import { createDevMailer, MailConfigError, type DevMailer, type Mailer } from "./mailer";
-import { composeWorkflowMail, notifyWorkflowTransition } from "./workflow-mail";
+import { transitionDocument, type ScheduleTask, type TransitionOptions } from "../workflow";
+import { createDevMailer, MailConfigError } from "./mailer";
+import { composeWorkflowMail, enqueueWorkflowMail, type WorkflowMailWriter } from "./workflow-mail";
 
-// WF-07 against the in-memory workflow fake and the dev transport: who gets which mail, that the
-// mail goes out only after the commit and can never undo it, and that it carries no goal content.
+// WF-07 against the in-memory workflow fake: who gets which mail, that the mail is queued in the
+// status transaction (v2-10 outbox) and rolls back with it, that its send is scheduled only after
+// the commit, and that it carries no goal content. Claiming and sending the queued rows run real
+// SQL and are tested against Postgres in tests/unit/notification-outbox.test.ts.
 
 const APP = { GEDP_APP_URL: "https://gedp.example.com" };
 const GOAL_TITLE = "Cut scrap rate on line 4 by 12%";
 const BHP_COMMITMENT = "Report every near miss";
 const RETURN_COMMENT = "Weights must add up to 100%";
 
-let dev: DevMailer;
-let errorLog: MockInstance;
 let warnLog: MockInstance;
+let errorLog: MockInstance;
+let scheduled: (() => Promise<unknown>)[];
 
 beforeEach(() => {
-  dev = createDevMailer(() => undefined);
-  errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  scheduled = [];
   warnLog = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -46,32 +49,43 @@ function seedWithContent(statusA: Status = "SZKIC", statusB: Status = statusA): 
   };
 }
 
-const options = (mailer: Mailer = dev) => ({ mailer: () => mailer, env: APP });
+const collect: ScheduleTask = (task) => {
+  scheduled.push(task);
+};
+const options = (): TransitionOptions => ({ mail: { env: APP }, schedule: collect });
+const addresses = (rows: readonly OutboxRow[]) => rows.map((row) => row.toAddress);
 
-describe("[WF-07] each transition mails the right person", () => {
+describe("[WF-07] each transition queues a mail for the right person", () => {
   it("SEND -> the N+1 gets a link to the review page", async () => {
     const fake = createFakeDb(seedWithContent());
     await transitionDocument(fake.as(viewer(A)), viewer(A), { documentId: DOC_A, action: "SEND" }, options());
 
-    const [mail, ...rest] = dev.outbox();
+    const [row, ...rest] = fake.state.outbox;
     expect(rest).toEqual([]);
-    expect(mail?.to).toBe(`p${M1}@example.com`);
-    expect(mail?.subject).toContain("Test P2");
-    expect(mail?.subject).toContain("GEDP 2027");
-    expect(mail?.text).toContain(`https://gedp.example.com/goal-centre/team/${DOC_A}`);
+    expect(row).toMatchObject({
+      kind: "wf07.toValidate",
+      recipientEmployeeId: M1,
+      toAddress: `p${M1}@example.com`,
+      status: "PENDING",
+      dedupeKey: `wf07:${fake.state.history[0]?.id}:${M1}`,
+    });
+    expect(row?.subject).toContain("Test P2");
+    expect(row?.subject).toContain("GEDP 2027");
+    expect(row?.bodyText).toContain(`https://gedp.example.com/goal-centre/team/${DOC_A}`);
   });
 
   it("SEND -> both the HR-designated validator and the N+1, since both may validate (WF-09)", async () => {
     const fake = createFakeDb(seedWithContent());
     await transitionDocument(fake.as(viewer(B)), viewer(B), { documentId: DOC_B, action: "SEND" }, options());
-    expect(dev.outbox().map((m) => m.to)).toEqual([`p${OV}@example.com`, `p${M1}@example.com`]);
+    expect(addresses(fake.state.outbox)).toEqual([`p${OV}@example.com`, `p${M1}@example.com`]);
+    expect(fake.state.outbox.map((row) => row.recipientEmployeeId)).toEqual([OV, M1]);
   });
 
   it("SEND -> only active validators", async () => {
     const state = seedWithContent();
     const fake = createFakeDb({ ...state, people: state.people.map((p) => (p.id === OV ? { ...p, isActive: false } : p)) });
     await transitionDocument(fake.as(viewer(B)), viewer(B), { documentId: DOC_B, action: "SEND" }, options());
-    expect(dev.outbox().map((m) => m.to)).toEqual([`p${M1}@example.com`]);
+    expect(addresses(fake.state.outbox)).toEqual([`p${M1}@example.com`]);
   });
 
   it("SEND -> never to the owner, even when misconfigured as their own override", async () => {
@@ -79,14 +93,23 @@ describe("[WF-07] each transition mails the right person", () => {
     const people = state.people.map((p) => (p.id === A ? { ...p, validatorOverrideId: A } : p));
     const fake = createFakeDb({ ...state, people });
     await transitionDocument(fake.as(viewer(A)), viewer(A), { documentId: DOC_A, action: "SEND" }, options());
-    expect(dev.outbox().map((m) => m.to)).toEqual([`p${M1}@example.com`]);
+    expect(addresses(fake.state.outbox)).toEqual([`p${M1}@example.com`]);
   });
 
-  it("SEND with no active validator: nothing sent, the skip is logged with the document id", async () => {
+  it("one row per distinct address when the N+1 is also the override", async () => {
+    const state = seedWithContent();
+    const people = state.people.map((p) => (p.id === B ? { ...p, validatorOverrideId: M1 } : p));
+    const fake = createFakeDb({ ...state, people });
+    await transitionDocument(fake.as(viewer(B)), viewer(B), { documentId: DOC_B, action: "SEND" }, options());
+    expect(addresses(fake.state.outbox)).toEqual([`p${M1}@example.com`]);
+  });
+
+  it("SEND with no active validator: nothing queued or scheduled, the skip is logged with the document id", async () => {
     const state = seedWithContent();
     const fake = createFakeDb({ ...state, people: state.people.map((p) => (p.id === M1 ? { ...p, isActive: false } : p)) });
     await transitionDocument(fake.as(viewer(A)), viewer(A), { documentId: DOC_A, action: "SEND" }, options());
-    expect(dev.outbox()).toEqual([]);
+    expect(fake.state.outbox).toEqual([]);
+    expect(scheduled).toEqual([]);
     expect(fake.state.documents[0]?.status).toBe("DO_WALIDACJI");
     expect(warnLog).toHaveBeenCalledWith(expect.stringContaining(`document ${DOC_A}`));
   });
@@ -95,12 +118,12 @@ describe("[WF-07] each transition mails the right person", () => {
     const fake = createFakeDb(seedWithContent("DO_WALIDACJI"));
     await transitionDocument(fake.as(viewer(M1)), viewer(M1), { documentId: DOC_A, action: "APPROVE" }, options());
 
-    const [mail] = dev.outbox();
-    expect(mail?.to).toBe(`p${A}@example.com`);
-    expect(mail?.subject).toContain("zatwierdzony");
-    expect(mail?.subject).toContain("approved");
-    expect(mail?.text).toContain("https://gedp.example.com/goal-centre");
-    expect(mail?.text).not.toContain("/goal-centre/team/");
+    const [row] = fake.state.outbox;
+    expect(row).toMatchObject({ kind: "wf07.approved", recipientEmployeeId: A, toAddress: `p${A}@example.com` });
+    expect(row?.subject).toContain("zatwierdzony");
+    expect(row?.subject).toContain("approved");
+    expect(row?.bodyText).toContain("https://gedp.example.com/goal-centre");
+    expect(row?.bodyText).not.toContain("/goal-centre/team/");
   });
 
   it("RETURN -> the employee, with the return comment", async () => {
@@ -111,119 +134,126 @@ describe("[WF-07] each transition mails the right person", () => {
       { documentId: DOC_A, action: "RETURN", comment: `  ${RETURN_COMMENT}  ` },
       options(),
     );
-    const [mail] = dev.outbox();
-    expect(mail?.to).toBe(`p${A}@example.com`);
-    expect(mail?.text).toContain(`Komentarz walidatora:\n${RETURN_COMMENT}`);
-    expect(mail?.text).toContain(`Comment from your validator:\n${RETURN_COMMENT}`);
-  });
-
-  it("a refused transition sends nothing", async () => {
-    const fake = createFakeDb(seedWithContent());
-    await rejection(transitionDocument(fake.as(viewer(M1)), viewer(M1), { documentId: DOC_A, action: "APPROVE" }, options()));
-    expect(dev.outbox()).toEqual([]);
+    const [row] = fake.state.outbox;
+    expect(row).toMatchObject({ kind: "wf07.returned", toAddress: `p${A}@example.com` });
+    expect(row?.bodyText).toContain(`Komentarz walidatora:\n${RETURN_COMMENT}`);
+    expect(row?.bodyText).toContain(`Comment from your validator:\n${RETURN_COMMENT}`);
   });
 
   it("an inactive employee gets nothing, and the skip is logged with the document id", async () => {
     const state = seedWithContent("DO_WALIDACJI");
     const fake = createFakeDb({ ...state, people: state.people.map((p) => (p.id === A ? { ...p, isActive: false } : p)) });
     await transitionDocument(fake.as(viewer(M1)), viewer(M1), { documentId: DOC_A, action: "APPROVE" }, options());
-    expect(dev.outbox()).toEqual([]);
+    expect(fake.state.outbox).toEqual([]);
     expect(fake.state.documents[0]?.status).toBe("ZATWIERDZONY");
     expect(warnLog).toHaveBeenCalledWith(expect.stringContaining(`document ${DOC_A}`));
   });
+
+  it("every transition queues its own mail: a second SEND after a return is not deduplicated away", async () => {
+    const fake = createFakeDb(seedWithContent());
+    await transitionDocument(fake.as(viewer(A)), viewer(A), { documentId: DOC_A, action: "SEND" }, options());
+    await transitionDocument(fake.as(viewer(M1)), viewer(M1), { documentId: DOC_A, action: "RETURN", comment: "Fix it" }, options());
+    await transitionDocument(fake.as(viewer(A)), viewer(A), { documentId: DOC_A, action: "SEND" }, options());
+    expect(fake.state.outbox.map((row) => row.kind)).toEqual(["wf07.toValidate", "wf07.returned", "wf07.toValidate"]);
+    expect(new Set(fake.state.outbox.map((row) => row.dedupeKey)).size).toBe(3);
+  });
 });
 
-describe("[WF-07] a mail failure never rolls back the status", () => {
-  const failing: Mailer = {
-    transport: "smtp",
-    send: async () => {
-      throw Object.assign(new Error(`SMTP rejected p${A}@example.com: ${RETURN_COMMENT}`), { code: "EENVELOPE" });
-    },
-  };
-
-  it("transport error: status, history and audit stay committed; the failure is logged with the document id", async () => {
-    const fake = createFakeDb(seedWithContent("DO_WALIDACJI"));
-    const result = await transitionDocument(
-      fake.as(viewer(M1)),
-      viewer(M1),
-      { documentId: DOC_A, action: "RETURN", comment: RETURN_COMMENT },
-      options(failing),
-    );
-
-    expect(result).toMatchObject({ documentId: DOC_A, to: "ZWROCONY" });
-    expect(fake.state.documents[0]?.status).toBe("ZWROCONY");
-    expect(fake.state.history).toHaveLength(1);
-    expect(fake.state.audit).toHaveLength(1);
-    expect(errorLog).toHaveBeenCalledTimes(1);
-    const line = String(errorLog.mock.calls[0]?.[0]);
-    expect(line).toContain(`document ${DOC_A}`);
-    expect(line).toContain("EENVELOPE");
-    // The raw transport message may echo the address or the comment: it is not logged.
-    expect(line).not.toContain("@example.com");
-    expect(line).not.toContain(RETURN_COMMENT);
+describe("[WF-07] the mail is part of the status transaction (v2-10)", () => {
+  it("a refused transition queues nothing and schedules nothing", async () => {
+    const fake = createFakeDb(seedWithContent());
+    await rejection(transitionDocument(fake.as(viewer(M1)), viewer(M1), { documentId: DOC_A, action: "APPROVE" }, options()));
+    expect(fake.state.outbox).toEqual([]);
+    expect(scheduled).toEqual([]);
   });
 
-  it("configuration error (e.g. production without MAIL_TRANSPORT): status stays committed", async () => {
+  it("an undeliverable address is skipped and logged by id: one bad import row cannot block SEND", async () => {
+    const state = seedWithContent();
+    const people = state.people.map((p) => (p.id === OV ? { ...p, email: "not-an-address" } : p));
+    const fake = createFakeDb({ ...state, people });
+    await transitionDocument(fake.as(viewer(B)), viewer(B), { documentId: DOC_B, action: "SEND" }, options());
+    expect(fake.state.documents[1]?.status).toBe("DO_WALIDACJI");
+    expect(addresses(fake.state.outbox)).toEqual([`p${M1}@example.com`]);
+    expect(warnLog).toHaveBeenCalledWith(expect.stringContaining(`document ${DOC_B}: employee ${OV} has no valid address`));
+    expect(warnLog).not.toHaveBeenCalledWith(expect.stringContaining("not-an-address"));
+  });
+
+  it("a mail the outbox refuses rolls the status change back: it never commits without its mail", async () => {
     const fake = createFakeDb(seedWithContent());
+    const db = fake.as(viewer(A));
+    const refusing = {
+      ...db,
+      $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
+        db.$transaction((tx) =>
+          fn({
+            ...tx,
+            notificationOutbox: {
+              createManyAndReturn: async () => {
+                throw Object.assign(new Error("insert failed"), { code: "P2010" });
+              },
+            },
+          }),
+        ),
+    } as typeof db;
+    await rejection(transitionDocument(refusing, viewer(A), { documentId: DOC_A, action: "SEND" }, options()));
+    expect(fake.state.documents[0]?.status).toBe("SZKIC");
+    expect(fake.state.history).toEqual([]);
+    expect(fake.state.audit).toEqual([]);
+    expect(fake.state.outbox).toEqual([]);
+    expect(scheduled).toEqual([]);
+  });
+
+  it("a bad link base rolls the status change back too (production refuses to start with one)", async () => {
+    const fake = createFakeDb(seedWithContent());
+    const bad = { mail: { env: { GEDP_APP_URL: "http://gedp.example.com" } }, schedule: collect };
+    await rejection(transitionDocument(fake.as(viewer(A)), viewer(A), { documentId: DOC_A, action: "SEND" }, bad));
+    expect(fake.state.documents[0]?.status).toBe("SZKIC");
+    expect(fake.state.outbox).toEqual([]);
+  });
+
+  it("the send is scheduled once, after the commit", async () => {
+    const fake = createFakeDb(seedWithContent());
+    let statusWhenScheduled: string | undefined;
+    const observe: ScheduleTask = (task) => {
+      statusWhenScheduled = fake.state.documents[0]?.status;
+      scheduled.push(task);
+    };
+    const result = await transitionDocument(fake.as(viewer(A)), viewer(A), { documentId: DOC_A, action: "SEND" }, {
+      mail: { env: APP },
+      schedule: observe,
+    });
+    expect(result).toMatchObject({ documentId: DOC_A, to: "DO_WALIDACJI" });
+    expect(statusWhenScheduled).toBe("DO_WALIDACJI");
+    expect(scheduled).toHaveLength(1);
+  });
+
+  it("a failing flush can never reach the caller: the task resolves and the status stays committed", async () => {
+    const fake = createFakeDb(seedWithContent("DO_WALIDACJI"));
     const broken = () => {
       throw new MailConfigError("MAIL_TRANSPORT is not set");
     };
-    await transitionDocument(fake.as(viewer(A)), viewer(A), { documentId: DOC_A, action: "SEND" }, { mailer: broken, env: APP });
-    expect(fake.state.documents[0]?.status).toBe("DO_WALIDACJI");
-    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining("MAIL_TRANSPORT is not set"));
-  });
-
-  it("recipient lookup error: logged, never thrown", async () => {
-    const db = {
-      employee: {
-        findUnique: async () => {
-          throw Object.assign(new Error("connection reset"), { code: "P1017" });
-        },
-      },
-    } as unknown as Parameters<typeof notifyWorkflowTransition>[0];
-    const event = { documentId: DOC_A, employeeId: A, to: "ZATWIERDZONY" as const, cycleYear: 2027, comment: null };
-    expect(await notifyWorkflowTransition(db, event, options())).toBe("failed");
-    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining(`document ${DOC_A} failed: Error (P1017)`));
-  });
-
-  it("a hanging transport times out instead of holding the request open", async () => {
-    const hanging: Mailer = { transport: "smtp", send: () => new Promise<void>(() => undefined) };
-    const fake = createFakeDb(seedWithContent("DO_WALIDACJI"));
     await transitionDocument(fake.as(viewer(M1)), viewer(M1), { documentId: DOC_A, action: "APPROVE" }, {
-      ...options(hanging),
-      timeoutMs: 5,
+      ...options(),
+      dispatch: { mailer: broken },
     });
+    await expect(scheduled[0]?.()).resolves.toBeNull();
     expect(fake.state.documents[0]?.status).toBe("ZATWIERDZONY");
-    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining("MailTimeoutError"));
+    expect(fake.state.outbox).toHaveLength(1);
+    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining("MailConfigError"));
   });
 
-  it("one validator's failed send does not stop the other's", async () => {
-    const sent: string[] = [];
-    const flaky: Mailer = {
-      transport: "smtp",
-      send: async ({ to }) => {
-        if (to === `p${OV}@example.com`) throw new Error("mailbox full");
-        sent.push(to);
-      },
-    };
-    const event = { documentId: DOC_B, employeeId: B, to: "DO_WALIDACJI" as const, cycleYear: 2027, comment: null };
-    const fake = createFakeDb(seedWithContent());
-    expect(await notifyWorkflowTransition(fake.as(viewer(B)), event, options(flaky))).toBe("failed");
-    expect(sent).toEqual([`p${M1}@example.com`]);
-    expect(errorLog).toHaveBeenCalledTimes(1);
-  });
-
-  it("the mail goes out after the commit, not inside the transaction", async () => {
-    const fake = createFakeDb(seedWithContent());
-    let statusWhenSent: string | undefined;
-    const observing: Mailer = {
-      transport: "dev",
-      send: async () => {
-        statusWhenSent = fake.state.documents[0]?.status;
-      },
-    };
-    await transitionDocument(fake.as(viewer(A)), viewer(A), { documentId: DOC_A, action: "SEND" }, options(observing));
-    expect(statusWhenSent).toBe("DO_WALIDACJI");
+  it("without a scheduler (scripts, tests) the flush starts detached and the call still returns", async () => {
+    const fake = createFakeDb(seedWithContent("DO_WALIDACJI"));
+    const dev = createDevMailer(() => undefined);
+    const mailer = vi.fn(() => dev);
+    const result = await transitionDocument(fake.as(viewer(M1)), viewer(M1), { documentId: DOC_A, action: "APPROVE" }, {
+      mail: { env: APP },
+      dispatch: { mailer },
+    });
+    expect(result.to).toBe("ZATWIERDZONY");
+    expect(fake.state.outbox).toHaveLength(1);
+    // The flush ran on its own (the fake cannot claim rows; Postgres tests cover the send).
+    await vi.waitFor(() => expect(mailer).toHaveBeenCalledTimes(1));
   });
 });
 
@@ -236,9 +266,9 @@ describe("[WF-07] data minimisation and templates", () => {
     await transitionDocument(fake.as(viewer(A)), viewer(A), send, options());
     await transitionDocument(fake.as(viewer(M1)), viewer(M1), { documentId: DOC_A, action: "APPROVE" }, options());
 
-    expect(dev.outbox()).toHaveLength(4);
-    for (const mail of dev.outbox()) {
-      const all = `${mail.subject}\n${mail.text}`;
+    expect(fake.state.outbox).toHaveLength(4);
+    for (const row of fake.state.outbox) {
+      const all = `${row.subject}\n${row.bodyText}`;
       expect(all).not.toContain(GOAL_TITLE);
       expect(all).not.toContain(BHP_COMMITMENT);
       expect(all).not.toMatch(/weight|waga|60|40/i);
@@ -278,13 +308,12 @@ describe("[WF-07] data minimisation and templates", () => {
     const people = state.people.map((p) => (p.id === A ? { ...p, lastName: "X".repeat(500) } : p));
     const fake = createFakeDb({ ...state, people });
     await transitionDocument(fake.as(viewer(A)), viewer(A), { documentId: DOC_A, action: "SEND" }, options());
-    expect(dev.outbox()).toHaveLength(1);
+    expect(fake.state.outbox).toHaveLength(1);
   });
 
-  it("a status without a WF-07 mail (back to draft) sends nothing", async () => {
-    const event = { documentId: DOC_A, employeeId: A, to: "SZKIC" as const, cycleYear: 2027, comment: null };
-    const untouched = {} as Parameters<typeof notifyWorkflowTransition>[0];
-    expect(await notifyWorkflowTransition(untouched, event, options())).toBe("skipped");
-    expect(dev.outbox()).toEqual([]);
+  it("a status without a WF-07 mail (back to draft) queues nothing and touches no table", async () => {
+    const event = { documentId: DOC_A, historyId: 1, employeeId: A, to: "SZKIC" as const, cycleYear: 2027, comment: null };
+    const untouched = {} as WorkflowMailWriter;
+    expect(await enqueueWorkflowMail(untouched, event, { env: APP })).toEqual([]);
   });
 });

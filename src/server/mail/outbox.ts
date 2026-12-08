@@ -1,0 +1,313 @@
+import "server-only";
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import {
+  getMailer,
+  MAIL_SEND_TIMEOUT_MS,
+  MailRejectedError,
+  MailTimeoutError,
+  parseMailMessage,
+  withTimeout,
+  type Mailer,
+} from "./mailer";
+
+// Transactional notification outbox (v2-10, plan v2 section 3). Delivery must not be lost:
+//   1. enqueueNotifications(tx, ...) writes the composed mail INSIDE the action's transaction, so the
+//      row exists exactly when the action committed - a crash after the commit loses nothing.
+//   2. flushNotifications(db, ids) sends those rows right after the commit, off the user's request.
+//   3. retryDueNotifications(db) - called by the cron route (v2-23) - sends whatever is still due.
+// Claiming is one UPDATE over a FOR UPDATE SKIP LOCKED CTE that also pushes next_attempt_at to
+// the end of a lease, so two dispatchers never hold the same row, and a dispatcher that died
+// mid-send only delays the row by the lease. Delivery is at least once: a send that succeeded right
+// before a crash is sent again after the lease. Every result is fenced on the claim's attempt
+// number, so a dispatcher whose lease ran out cannot overwrite a newer claim. A row is claimed at
+// most MAX_SEND_ATTEMPTS times: one whose last claim died mid-send is reaped as FAILED.
+// Failed rows are visible with SQL only for now (README "Notification outbox").
+
+/**
+ * Claims per row before it is marked FAILED for good. With the backoff below the last attempt comes
+ * about 8.5 hours after the first, so an SMTP outage of a working day does not lose the mail.
+ */
+export const MAX_SEND_ATTEMPTS = 10;
+/** Delay after the first failed attempt; doubles with every attempt (1, 2, 4 ... 256 min, max 6 h). */
+export const RETRY_BASE_DELAY_MS = 60_000;
+export const RETRY_MAX_DELAY_MS = 6 * 60 * 60_000;
+/**
+ * A claimed row is hidden from other dispatchers this long. Far above one send (MAIL_SEND_TIMEOUT_MS):
+ * a timed-out pooled send may still complete, and a shorter lease would invite a duplicate.
+ */
+export const CLAIM_LEASE_MS = 5 * 60_000;
+/** Rows one dispatch claims at most (the cron calls again for the rest). */
+export const DISPATCH_BATCH_SIZE = 50;
+/**
+ * Sends in flight per dispatch. The SMTP pool holds about 5 connections; time spent queued for one
+ * counts against MAIL_SEND_TIMEOUT_MS, so more would time out sends that later go through anyway.
+ */
+export const SEND_CONCURRENCY = 5;
+/** last_error_code of a row whose final claim never reported back (the process died mid-send). */
+export const LEASE_EXHAUSTED = "LeaseExhausted";
+const MAX_ERROR_CODE_LENGTH = 100;
+const MAX_DEDUPE_KEY_LENGTH = 200;
+// Mirrors notification_outbox_kind_check: "wf07.toValidate", safe to log.
+const KIND = /^[a-z0-9]+(\.[a-zA-Z0-9]+)*$/;
+
+export interface OutboxMessage {
+  kind: string;
+  /** The employee the mail is for; null for an address outside the employee table. */
+  recipientEmployeeId: number | null;
+  to: string;
+  subject: string;
+  text: string;
+  /** Same key twice = the same notification: the second enqueue is a no-op. */
+  dedupeKey: string | null;
+}
+
+export type OutboxWriter = Pick<Prisma.TransactionClient, "notificationOutbox">;
+
+export class OutboxMessageError extends Error {
+  constructor(field: string) {
+    super(`invalid outbox message: ${field}`);
+    this.name = "OutboxMessageError";
+  }
+}
+
+function toRow(message: OutboxMessage): Prisma.NotificationOutboxCreateManyInput {
+  if (!KIND.test(message.kind)) throw new OutboxMessageError("kind");
+  if (message.dedupeKey !== null && (message.dedupeKey === "" || message.dedupeKey.length > MAX_DEDUPE_KEY_LENGTH)) {
+    throw new OutboxMessageError("dedupeKey");
+  }
+  // The transport's own rules (one address, single-line subject, size limits), checked before the
+  // row exists: a message no transport would take must fail the action, not rot in the outbox.
+  const mail = parseMailMessage({ to: message.to, subject: message.subject, text: message.text });
+  return {
+    kind: message.kind,
+    recipientEmployeeId: message.recipientEmployeeId,
+    toAddress: mail.to,
+    subject: mail.subject,
+    bodyText: mail.text,
+    dedupeKey: message.dedupeKey,
+  };
+}
+
+/**
+ * Writes the messages with the caller's transaction client, so they commit or roll back with the
+ * action. Returns the ids of the rows written (a duplicate dedupeKey writes nothing). Throws on an
+ * invalid message, which rolls the action back.
+ */
+export async function enqueueNotifications(tx: OutboxWriter, messages: readonly OutboxMessage[]): Promise<bigint[]> {
+  if (messages.length === 0) return [];
+  const data = messages.map(toRow);
+  // ON CONFLICT DO NOTHING: a failing INSERT would abort the caller's whole transaction.
+  const rows = await tx.notificationOutbox.createManyAndReturn({ data, skipDuplicates: true, select: { id: true } });
+  return rows.map((row) => row.id);
+}
+
+/** One message; null when its dedupeKey was already queued. */
+export async function enqueueNotification(tx: OutboxWriter, message: OutboxMessage): Promise<bigint | null> {
+  const [id] = await enqueueNotifications(tx, [message]);
+  return id ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Dispatch
+// ---------------------------------------------------------------------------
+
+export type OutboxDb = Pick<PrismaClient, "$queryRaw" | "$executeRaw">;
+
+export interface DispatchOptions {
+  mailer?: () => Mailer;
+  timeoutMs?: number;
+  /** The clock; tests move it to make rows due. */
+  now?: () => Date;
+  limit?: number;
+}
+
+export interface DispatchSummary {
+  claimed: number;
+  sent: number;
+  /** Failed this time, back to PENDING with a later next_attempt_at. */
+  retrying: number;
+  /** Failed for good (attempts used up, or the server refused the recipient). */
+  failed: number;
+}
+
+interface ClaimedRow {
+  id: bigint;
+  kind: string;
+  toAddress: string;
+  subject: string;
+  bodyText: string;
+  /** The attempt number this claim holds; every result is fenced on it. */
+  attempts: number;
+}
+
+/** Delay before the next attempt after `attempts` failed claims (1-based), capped. */
+export function retryDelayMs(attempts: number): number {
+  const exponent = Math.max(0, attempts - 1);
+  return Math.min(RETRY_BASE_DELAY_MS * 2 ** exponent, RETRY_MAX_DELAY_MS);
+}
+
+/**
+ * Error name and code only (e.g. "MailTimeoutError", "Error:EAUTH"): the raw message of an SMTP or
+ * database error may echo addresses or the server's reply. Restricted to a safe character set.
+ */
+export function mailErrorCode(error: unknown): string {
+  const name = error instanceof Error ? error.name : typeof error;
+  const raw = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  const code = typeof raw === "string" || typeof raw === "number" ? `:${raw}` : "";
+  return `${name}${code}`.replace(/[^\w.:-]/g, "_").slice(0, MAX_ERROR_CODE_LENGTH);
+}
+
+/** Instants are bound as ISO strings cast to timestamptz, so no session time zone can shift them. */
+const instant = (date: Date) => Prisma.sql`${date.toISOString()}::timestamptz`;
+
+async function claimDue(db: OutboxDb, now: Date, ids: readonly bigint[] | null, limit: number): Promise<ClaimedRow[]> {
+  // A flush names fresh rows: never claimed (attempts = 0) means no lease to respect, and it must not
+  // depend on the app clock being ahead of the database clock that set next_attempt_at.
+  const due =
+    ids === null
+      ? Prisma.sql`next_attempt_at <= ${instant(now)}`
+      : Prisma.sql`id IN (${Prisma.join(ids)}) AND (attempts = 0 OR next_attempt_at <= ${instant(now)})`;
+  // MATERIALIZED: the locking SELECT runs once, so the planner cannot rescan it and lock more than
+  // LIMIT rows. No aggregate next to FOR UPDATE (Postgres refuses the combination).
+  return db.$queryRaw<ClaimedRow[]>`
+    WITH due AS MATERIALIZED (
+      SELECT id FROM notification_outbox
+      WHERE status = 'PENDING' AND attempts < ${MAX_SEND_ATTEMPTS} AND ${due}
+      ORDER BY next_attempt_at, id
+      LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED
+    )
+    UPDATE notification_outbox o
+    SET attempts = o.attempts + 1, next_attempt_at = ${instant(new Date(now.getTime() + CLAIM_LEASE_MS))}
+    FROM due
+    WHERE o.id = due.id
+    RETURNING o.id, o.kind, o.to_address AS "toAddress", o.subject, o.body_text AS "bodyText", o.attempts`;
+}
+
+/**
+ * Rows whose last allowed claim never reported a result (the process died mid-send) and whose
+ * lease ran out: claiming them again would exceed MAX_SEND_ATTEMPTS, so they are FAILED.
+ */
+async function reapExhausted(db: OutboxDb, now: Date): Promise<void> {
+  const reaped = await db.$queryRaw<{ id: bigint; kind: string }[]>`
+    UPDATE notification_outbox SET status = 'FAILED', last_error_code = ${LEASE_EXHAUSTED}
+    WHERE status = 'PENDING' AND attempts >= ${MAX_SEND_ATTEMPTS} AND next_attempt_at <= ${instant(now)}
+    RETURNING id, kind`;
+  for (const row of reaped) console.error(`[mail] outbox row ${row.id} (${row.kind}) failed for good`);
+}
+
+type Outcome = "sent" | "retrying" | "failed";
+
+/** A timed-out pooled send may still go through: wait out the lease before trying again. */
+function nextDelayMs(row: ClaimedRow, error: unknown): number {
+  const delay = retryDelayMs(row.attempts);
+  return error instanceof MailTimeoutError ? Math.max(delay, CLAIM_LEASE_MS) : delay;
+}
+
+/**
+ * Writes the result of one claim, fenced on (PENDING, the claim's attempt number), at the time the
+ * send finished. Raw SQL with explicit instants: Prisma's pg adapter writes a DateTime into
+ * timestamptz as UTC wall-clock text without an offset, which a non-UTC session would shift.
+ */
+async function recordResult(db: OutboxDb, row: ClaimedRow, error: unknown, now: Date): Promise<Outcome> {
+  const fence = Prisma.sql`id = ${row.id} AND status = 'PENDING' AND attempts = ${row.attempts}`;
+  if (error === undefined) {
+    await db.$executeRaw`
+      UPDATE notification_outbox SET status = 'SENT', sent_at = ${instant(now)}, last_error_code = NULL
+      WHERE ${fence}`;
+    return "sent";
+  }
+  const lastErrorCode = mailErrorCode(error);
+  const isFinal = error instanceof MailRejectedError || row.attempts >= MAX_SEND_ATTEMPTS;
+  if (isFinal) {
+    const count = await db.$executeRaw`
+      UPDATE notification_outbox SET status = 'FAILED', last_error_code = ${lastErrorCode} WHERE ${fence}`;
+    // Id and kind only: no address, subject or raw error in the log.
+    if (count === 1) console.error(`[mail] outbox row ${row.id} (${row.kind}) failed for good`);
+    return "failed";
+  }
+  const nextAttemptAt = new Date(now.getTime() + nextDelayMs(row, error));
+  await db.$executeRaw`
+    UPDATE notification_outbox SET next_attempt_at = ${instant(nextAttemptAt)}, last_error_code = ${lastErrorCode}
+    WHERE ${fence}`;
+  return "retrying";
+}
+
+/** Resolves with the send's error, or undefined when the transport accepted the message. */
+async function sendRow(mailer: Mailer, row: ClaimedRow, timeoutMs: number): Promise<unknown> {
+  try {
+    await withTimeout(mailer.send({ to: row.toAddress, subject: row.subject, text: row.bodyText }), timeoutMs);
+    return undefined;
+  } catch (error: unknown) {
+    return error ?? new Error("send failed");
+  }
+}
+
+/** Runs `work` over `items` with at most `limit` in flight; settles every item like allSettled. */
+async function settleBounded<T, R>(
+  items: readonly T[],
+  limit: number,
+  work: (item: T) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      try {
+        results[index] = { status: "fulfilled", value: await work(items[index]) };
+      } catch (reason: unknown) {
+        results[index] = { status: "rejected", reason };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+async function dispatch(db: OutboxDb, ids: readonly bigint[] | null, options: DispatchOptions): Promise<DispatchSummary> {
+  const summary: DispatchSummary = { claimed: 0, sent: 0, retrying: 0, failed: 0 };
+  if (ids !== null && ids.length === 0) return summary;
+  // Before claiming: a configuration error must not burn an attempt of every row.
+  const mailer = (options.mailer ?? getMailer)();
+  const clock = options.now ?? (() => new Date());
+  const now = clock();
+  if (ids === null) await reapExhausted(db, now);
+  const claimed = await claimDue(db, now, ids, options.limit ?? DISPATCH_BATCH_SIZE);
+  const timeoutMs = options.timeoutMs ?? MAIL_SEND_TIMEOUT_MS;
+  const results = await settleBounded(claimed, SEND_CONCURRENCY, async (row) => {
+    const error = await sendRow(mailer, row, timeoutMs);
+    return recordResult(db, row, error, clock());
+  });
+  for (const [index, result] of results.entries()) {
+    if (result.status === "fulfilled") {
+      summary[result.value] += 1;
+    } else {
+      // The row keeps its lease and is retried when it runs out.
+      console.error(`[mail] outbox row ${claimed[index].id}: recording the result failed: ${mailErrorCode(result.reason)}`);
+    }
+  }
+  return { ...summary, claimed: claimed.length };
+}
+
+/**
+ * Sends the given rows right after the action committed (only those still PENDING and due).
+ * Never throws: whatever is left is retried by retryDueNotifications.
+ */
+export async function flushNotifications(
+  db: OutboxDb,
+  ids: readonly bigint[],
+  options: DispatchOptions = {},
+): Promise<DispatchSummary | null> {
+  try {
+    return await dispatch(db, ids, options);
+  } catch (error: unknown) {
+    console.error(`[mail] outbox flush of ${ids.length} row(s) failed: ${mailErrorCode(error)}`);
+    return null;
+  }
+}
+
+/** One batch of due rows, oldest first; for the cron route. Throws on a configuration or database error. */
+export async function retryDueNotifications(db: OutboxDb, options: DispatchOptions = {}): Promise<DispatchSummary> {
+  return dispatch(db, null, options);
+}

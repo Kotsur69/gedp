@@ -48,6 +48,13 @@ enum ImportKind {
   CELE_I_DOKUMENTY
 }
 
+// v2-10: delivery state of a row in notification_outbox.
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
 // ---------------------------------------------------------------------------
 // People and structure
 // ---------------------------------------------------------------------------
@@ -86,6 +93,7 @@ model Employee {
   auditEntries        AuditLog[]
   importBatches       ImportBatch[]
   loginCredential     LoginCredential?
+  notifications       NotificationOutbox[]
 
   @@index([managerId])
   @@map("employee")
@@ -401,4 +409,44 @@ model ImportBatch {
 
   @@index([createdAt])
   @@map("import_batch")
+}
+
+// ---------------------------------------------------------------------------
+// Notifications (v2-10)
+// ---------------------------------------------------------------------------
+
+// Transactional outbox: a row is written in the SAME transaction as the action that needs a mail,
+// so a crash after the commit cannot lose it; src/server/mail/outbox.ts sends it after the commit
+// and the cron route retries what is still PENDING. The content is composed at enqueue time.
+// Time columns are timestamptz (unlike the older tables) because the dispatcher compares them
+// with bound instants in SQL; it also WRITES them in SQL, since Prisma's pg adapter sends a
+// DateTime without an offset and a non-UTC session would shift it. Prisma reads of these columns
+// are shifted the same way in such a session: inspect them with SQL.
+model NotificationOutbox {
+  id                  BigInt             @id @default(autoincrement())
+  // e.g. "wf07.toValidate"; what the row is for, safe to log.
+  kind                String
+  // Null when the recipient is not an employee, or after the employee row was deleted.
+  recipientEmployeeId Int?               @map("recipient_employee_id")
+  toAddress           String             @map("to_address")
+  subject             String
+  bodyText            String             @map("body_text")
+  // Same key twice = the same notification: the second enqueue is a no-op.
+  dedupeKey           String?            @unique @map("dedupe_key")
+  status              NotificationStatus @default(PENDING)
+  // Claims so far (a claim counts even if the process died before the send finished).
+  attempts            Int                @default(0)
+  // Due time for PENDING rows; while a dispatcher holds a claim it is the end of that claim's lease.
+  nextAttemptAt       DateTime           @default(dbgenerated("transaction_timestamp()")) @map("next_attempt_at") @db.Timestamptz(3)
+  // Error name/code only (e.g. "MailTimeoutError", "Error:EAUTH"), never the raw error text.
+  lastErrorCode       String?            @map("last_error_code")
+  createdAt           DateTime           @default(dbgenerated("transaction_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  sentAt              DateTime?          @map("sent_at") @db.Timestamptz(3)
+
+  recipient Employee? @relation(fields: [recipientEmployeeId], references: [id], onDelete: SetNull)
+
+  // The dispatcher's scan: due PENDING rows only, so SENT history never slows it down.
+  @@index([nextAttemptAt, id], map: "notification_outbox_due_idx", where: raw("status = 'PENDING'"))
+  @@index([recipientEmployeeId])
+  @@map("notification_outbox")
 }

@@ -61,8 +61,9 @@ Workflow mails (WF-07) go out through the transport named by `MAIL_TRANSPORT`: `
 in an in-memory outbox (the default in development and test), `smtp` sends them through any SMTP
 server, for now Gmail (decision D17). The variables are documented in `.env.example`:
 `SMTP_HOST` (default `smtp.gmail.com`), `SMTP_PORT` (default `465`, TLS), `SMTP_USER`,
-`SMTP_PASSWORD` and `MAIL_FROM`. In production the server refuses to start when
-`MAIL_TRANSPORT=smtp` and one of them is missing or malformed.
+`SMTP_PASSWORD` and `MAIL_FROM`, plus `GEDP_APP_URL` for the links. In production the server
+refuses to start unless `MAIL_TRANSPORT=smtp`, every SMTP setting and `GEDP_APP_URL` are valid
+(`dev` only with `MAIL_DEV_ALLOW_IN_PRODUCTION=true`, which the E2E runs set, never a deployment).
 
 Gmail needs 2-Step Verification on the sending account and an **app password** (Google Account ->
 Security -> App passwords), not the account password. Check the setup before switching the app
@@ -75,6 +76,33 @@ npm run mail:test -- you@example.com
 Gmail caps a normal account at about **500 recipients a day**, and every message counts. Use a
 dedicated sending account, not a personal mailbox: the cap and any lockout then hit only GEDP
 mail, and the app password can be revoked without touching anyone's own account.
+
+### Notification outbox
+
+Mails are never sent inside the action that needs them. The action writes them to the
+`notification_outbox` table in its own transaction, so a mail exists exactly when the action
+committed and a crash afterwards loses nothing (`src/server/mail/outbox.ts`). Right after the
+response the server sends those rows. Whatever is still due is sent by `retryDueNotifications`,
+which the cron route (plan v2-23) calls. A failed send is retried with exponential backoff (1, 2,
+4 ... 256 min, at most 6 h; a timeout waits out the 5-minute claim lease first). After 10 attempts
+(about 8.5 hours), or at once when the server refuses the recipient, the row becomes `FAILED` and
+the server logs its id and kind. Until the cron route exists, only the send right after the action
+runs, so a row that failed there waits in the table. Two dispatchers never send the same row
+(`FOR UPDATE SKIP LOCKED` plus a 5-minute claim lease). Delivery is at least once: a crash right
+after a send can repeat that one mail.
+
+There is no HR screen yet. Look at undelivered mail with SQL (as the owner or `gedp_app`):
+
+```sql
+SELECT id, kind, status, attempts, last_error_code, next_attempt_at, created_at
+FROM notification_outbox
+WHERE status <> 'SENT'
+ORDER BY created_at DESC;
+```
+
+`last_error_code` holds the error name and code only (e.g. `Error:EAUTH`, `MailTimeoutError`).
+To send a `FAILED` row again, put it back in the queue:
+`UPDATE notification_outbox SET status = 'PENDING', attempts = 0, next_attempt_at = now() WHERE id = ...;`
 
 ## Status
 

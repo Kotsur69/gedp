@@ -1,6 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { after } from "next/server";
 import type { MissingCondition } from "@/domain/closing-conditions";
 import { requireEmployee } from "@/server/current-employee";
 import { db } from "@/server/db";
@@ -54,10 +55,14 @@ async function run(step: string, operation: () => Promise<unknown>): Promise<Wor
   return { ok: true };
 }
 
-/** "Wyślij do walidacji" / "Zatwierdź" / "Zwróć do poprawy": `{ documentId, action, comment? }`. */
+/**
+ * "Wyślij do walidacji" / "Zatwierdź" / "Zwróć do poprawy": `{ documentId, action, comment? }`.
+ * The WF-07 mails committed with the status are sent by `after`, once the response is out
+ * (on Vercel too, where a detached promise could be frozen with the function).
+ */
 export async function transitionDocumentAction(input: unknown): Promise<WorkflowActionResult> {
   const viewer = await requireEmployee();
-  return run("transition", () => transitionDocument(db(), viewer, input));
+  return run("transition", () => transitionDocument(db(), viewer, input, { schedule: after }));
 }
 
 /** Progress of a goal on an approved document: `{ part, goalId, progress }`. */

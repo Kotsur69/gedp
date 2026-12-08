@@ -87,6 +87,12 @@ describe("[WF-07] transport selection by environment (Q-01)", () => {
     expect(() => createMailerFromEnv({ NODE_ENV: "production", MAIL_TRANSPORT: "dev" })).toThrow(/not allowed in production/);
   });
 
+  it("E2E runs on synthetic data may keep the dev outbox under next start, only with the explicit opt-in", () => {
+    const e2e = { NODE_ENV: "production", MAIL_TRANSPORT: "dev" };
+    expect(createMailerFromEnv({ ...e2e, MAIL_DEV_ALLOW_IN_PRODUCTION: "true" }).transport).toBe("dev");
+    expect(() => createMailerFromEnv({ ...e2e, MAIL_DEV_ALLOW_IN_PRODUCTION: "yes" })).toThrow(/not allowed in production/);
+  });
+
   it("an unknown transport fails loudly", () => {
     expect(() => createMailerFromEnv({ MAIL_TRANSPORT: "sendgrid" })).toThrow(/must be one of dev, smtp, graph/);
   });

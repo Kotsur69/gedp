@@ -24,7 +24,8 @@ import {
   type UnfinishedDrafts,
 } from "@/domain/closing-conditions";
 import { writeAudit } from "@/server/audit";
-import { notifyWorkflowTransition, type MailRecipientReader, type NotifyOptions } from "@/server/mail/workflow-mail";
+import { flushNotifications, type DispatchOptions, type OutboxDb } from "@/server/mail/outbox";
+import { enqueueWorkflowMail, type WorkflowMailOptions } from "@/server/mail/workflow-mail";
 import {
   ForbiddenError,
   NotFoundError,
@@ -43,10 +44,12 @@ import {
 //   lock the document FOR UPDATE and its cycle FOR SHARE (a concurrent goal write or second click
 //   waits) -> permission module (view, then edit-as-owner or validate) -> transition table ->
 //   cycle open -> closing conditions (send only) -> status update that re-asserts the "from"
-//   status and the actor in its WHERE -> document_status_history row -> audit row.
+//   status and the actor in its WHERE -> document_status_history row -> audit row -> WF-07 mail
+//   rows in the notification outbox (v2-10).
 // Who validates is decided by the permission module (live N+1 or validatorOverride, canValidate),
 // never by gedp_document.validatorId, which only records who last validated.
-// WF-07 e-mails go out only after that transaction committed (src/server/mail/workflow-mail.ts).
+// The WF-07 mails are written in that transaction and SENT only after it committed, off the user's
+// request (src/server/mail/outbox.ts); a send failure never touches the committed status.
 
 const MAX_INT4 = 2_147_483_647;
 export const dbIdSchema = z.number().int().min(1).max(MAX_INT4);
@@ -192,24 +195,44 @@ export interface TransitionResult {
   changedAt: Date;
 }
 
+/** Runs work after the response; the server action passes Next's `after`. */
+export type ScheduleTask = (task: () => Promise<unknown>) => void;
+
+/** Outside a request (scripts, tests): start the task now and let it finish on its own. */
+const runDetached: ScheduleTask = (task) => {
+  void task();
+};
+
+export interface TransitionOptions {
+  mail?: WorkflowMailOptions;
+  dispatch?: DispatchOptions;
+  /**
+   * Request-scoped callers MUST pass Next's `after`: the default starts the flush detached, which a
+   * serverless platform may freeze with the function (the mail then waits for the cron retry).
+   */
+  schedule?: ScheduleTask;
+}
+
 /**
  * "Wyślij do walidacji" / "Zatwierdź" / "Zwróć do poprawy". Throws WorkflowError (400 / 409),
  * NotFoundError (missing or invisible document) or ForbiddenError (wrong actor).
- * After the transaction commits, sends the WF-07 e-mail; a mail failure is logged, never thrown,
- * so it cannot undo or hide a committed status change.
+ * The WF-07 mail rows commit with the status change; their send is scheduled after the commit and
+ * never throws, so a mail failure cannot undo or hide the change (the cron retries it).
  */
 export async function transitionDocument(
-  db: WorkflowWriter & MailRecipientReader,
+  db: WorkflowWriter & OutboxDb,
   viewer: Viewer,
   input: unknown,
-  mail: NotifyOptions = {},
+  options: TransitionOptions = {},
 ): Promise<TransitionResult> {
-  const committed = await commitTransition(db, viewer, input);
-  await notifyWorkflowTransition(db, committed.mail, mail);
-  return committed.result;
+  const { result, notificationIds } = await commitTransition(db, viewer, input, options.mail);
+  if (notificationIds.length > 0) {
+    (options.schedule ?? runDetached)(() => flushNotifications(db, notificationIds, options.dispatch));
+  }
+  return result;
 }
 
-async function commitTransition(db: WorkflowWriter, viewer: Viewer, input: unknown) {
+async function commitTransition(db: WorkflowWriter, viewer: Viewer, input: unknown, mail: WorkflowMailOptions = {}) {
   const { documentId, action, comment } = parseWorkflowInput(transitionInputSchema, input);
   // Refused before any database call: a return without a reason, and a comment on an action that
   // takes none (it would land in the history the other side reads).
@@ -261,8 +284,19 @@ async function commitTransition(db: WorkflowWriter, viewer: Viewer, input: unkno
       historyId: entry.id,
       changedAt: entry.createdAt,
     };
-    const mail = { documentId, employeeId: access.employeeId, to: transition.to, cycleYear: locked.cycleYear, comment };
-    return { result, mail };
+    const notificationIds = await enqueueWorkflowMail(
+      tx,
+      {
+        documentId,
+        historyId: entry.id,
+        employeeId: access.employeeId,
+        to: transition.to,
+        cycleYear: locked.cycleYear,
+        comment,
+      },
+      mail,
+    );
+    return { result, notificationIds };
   });
 }
 

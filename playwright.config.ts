@@ -59,6 +59,11 @@ export default defineConfig({
           AUTH_DEV_LOGIN: "true",
           AUTH_DEV_LOGIN_ALLOW_IN_PRODUCTION: "true",
           AUTH_TRUST_HOST: "true",
+          // next start refuses to boot without a mail setup (v2-10): keep the mails in the
+          // in-memory dev outbox, which only this synthetic-data run may do in production mode.
+          MAIL_TRANSPORT: "dev",
+          MAIL_DEV_ALLOW_IN_PRODUCTION: "true",
+          GEDP_APP_URL: baseURL,
         },
       }
     : undefined,

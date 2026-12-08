@@ -1,36 +1,30 @@
 import "server-only";
 import { createTranslator } from "next-intl";
-import type { PrismaClient } from "@/generated/prisma/client";
+import type { Prisma } from "@/generated/prisma/client";
 import type { DocumentStatus } from "@/generated/prisma/enums";
 import { LOCALES, type Locale } from "@/i18n/config";
 import en from "../../../messages/en.json";
 import pl from "../../../messages/pl.json";
-import {
-  describeMailError,
-  getMailer,
-  MAIL_SEND_TIMEOUT_MS,
-  readAppUrl,
-  withTimeout,
-  type MailMessage,
-  type Mailer,
-} from "./mailer";
-
-export { MAIL_SEND_TIMEOUT_MS, MailTimeoutError } from "./mailer";
+import { mailMessageSchema, readAppUrl, type MailMessage } from "./mailer";
+import { enqueueNotifications, type OutboxMessage, type OutboxWriter } from "./outbox";
 
 // WF-07 e-mail notifications of the document workflow:
 //   -> DO_WALIDACJI : every active validator - the N+1 and the HR-designated override (WF-09)
 //   -> ZATWIERDZONY : the employee
 //   -> ZWROCONY     : the employee, with the return comment
-// Called only AFTER the status transaction committed. Nothing here can undo a status change: any
-// failure (lookup, configuration, transport) is logged with the document id and swallowed.
+// Queued INSIDE the status transaction (v2-10, src/server/mail/outbox.ts): the mail exists exactly
+// when the status change committed, and is sent after the commit and retried until delivered.
+// Content and recipients are fixed at that moment, from the live structure under the same snapshot.
 // Data minimisation: the mail names the document, its year, its status and (for a return) the
 // validator's comment - never goal contents. Both languages in one message, Polish first (NFR-01),
 // since the recipient's UI language lives in their browser cookie, not in the database.
 
-export type MailRecipientReader = Pick<PrismaClient, "employee">;
+export type WorkflowMailWriter = Pick<Prisma.TransactionClient, "employee"> & OutboxWriter;
 
 export interface WorkflowMailEvent {
   documentId: number;
+  /** The document_status_history row of this transition: one transition, one mail per recipient. */
+  historyId: number;
   /** Owner of the document. */
   employeeId: number;
   to: DocumentStatus;
@@ -40,7 +34,6 @@ export interface WorkflowMailEvent {
 }
 
 export type WorkflowMailKind = "toValidate" | "approved" | "returned";
-export type WorkflowMailOutcome = "sent" | "skipped" | "failed";
 
 const KIND_BY_STATUS: Partial<Record<DocumentStatus, WorkflowMailKind>> = {
   DO_WALIDACJI: "toValidate",
@@ -101,10 +94,15 @@ export function workflowMailLink(appUrl: string, kind: WorkflowMailKind, documen
 
 const CONTACT = { select: { id: true, email: true, isActive: true } } as const;
 
+interface Recipient {
+  employeeId: number;
+  email: string;
+}
+
 interface Recipients {
   employeeName: string;
   /** Distinct addresses; empty when nobody active should get this mail. */
-  to: string[];
+  to: Recipient[];
 }
 
 /**
@@ -113,7 +111,7 @@ interface Recipients {
  * owner themselves, even if misconfigured as their own manager or override.
  */
 async function resolveRecipients(
-  db: MailRecipientReader,
+  db: Pick<Prisma.TransactionClient, "employee">,
   event: WorkflowMailEvent,
   kind: WorkflowMailKind,
 ): Promise<Recipients | null> {
@@ -130,59 +128,70 @@ async function resolveRecipients(
   });
   if (!employee) return null;
   const employeeName = `${employee.firstName} ${employee.lastName}`;
-  if (kind !== "toValidate") return { employeeName, to: employee.isActive ? [employee.email] : [] };
+  if (kind !== "toValidate") {
+    const own = employee.isActive ? [{ employeeId: event.employeeId, email: employee.email }] : [];
+    return { employeeName, to: deliverable(own, event.documentId) };
+  }
   const validators = [employee.validatorOverride, employee.manager].filter(
-    (contact) => contact !== null && contact.isActive && contact.id !== event.employeeId,
+    (contact): contact is NonNullable<typeof contact> =>
+      contact !== null && contact.isActive && contact.id !== event.employeeId,
   );
-  return { employeeName, to: [...new Set(validators.map((contact) => contact!.email))] };
-}
-
-export interface NotifyOptions {
-  mailer?: () => Mailer;
-  env?: Readonly<Record<string, string | undefined>>;
-  timeoutMs?: number;
-}
-
-function logFailure(kind: WorkflowMailKind, documentId: number, error: unknown): void {
-  console.error(`[mail] WF-07 ${kind} for document ${documentId} failed: ${describeMailError(error)}`);
+  const byEmail = new Map(validators.map((contact) => [contact.email, { employeeId: contact.id, email: contact.email }]));
+  return { employeeName, to: deliverable([...byEmail.values()], event.documentId) };
 }
 
 /**
- * Sends the WF-07 mail for a committed transition. Never throws. "failed" when any recipient's
- * send failed; the others are still attempted.
+ * Drops an address no transport would take (one bad imported e-mail must not block the workflow for
+ * everyone), logging the document and employee ids only. The mail could never be delivered anyway.
  */
-export async function notifyWorkflowTransition(
-  db: MailRecipientReader,
+function deliverable(recipients: readonly Recipient[], documentId: number): Recipient[] {
+  return recipients.filter((recipient) => {
+    if (mailMessageSchema.shape.to.safeParse(recipient.email).success) return true;
+    console.warn(`[mail] WF-07 for document ${documentId}: employee ${recipient.employeeId} has no valid address, skipped`);
+    return false;
+  });
+}
+
+export interface WorkflowMailOptions {
+  env?: Readonly<Record<string, string | undefined>>;
+}
+
+/** Outbox kind of a WF-07 mail, e.g. "wf07.toValidate". */
+export const workflowMailKind = (kind: WorkflowMailKind): string => `wf07.${kind}`;
+
+/**
+ * Queues the WF-07 mail of a transition with the transaction client `tx`, one outbox row per
+ * recipient. Returns the ids to flush after the commit (empty when the status sends no mail or
+ * nobody active should get it). Throws only on a database or configuration error, which rolls the
+ * transition back: a status change that needs a mail never commits without it.
+ */
+export async function enqueueWorkflowMail(
+  tx: WorkflowMailWriter,
   event: WorkflowMailEvent,
-  options: NotifyOptions = {},
-): Promise<WorkflowMailOutcome> {
+  options: WorkflowMailOptions = {},
+): Promise<bigint[]> {
   const kind = KIND_BY_STATUS[event.to];
-  if (!kind) return "skipped";
-  try {
-    const recipients = await resolveRecipients(db, event, kind);
-    if (!recipients || recipients.to.length === 0) {
-      console.warn(`[mail] WF-07 ${kind} for document ${event.documentId}: no active recipient, not sent`);
-      return "skipped";
-    }
-    const link = workflowMailLink(readAppUrl(options.env ?? process.env), kind, event.documentId);
-    const content = composeWorkflowMail({
-      kind,
-      employeeName: recipients.employeeName,
-      cycleYear: event.cycleYear,
-      status: event.to,
-      comment: kind === "returned" ? event.comment : null,
-      link,
-    });
-    const mailer = (options.mailer ?? getMailer)();
-    const timeoutMs = options.timeoutMs ?? MAIL_SEND_TIMEOUT_MS;
-    const results = await Promise.allSettled(
-      recipients.to.map((to) => withTimeout(mailer.send({ to, ...content }), timeoutMs)),
-    );
-    const failures = results.filter((result) => result.status === "rejected");
-    failures.forEach((failure) => logFailure(kind, event.documentId, failure.reason));
-    return failures.length === 0 ? "sent" : "failed";
-  } catch (error: unknown) {
-    logFailure(kind, event.documentId, error);
-    return "failed";
+  if (!kind) return [];
+  const recipients = await resolveRecipients(tx, event, kind);
+  if (!recipients || recipients.to.length === 0) {
+    console.warn(`[mail] WF-07 ${kind} for document ${event.documentId}: no active recipient, not queued`);
+    return [];
   }
+  const content = composeWorkflowMail({
+    kind,
+    employeeName: recipients.employeeName,
+    cycleYear: event.cycleYear,
+    status: event.to,
+    comment: kind === "returned" ? event.comment : null,
+    link: workflowMailLink(readAppUrl(options.env ?? process.env), kind, event.documentId),
+  });
+  const messages: OutboxMessage[] = recipients.to.map((recipient) => ({
+    kind: workflowMailKind(kind),
+    recipientEmployeeId: recipient.employeeId,
+    to: recipient.email,
+    subject: content.subject,
+    text: content.text,
+    dedupeKey: `wf07:${event.historyId}:${recipient.employeeId}`,
+  }));
+  return enqueueNotifications(tx, messages);
 }

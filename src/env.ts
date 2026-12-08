@@ -179,8 +179,82 @@ export function readSmtpConfig(source: Source): SmtpConfig {
   };
 }
 
+// --- Mail transport and link base (WF-07, v2-10): checked at startup, not at the first send ---
+
+export const MAIL_TRANSPORTS = ["dev", "smtp", "graph"] as const;
+export type MailTransportName = (typeof MAIL_TRANSPORTS)[number];
+/**
+ * Opt-in for the in-memory dev outbox under `next start` (E2E runs and CI on synthetic data only,
+ * like AUTH_DEV_LOGIN_ALLOW_IN_PRODUCTION). A real deployment must never set it: mail would vanish.
+ */
+export const MAIL_DEV_ALLOW_IN_PRODUCTION = "MAIL_DEV_ALLOW_IN_PRODUCTION";
+const LOCAL_URL_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** The transport named by MAIL_TRANSPORT, or a problem naming the variable. Unset is null. */
+const isMailTransport = (value: string): value is MailTransportName =>
+  (MAIL_TRANSPORTS as readonly string[]).includes(value);
+
+export function parseMailTransport(source: Source): { transport: MailTransportName | null } | { problem: string } {
+  const raw = trimmed(source, "MAIL_TRANSPORT");
+  if (!raw) return { transport: null };
+  if (!isMailTransport(raw)) return { problem: `MAIL_TRANSPORT must be one of ${MAIL_TRANSPORTS.join(", ")}` };
+  return { transport: raw };
+}
+
+/** The dev outbox is refused in production unless the E2E/CI opt-in is set. */
+export function isDevMailAllowedInProduction(source: Source): boolean {
+  return trimmed(source, MAIL_DEV_ALLOW_IN_PRODUCTION) === "true";
+}
+
+/**
+ * GEDP_APP_URL without a trailing slash, or a problem naming the variable. https only, except http
+ * on localhost; no credentials, query or fragment (every mail would carry them). Unset is null.
+ */
+export function parseAppUrl(source: Source): { url: string | null } | { problem: string } {
+  const raw = trimmed(source, "GEDP_APP_URL");
+  if (!raw) return { url: null };
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return { problem: "GEDP_APP_URL must be an absolute URL" };
+  }
+  if (url.username || url.password) return { problem: "GEDP_APP_URL must not contain credentials" };
+  const isLocalHttp = url.protocol === "http:" && LOCAL_URL_HOSTS.has(url.hostname);
+  if (url.protocol !== "https:" && !isLocalHttp) {
+    return { problem: `GEDP_APP_URL must use https, got "${url.protocol}"` };
+  }
+  if (url.search || url.hash) return { problem: "GEDP_APP_URL must not have a query or fragment" };
+  return { url: url.href.replace(/\/+$/, "") };
+}
+
+/**
+ * Every workflow action queues a mail, so production must be able to send one: a transport that
+ * delivers (smtp; dev only with the E2E opt-in; graph is still a stub, Q-01), complete SMTP
+ * settings, and a link base. Names only, never values.
+ */
 function productionMailProblems(source: Source): string[] {
-  return source.MAIL_TRANSPORT?.trim() === "smtp" ? smtpConfigProblems(source) : [];
+  const problems: string[] = [];
+  const transport = parseMailTransport(source);
+  if ("problem" in transport) {
+    problems.push(transport.problem);
+  } else if (transport.transport === null) {
+    problems.push("MAIL_TRANSPORT: is required in production (smtp)");
+  } else if (transport.transport === "graph") {
+    problems.push("MAIL_TRANSPORT: graph is not implemented yet (Q-01); use smtp");
+  } else if (transport.transport === "dev" && !isDevMailAllowedInProduction(source)) {
+    problems.push(`MAIL_TRANSPORT: dev is refused in production (set ${MAIL_DEV_ALLOW_IN_PRODUCTION}=true for E2E only)`);
+  } else if (transport.transport === "smtp") {
+    problems.push(...smtpConfigProblems(source));
+  }
+  const appUrl = parseAppUrl(source);
+  if ("problem" in appUrl) problems.push(appUrl.problem);
+  else if (appUrl.url === null) problems.push("GEDP_APP_URL: is required in production (base of the links in mails)");
+  else if (LOCAL_URL_HOSTS.has(new URL(appUrl.url).hostname) && !isDevMailAllowedInProduction(source)) {
+    // Every mail would link to the recipient's own machine.
+    problems.push("GEDP_APP_URL: must not point to localhost in production");
+  }
+  return problems;
 }
 
 function invalidEnvironment(problems: readonly string[]): Error {

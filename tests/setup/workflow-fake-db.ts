@@ -1,5 +1,6 @@
 import { expect } from "vitest";
 import type { DocumentStatusValue } from "@/domain/document-status";
+import type { OutboxDb } from "@/server/mail/outbox";
 import type { Viewer } from "@/server/permissions";
 import { WorkflowError, type WorkflowReader, type WorkflowWriter } from "@/server/workflow";
 
@@ -54,6 +55,19 @@ export interface State {
   developmentAreas: CatalogEntry[];
   history: { id: number; documentId: number; fromStatus: string | null; toStatus: string; authorId: number; comment: string | null; createdAt: Date }[];
   audit: Row[];
+  /** notification_outbox rows (v2-10), written inside the transaction like the real table. */
+  outbox: OutboxRow[];
+}
+
+export interface OutboxRow {
+  id: bigint;
+  kind: string;
+  recipientEmployeeId: number | null;
+  toAddress: string;
+  subject: string;
+  bodyText: string;
+  dedupeKey: string | null;
+  status: "PENDING" | "SENT" | "FAILED";
 }
 
 export type CatalogEntry = {
@@ -146,6 +160,7 @@ export function seed(statusA: DocumentStatusValue = "SZKIC", statusB: DocumentSt
     developmentAreas: [{ id: 410, cycleId: 1, namePl: "Projekty", nameEn: "Projects", isActive: true }],
     history: [],
     audit: [],
+    outbox: [],
   };
 }
 
@@ -320,6 +335,28 @@ export function createFakeDb(initial: State, options: FakeOptions = {}) {
         return data;
       },
     },
+    // Enqueue only (src/server/mail/outbox.ts); claiming and sending need real SQL and are tested
+    // against Postgres in tests/unit/notification-outbox.test.ts.
+    notificationOutbox: {
+      createManyAndReturn: async ({
+        data,
+        skipDuplicates,
+      }: {
+        data: Omit<OutboxRow, "id" | "status">[];
+        skipDuplicates?: boolean;
+        select?: unknown;
+      }) => {
+        if (skipDuplicates !== true) unsupported("notificationOutbox.createManyAndReturn without skipDuplicates", data);
+        const written: { id: bigint }[] = [];
+        for (const row of data) {
+          if (row.dedupeKey !== null && state.outbox.some((o) => o.dedupeKey === row.dedupeKey)) continue;
+          const id = BigInt(nextId++);
+          state.outbox.push({ ...row, id, status: "PENDING" });
+          written.push({ id });
+        }
+        return written;
+      },
+    },
   };
 
   const db = {
@@ -335,9 +372,9 @@ export function createFakeDb(initial: State, options: FakeOptions = {}) {
     },
   };
   return {
-    as(viewer: Viewer): WorkflowWriter & WorkflowReader {
+    as(viewer: Viewer): WorkflowWriter & WorkflowReader & OutboxDb {
       currentViewer = viewer.id;
-      return db as unknown as WorkflowWriter & WorkflowReader;
+      return db as unknown as WorkflowWriter & WorkflowReader & OutboxDb;
     },
     get state(): State {
       return state;
@@ -354,7 +391,7 @@ export const untouchable = {
   $transaction: () => {
     throw new Error("database must not be touched");
   },
-} as unknown as WorkflowWriter & WorkflowReader;
+} as unknown as WorkflowWriter & WorkflowReader & OutboxDb;
 
 export async function rejection(promise: Promise<unknown>): Promise<unknown> {
   return promise.then(

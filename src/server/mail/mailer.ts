@@ -2,21 +2,31 @@ import "server-only";
 import nodemailer from "nodemailer";
 import type SMTPPool from "nodemailer/lib/smtp-pool";
 import { z } from "zod";
-import { readSmtpConfig, type SmtpConfig } from "@/env";
+import {
+  isDevMailAllowedInProduction,
+  MAIL_TRANSPORTS,
+  parseAppUrl,
+  parseMailTransport,
+  readSmtpConfig,
+  type MailTransportName,
+  type SmtpConfig,
+} from "@/env";
 
 // Outgoing e-mail (WF-07). Every sender goes through the Mailer interface; the transport is picked
 // from the environment:
 //   MAIL_TRANSPORT=dev    - nothing leaves the machine: the message is kept in an in-memory outbox
 //                           and one line is logged (default when NODE_ENV is development or
-//                           test; refused in production)
+//                           test; refused in production unless MAIL_DEV_ALLOW_IN_PRODUCTION=true,
+//                           which only E2E runs on synthetic data set)
 //   MAIL_TRANSPORT=smtp   - any SMTP server, configured by SMTP_HOST / SMTP_PORT / SMTP_USER /
 //                           SMTP_PASSWORD / MAIL_FROM (D17: Gmail with an app password for now)
 //   MAIL_TRANSPORT=graph  - Microsoft Graph placeholder, not built yet (Q-01): every send fails
 // Anywhere else an unset MAIL_TRANSPORT is a misconfiguration and every send fails loudly
 // (callers log it), so mail is never silently dropped and never silently routed to the dev outbox.
+// In production src/env.ts refuses to start with any of these problems (v2-10); the same rules
+// apply here for scripts and tests that build a mailer without the startup check.
 
-export const MAIL_TRANSPORTS = ["dev", "smtp", "graph"] as const;
-export type MailTransportName = (typeof MAIL_TRANSPORTS)[number];
+export { MAIL_TRANSPORTS, type MailTransportName };
 
 const MAX_SUBJECT_LENGTH = 300;
 const MAX_TEXT_LENGTH = 20_000;
@@ -223,19 +233,18 @@ const LOCAL_NODE_ENVS: ReadonlySet<string> = new Set(["development", "test"]);
 const isLocalEnv = (env: Env): boolean => LOCAL_NODE_ENVS.has(env.NODE_ENV ?? "");
 
 export function createMailerFromEnv(env: Env): Mailer {
-  const raw = env.MAIL_TRANSPORT?.trim();
-  if (!raw) {
+  const parsed = parseMailTransport(env);
+  if ("problem" in parsed) throw new MailConfigError(parsed.problem);
+  if (parsed.transport === null) {
     if (!isLocalEnv(env)) throw new MailConfigError("MAIL_TRANSPORT is not set");
     return createDevMailer();
   }
-  if (!(MAIL_TRANSPORTS as readonly string[]).includes(raw)) {
-    throw new MailConfigError(`MAIL_TRANSPORT must be one of ${MAIL_TRANSPORTS.join(", ")}`);
-  }
-  const transport = raw as MailTransportName;
-  if (transport === "smtp") return createSmtpMailer(readSmtpMailConfig(env));
-  if (transport === "graph") return createStubMailer(transport);
+  if (parsed.transport === "smtp") return createSmtpMailer(readSmtpMailConfig(env));
+  if (parsed.transport === "graph") return createStubMailer(parsed.transport);
   // In production the dev outbox would swallow every mail and log real addresses.
-  if (env.NODE_ENV === "production") throw new MailConfigError("MAIL_TRANSPORT=dev is not allowed in production");
+  if (env.NODE_ENV === "production" && !isDevMailAllowedInProduction(env)) {
+    throw new MailConfigError("MAIL_TRANSPORT=dev is not allowed in production");
+  }
   return createDevMailer();
 }
 
@@ -251,31 +260,15 @@ export function getMailer(): Mailer {
 }
 
 const DEV_APP_URL = "http://localhost:3000";
-const LOCAL_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
- * Base URL for links in e-mails (GEDP_APP_URL), without a trailing slash. https only, except http
- * on localhost; no credentials, query or fragment. Unset falls back to the local dev server only in
- * development and test.
+ * Base URL for links in e-mails (GEDP_APP_URL, rules in src/env.ts parseAppUrl), without a trailing
+ * slash. Unset falls back to the local dev server only in development and test.
  */
 export function readAppUrl(env: Env): string {
-  const raw = env.GEDP_APP_URL?.trim();
-  if (!raw) {
-    if (!isLocalEnv(env)) throw new MailConfigError("GEDP_APP_URL is not set");
-    return DEV_APP_URL;
-  }
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new MailConfigError("GEDP_APP_URL must be an absolute URL");
-  }
-  // Every mail would carry them.
-  if (url.username || url.password) throw new MailConfigError("GEDP_APP_URL must not contain credentials");
-  const isLocalHttp = url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname);
-  if (url.protocol !== "https:" && !isLocalHttp) {
-    throw new MailConfigError(`GEDP_APP_URL must use https, got "${url.protocol}"`);
-  }
-  if (url.search || url.hash) throw new MailConfigError("GEDP_APP_URL must not have a query or fragment");
-  return url.href.replace(/\/+$/, "");
+  const parsed = parseAppUrl(env);
+  if ("problem" in parsed) throw new MailConfigError(parsed.problem);
+  if (parsed.url !== null) return parsed.url;
+  if (!isLocalEnv(env)) throw new MailConfigError("GEDP_APP_URL is not set");
+  return DEV_APP_URL;
 }
