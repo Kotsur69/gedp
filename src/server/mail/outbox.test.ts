@@ -114,7 +114,7 @@ describe("flushNotifications", () => {
   it("with no ids does nothing at all", async () => {
     const untouched = {} as OutboxDb;
     const mailer = vi.fn();
-    expect(await flushNotifications(untouched, [], { mailer })).toEqual({ claimed: 0, sent: 0, retrying: 0, failed: 0 });
+    expect(await flushNotifications(untouched, [], { mailer })).toEqual({ claimed: 0, sent: 0, retrying: 0, failed: 0, fenced: 0 });
     expect(mailer).not.toHaveBeenCalled();
   });
 
@@ -168,7 +168,7 @@ describe("drainDueNotifications - one cron run (v2-10a)", () => {
 
     const summary = await drainDueNotifications(db, { maxDurationMs: MAX_DURATION_MS, mailer: okMailer });
 
-    expect(summary).toEqual({ claimed: 2 * DISPATCH_BATCH_SIZE + 7, sent: 2 * DISPATCH_BATCH_SIZE + 7, retrying: 0, failed: 0, batches: 3 });
+    expect(summary).toEqual({ claimed: 2 * DISPATCH_BATCH_SIZE + 7, sent: 2 * DISPATCH_BATCH_SIZE + 7, retrying: 0, failed: 0, fenced: 0, batches: 3 });
     expect(claims).toHaveBeenCalledTimes(3);
   });
 
@@ -177,7 +177,7 @@ describe("drainDueNotifications - one cron run (v2-10a)", () => {
 
     const summary = await drainDueNotifications(db, { maxDurationMs: MAX_DURATION_MS, mailer: okMailer });
 
-    expect(summary).toEqual({ claimed: 0, sent: 0, retrying: 0, failed: 0, batches: 1 });
+    expect(summary).toEqual({ claimed: 0, sent: 0, retrying: 0, failed: 0, fenced: 0, batches: 1 });
     expect(claims).toHaveBeenCalledTimes(1);
   });
 
@@ -214,7 +214,21 @@ describe("drainDueNotifications - one cron run (v2-10a)", () => {
 
     const summary = await drainDueNotifications(db, { maxDurationMs: MAX_DURATION_MS, mailer: hanging, timeoutMs: 10 });
 
-    expect(summary).toEqual({ claimed: 1, sent: 0, retrying: 1, failed: 0, batches: 1 });
+    expect(summary).toEqual({ claimed: 1, sent: 0, retrying: 1, failed: 0, fenced: 0, batches: 1 });
+  });
+
+  it("counts a result that a newer claim fenced off (0 rows written) as fenced, not sent", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { db: scripted } = scriptedDb([3]);
+    let writes = 0;
+    // The second result write finds its row taken by a newer claim.
+    const db = { ...scripted, $executeRaw: async () => (writes++ === 1 ? 0 : 1) } as OutboxDb;
+
+    const summary = await drainDueNotifications(db, { maxDurationMs: MAX_DURATION_MS, mailer: okMailer });
+
+    expect(summary).toEqual({ claimed: 3, sent: 2, retrying: 0, failed: 0, fenced: 1, batches: 1 });
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^\[mail\] outbox row \d+ \(wf07\.approved\): result of attempt 1 fenced off/));
+    log.mockRestore();
   });
 
   it.each([

@@ -5,12 +5,16 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { APP_DB_ROLE } from "@/env";
-import { createTestDb, hasTestDb, resetTestDb } from "../setup/db-client";
+import { createTestDb, hasTestDb, insertPeople, resetTestDb } from "../setup/db-client";
 
 // Prisma's own bookkeeping: RLS on, no gedp_app policy, so the app sees no rows in it.
 const MIGRATIONS_TABLE = "_prisma_migrations";
 const AUDIT_TABLE = "audit_log";
 const PERMISSION_DENIED_AUDIT = /permission denied for table audit_log/;
+// Migration 20261208210000: the app moves a queued mail's delivery state, never its content.
+const OUTBOX_TABLE = "notification_outbox";
+const OUTBOX_UPDATABLE_COLUMNS = ["attempts", "last_error_code", "next_attempt_at", "sent_at", "status"];
+const PERMISSION_DENIED_OUTBOX = /permission denied for table notification_outbox/;
 
 class RollbackSignal extends Error {}
 
@@ -36,6 +40,9 @@ interface TableRights {
   app_policy: boolean;
   can_select: boolean;
   can_insert: boolean;
+  /** UPDATE on the whole table (every column, present and future). */
+  can_update_table: boolean;
+  /** UPDATE on at least one column. */
   can_update: boolean;
   can_delete: boolean;
   can_truncate: boolean;
@@ -85,6 +92,79 @@ describe.runIf(hasTestDb)("gedp_app role (SEC-03)", () => {
         asAppRole(db, (tx) => tx.auditLog.update({ where: { id: auditId }, data: { action: "forged" } })),
       ).rejects.toThrow(PERMISSION_DENIED_AUDIT);
       await expect(asAppRole(db, (tx) => tx.auditLog.deleteMany({}))).rejects.toThrow(PERMISSION_DENIED_AUDIT);
+    });
+  });
+
+  describe("notification_outbox: delivery state only (v2-10c)", () => {
+    /** Queues one mail as the app would and returns its id (statements below touch only that row). */
+    async function insertMail(tx: Prisma.TransactionClient, recipientId: number | null = null): Promise<bigint> {
+      const [mail] = await tx.$queryRaw<{ id: bigint }[]>`
+        INSERT INTO notification_outbox (kind, recipient_employee_id, to_address, subject, body_text)
+        VALUES ('wf07.approved', ${recipientId}::int, 'person1@example.com', 'GEDP 2027: approved', 'Body')
+        RETURNING id`;
+      return mail.id;
+    }
+
+    it("may update exactly the delivery-state columns, not the table", async () => {
+      const columns = await db.$queryRaw<{ name: string }[]>`
+        SELECT a.attname AS name FROM pg_attribute a
+        WHERE a.attrelid = ${OUTBOX_TABLE}::regclass AND a.attnum > 0 AND NOT a.attisdropped
+          AND has_column_privilege(${APP_DB_ROLE}, a.attrelid, a.attnum, 'UPDATE')
+        ORDER BY a.attname`;
+      expect(columns.map((c) => c.name)).toEqual(OUTBOX_UPDATABLE_COLUMNS);
+      const [table] = await db.$queryRaw<{ can_update_table: boolean }[]>`
+        SELECT has_table_privilege(${APP_DB_ROLE}, ${OUTBOX_TABLE}, 'UPDATE') AS can_update_table`;
+      expect(table.can_update_table).toBe(false);
+    });
+
+    it("lets the app queue a mail and record its delivery", async () => {
+      const updated = await asAppRole(db, async (tx) => {
+        const id = await insertMail(tx);
+        return tx.$executeRaw`
+          UPDATE notification_outbox
+          SET status = 'SENT', sent_at = statement_timestamp(), attempts = attempts + 1,
+              next_attempt_at = statement_timestamp(), last_error_code = NULL
+          WHERE id = ${id}`;
+      });
+      expect(updated).toBe(1);
+    });
+
+    it.each([
+      ["to_address", "to_address = 'attacker@example.com'"],
+      ["subject", "subject = 'forged'"],
+      ["body_text", "body_text = 'forged'"],
+      ["kind", "kind = 'forged'"],
+      ["recipient_employee_id", "recipient_employee_id = NULL"],
+      ["dedupe_key", "dedupe_key = NULL"],
+      ["created_at", "created_at = statement_timestamp()"],
+    ])("refuses to rewrite %s of a queued mail", async (_column, assignment) => {
+      await expect(
+        asAppRole(db, async (tx) => {
+          const id = await insertMail(tx);
+          return tx.$executeRawUnsafe(`UPDATE ${OUTBOX_TABLE} SET ${assignment} WHERE id = $1`, id);
+        }),
+      ).rejects.toThrow(PERMISSION_DENIED_OUTBOX);
+    });
+
+    it("refuses an update of the content through the Prisma client the app uses", async () => {
+      await expect(
+        asAppRole(db, async (tx) => {
+          const id = await insertMail(tx);
+          return tx.notificationOutbox.update({ where: { id }, data: { toAddress: "attacker@example.com" } });
+        }),
+      ).rejects.toThrow(PERMISSION_DENIED_OUTBOX);
+    });
+
+    it("can still delete an employee with queued mail (the FK's SET NULL runs as the table owner)", async () => {
+      const employeeId = (await insertPeople(db, [{ amei: "OUTBOXROLE", managerAmei: null }])).get("OUTBOXROLE")!;
+      const recipient = await asAppRole(db, async (tx) => {
+        const id = await insertMail(tx, employeeId);
+        await tx.$executeRaw`DELETE FROM employee WHERE id = ${employeeId}`;
+        const [mail] = await tx.$queryRaw<{ recipient: number | null }[]>`
+          SELECT recipient_employee_id AS recipient FROM notification_outbox WHERE id = ${id}`;
+        return mail;
+      });
+      expect(recipient).toEqual({ recipient: null });
     });
   });
 
@@ -150,6 +230,7 @@ describe.runIf(hasTestDb)("gedp_app role (SEC-03)", () => {
                ) AS app_policy,
                has_table_privilege(r.oid, c.oid, 'SELECT') AS can_select,
                has_table_privilege(r.oid, c.oid, 'INSERT') AS can_insert,
+               has_table_privilege(r.oid, c.oid, 'UPDATE') AS can_update_table,
                -- Any column: a column-level GRANT UPDATE (action) would make audit rows rewritable too.
                has_any_column_privilege(r.oid, c.oid, 'UPDATE') AS can_update,
                has_table_privilege(r.oid, c.oid, 'DELETE') AS can_delete,
@@ -170,13 +251,15 @@ describe.runIf(hasTestDb)("gedp_app role (SEC-03)", () => {
       expect(missing).toEqual([]);
     });
 
-    it("grants full DML except on audit_log, and TRUNCATE nowhere", () => {
+    it("grants full DML except on audit_log and notification_outbox, and TRUNCATE nowhere", () => {
       const wrong = tables
         .filter((t) => {
-          const appendOnly = t.table === AUDIT_TABLE;
-          return (
-            !t.can_select || !t.can_insert || t.can_update === appendOnly || t.can_delete === appendOnly || t.can_truncate
-          );
+          if (!t.can_select || !t.can_insert || t.can_truncate) return true;
+          // Append-only: no UPDATE on any column, no DELETE.
+          if (t.table === AUDIT_TABLE) return t.can_update || t.can_delete;
+          // Column-level UPDATE only; which columns is pinned in its own block below.
+          if (t.table === OUTBOX_TABLE) return t.can_update_table || !t.can_update || !t.can_delete;
+          return !t.can_update_table || !t.can_delete;
         })
         .map((t) => t.table);
       expect(wrong).toEqual([]);

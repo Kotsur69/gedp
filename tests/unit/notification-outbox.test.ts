@@ -2,7 +2,6 @@
 // action's transaction, the dispatcher marks SENT / retries with backoff / gives up as FAILED, and
 // FOR UPDATE SKIP LOCKED plus the claim lease mean two dispatchers never send the same row.
 // DB-backed; skipped without TEST_DATABASE_URL (see tests/setup/test-db-url.ts).
-import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "@/generated/prisma/client";
 import { APP_DB_ROLE } from "@/env";
@@ -22,38 +21,9 @@ import {
   type OutboxMessage,
 } from "@/server/mail/outbox";
 import { createTestDb, hasTestDb, insertPeople, resetTestDb } from "../setup/db-client";
-import { testDatabaseUrl } from "../setup/test-db-url";
-
-// The dispatcher compares and writes instants in SQL. Its connection runs in a zone far from UTC
-// (and from the Warsaw zone of a local cluster), so a time written without an offset - Prisma's
-// pg adapter does that for DateTime - would show up as a 5.5 hour error in these tests, on CI too.
-const FAR_FROM_UTC = "Asia/Kolkata";
-
-function createZonedTestDb(): PrismaClient {
-  const connectionString = testDatabaseUrl();
-  if (!connectionString) throw new Error("TEST_DATABASE_URL is not set");
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString, options: `-c TimeZone=${FAR_FROM_UTC}` }) });
-}
+import { createZonedTestDb, failingWith, message, readTimes } from "../setup/outbox-fixtures";
 
 class RollbackSignal extends Error {}
-
-const message = (n: number, extra: Partial<OutboxMessage> = {}): OutboxMessage => ({
-  kind: "wf07.toValidate",
-  recipientEmployeeId: null,
-  to: `person${n}@example.com`,
-  subject: `GEDP 2027: document ${n}`,
-  text: `Body ${n}`,
-  dedupeKey: `test:${n}`,
-  ...extra,
-});
-
-/** A mailer whose every send fails with the given error. */
-const failingWith = (error: unknown): Mailer => ({
-  transport: "smtp",
-  send: async () => {
-    throw error;
-  },
-});
 
 /** Records sends after a short wait, so two dispatchers really overlap. */
 function slowRecorder(sent: string[], delayMs = 40): Mailer {
@@ -69,7 +39,7 @@ function slowRecorder(sent: string[], delayMs = 40): Mailer {
 const at = (base: Date, offsetMs: number) => () => new Date(base.getTime() + offsetMs);
 
 // A new row's first due time comes from the database clock (transaction_timestamp(), rounded to the
-// millisecond), the dispatcher's "now" from the app clock. Locally Postgres runs 0.6-1.6 ms ahead of
+// millisecond), a test's injected "now" from the app clock. Locally Postgres runs 0.6-1.6 ms ahead of
 // Node's Date.now() (measured 2026-12-08), so a run started right after an enqueue sometimes saw
 // the new rows as not due yet. The cron runs minutes later in production, and the post-action flush
 // picks rows by id, so only tests are that fast. A test that expects fresh rows to be due runs on
@@ -87,16 +57,7 @@ describe.runIf(hasTestDb)("notification outbox (v2-10)", () => {
 
   const row = (id: bigint) => db.notificationOutbox.findUniqueOrThrow({ where: { id } });
 
-  /** Epoch milliseconds read in SQL (Prisma reads of timestamptz shift in a non-UTC session). */
-  async function times(id: bigint): Promise<{ nextAttemptAt: number; sentAt: number | null; createdAt: number }> {
-    const [found] = await db.$queryRaw<{ nextAttemptAt: number; sentAt: number | null; createdAt: number }[]>`
-      SELECT round(extract(epoch FROM next_attempt_at) * 1000)::float8 AS "nextAttemptAt",
-             round(extract(epoch FROM sent_at) * 1000)::float8 AS "sentAt",
-             round(extract(epoch FROM created_at) * 1000)::float8 AS "createdAt"
-      FROM notification_outbox WHERE id = ${id}`;
-    if (!found) throw new Error(`no outbox row ${id}`);
-    return found;
-  }
+  const times = (id: bigint) => readTimes(db, id);
 
   beforeAll(async () => {
     db = createZonedTestDb();
@@ -203,7 +164,7 @@ describe.runIf(hasTestDb)("notification outbox (v2-10)", () => {
       const dev = createDevMailer(() => undefined);
       const summary = await flushNotifications(db, ids, { mailer: () => dev });
 
-      expect(summary).toEqual({ claimed: 2, sent: 2, retrying: 0, failed: 0 });
+      expect(summary).toEqual({ claimed: 2, sent: 2, retrying: 0, failed: 0, fenced: 0 });
       expect(dev.outbox().map((mail) => mail.to).sort()).toEqual(["person1@example.com", "person2@example.com"]);
       expect(dev.outbox()[0]?.text).toMatch(/^Body \d$/);
       for (const id of ids) {
@@ -351,7 +312,7 @@ describe.runIf(hasTestDb)("notification outbox (v2-10)", () => {
         now: pastClockSkew,
       });
 
-      expect(summary).toEqual({ claimed: due, sent: due, retrying: 0, failed: 0, batches: 3 });
+      expect(summary).toEqual({ claimed: due, sent: due, retrying: 0, failed: 0, fenced: 0, batches: 3 });
       expect(new Set(dev.outbox().map((mail) => mail.to)).size).toBe(due);
       expect(await db.notificationOutbox.count({ where: { status: "SENT" } })).toBe(due);
       expect(await row(later)).toMatchObject({ status: "PENDING", attempts: 0 });
@@ -370,7 +331,7 @@ describe.runIf(hasTestDb)("notification outbox (v2-10)", () => {
         now: pastClockSkew,
       });
 
-      expect(summary).toEqual({ claimed: 5, sent: 0, retrying: 5, failed: 0, batches: 3 });
+      expect(summary).toEqual({ claimed: 5, sent: 0, retrying: 5, failed: 0, fenced: 0, batches: 3 });
       for (const id of ids) expect(await row(id)).toMatchObject({ status: "PENDING", attempts: 1 });
     });
   });
@@ -446,29 +407,43 @@ describe.runIf(hasTestDb)("notification outbox (v2-10)", () => {
       expect(dev.outbox()).toEqual([]);
     });
 
-    it("a dispatcher whose lease ran out cannot overwrite the newer claim's result (fencing)", async () => {
-      const [id] = await enqueue(message(1));
-      let failStale!: () => void;
-      const stale: Mailer = {
-        transport: "smtp",
-        send: () =>
-          new Promise<void>((_, reject) => {
-            failStale = () => reject(Object.assign(new Error("late"), { code: "ECONNRESET" }));
-          }),
-      };
-      const start = new Date();
-      const staleRun = flushNotifications(db, [id], { mailer: () => stale, now: () => start });
-      await vi.waitFor(async () => expect((await row(id)).attempts).toBe(1));
+    it.each([
+      ["fails", true],
+      ["succeeds", false],
+    ])(
+      "a dispatcher whose lease ran out cannot overwrite the newer claim's result, and reports it fenced (send %s late)",
+      async (_label, staleFails) => {
+        const [id] = await enqueue(message(1));
+        let settleStale!: () => void;
+        const stale: Mailer = {
+          transport: "smtp",
+          send: () =>
+            new Promise<void>((resolve, reject) => {
+              settleStale = staleFails
+                ? () => reject(Object.assign(new Error("late"), { code: "ECONNRESET" }))
+                : () => resolve();
+            }),
+        };
+        const start = new Date();
+        const staleRun = flushNotifications(db, [id], { mailer: () => stale, now: () => start });
+        await vi.waitFor(async () => expect((await row(id)).attempts).toBe(1));
 
-      // The first dispatcher hangs past its lease; the cron reclaims the row and delivers it.
-      const dev = createDevMailer(() => undefined);
-      await retryDueNotifications(db, { mailer: () => dev, now: at(start, CLAIM_LEASE_MS + 1) });
-      expect(await row(id)).toMatchObject({ status: "SENT", attempts: 2 });
+        // The first dispatcher hangs past its lease; the cron reclaims the row and delivers it.
+        const dev = createDevMailer(() => undefined);
+        const delivered = start.getTime() + CLAIM_LEASE_MS + 1;
+        await retryDueNotifications(db, { mailer: () => dev, now: () => new Date(delivered) });
+        expect(await row(id)).toMatchObject({ status: "SENT", attempts: 2 });
 
-      // The stale send now fails: its result is fenced off, the row stays SENT.
-      failStale();
-      await staleRun;
-      expect(await row(id)).toMatchObject({ status: "SENT", attempts: 2, lastErrorCode: null });
-    });
+        // The stale send ends now: its result is fenced off and counted as such, the row stays as
+        // the newer claim left it.
+        settleStale();
+        expect(await staleRun).toEqual({ claimed: 1, sent: 0, retrying: 0, failed: 0, fenced: 1 });
+        expect(await row(id)).toMatchObject({ status: "SENT", attempts: 2, lastErrorCode: null });
+        expect((await times(id)).sentAt).toBe(delivered);
+        expect(console.error).toHaveBeenCalledWith(
+          `[mail] outbox row ${id} (wf07.toValidate): result of attempt 1 fenced off by a newer claim`,
+        );
+      },
+    );
   });
 });

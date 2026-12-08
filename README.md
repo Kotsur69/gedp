@@ -87,15 +87,19 @@ response the server sends those rows. Whatever is still due is sent by the cron 
 4 ... 256 min, at most 6 h; a timeout waits out the 5-minute claim lease first). After 10 attempts
 (about 8.5 hours), or at once when the server refuses the recipient, the row becomes `FAILED` and
 the server logs its id and kind. Two dispatchers never send the same row
-(`FOR UPDATE SKIP LOCKED` plus a 5-minute claim lease). Delivery is at least once: a crash right
-after a send can repeat that one mail.
+(`FOR UPDATE SKIP LOCKED` plus a 5-minute claim lease). Every due check, lease end, retry time
+and `sent_at` comes from the database clock, so app servers whose clocks disagree still agree on
+each lease. Delivery is at least once: a crash right after a send can repeat that one mail, and so
+can a send that outlived its lease (the cron counts those as `fenced`). The app role may update
+only the delivery state of a queued mail (`status`, `attempts`, `next_attempt_at`,
+`last_error_code`, `sent_at`), never its address, subject or body.
 
 #### Cron route `/api/cron/outbox` (v2-10a)
 
 Each call sends due rows in batches of 50 until a batch comes back short. It runs at most 10
 batches, and it starts a batch only if that batch's worst case still ends inside the 300-second
 function limit. Whatever is left waits for the next call. The answer holds counts only:
-`{ "claimed", "sent", "retrying", "failed", "batches" }`. It needs the header
+`{ "claimed", "sent", "retrying", "failed", "fenced", "batches" }`. It needs the header
 `Authorization: Bearer <CRON_SECRET>`, and without it the answer is 401. A server without
 `CRON_SECRET` answers 503, and in production it refuses to start at all (`src/env.ts`). The
 session gate (`src/proxy.ts`) skips `/api/cron`, so this bearer check is the only lock. Every new

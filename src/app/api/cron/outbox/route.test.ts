@@ -55,22 +55,22 @@ describe("GET /api/cron/outbox (v2-10a)", () => {
   });
 
   it("with the right bearer drains the due rows within the function limit and returns numbers only", async () => {
-    drain.mockResolvedValue({ claimed: 53, sent: 50, retrying: 2, failed: 1, batches: 2 });
+    drain.mockResolvedValue({ claimed: 54, sent: 50, retrying: 2, failed: 1, fenced: 1, batches: 2 });
 
     const response = await GET(request(`Bearer ${SECRET}`));
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(await response.json()).toEqual({ claimed: 53, sent: 50, retrying: 2, failed: 1, batches: 2 });
+    expect(await response.json()).toEqual({ claimed: 54, sent: 50, retrying: 2, failed: 1, fenced: 1, batches: 2 });
     expect(drain).toHaveBeenCalledWith(fakeDb, { maxDurationMs: maxDuration * 1_000 });
   });
 
   it("copies only the counters, whatever else the summary carries", async () => {
-    drain.mockResolvedValue({ claimed: 1, sent: 1, retrying: 0, failed: 0, batches: 1, to: "anna@example.com" });
+    drain.mockResolvedValue({ claimed: 1, sent: 1, retrying: 0, failed: 0, fenced: 0, batches: 1, to: "anna@example.com" });
 
     const body = await (await GET(request(`Bearer ${SECRET}`))).json();
 
-    expect(Object.keys(body).sort()).toEqual(["batches", "claimed", "failed", "retrying", "sent"]);
+    expect(Object.keys(body).sort()).toEqual(["batches", "claimed", "failed", "fenced", "retrying", "sent"]);
   });
 
   it("answers 500 with the error name and code only, never the raw message", async () => {

@@ -18,11 +18,11 @@ export async function GET(request: Request): Promise<Response> {
   const refused = cronAuthFailure(request);
   if (refused) return refused;
   try {
-    const { claimed, sent, retrying, failed, batches } = await drainDueNotifications(db(), {
+    const { claimed, sent, retrying, failed, fenced, batches } = await drainDueNotifications(db(), {
       maxDurationMs: maxDuration * MS_PER_SECOND,
     });
     // Counts only: never an address, a subject or an error message.
-    return Response.json({ claimed, sent, retrying, failed, batches }, { headers: NO_STORE });
+    return Response.json({ claimed, sent, retrying, failed, fenced, batches }, { headers: NO_STORE });
   } catch (error: unknown) {
     const code = mailErrorCode(error);
     console.error(`[cron] outbox run failed: ${code}`);

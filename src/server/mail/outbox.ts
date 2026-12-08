@@ -22,6 +22,8 @@ import {
 // before a crash is sent again after the lease. Every result is fenced on the claim's attempt
 // number, so a dispatcher whose lease ran out cannot overwrite a newer claim. A row is claimed at
 // most MAX_SEND_ATTEMPTS times: one whose last claim died mid-send is reaped as FAILED.
+// Every instant (due check, lease end, retry time, sent_at) is the database's clock (v2-10c): an app
+// instance whose clock runs ahead could otherwise see a live lease as over and send twice.
 // Failed rows are visible with SQL only for now (README "Notification outbox").
 
 /**
@@ -117,7 +119,11 @@ export type OutboxDb = Pick<PrismaClient, "$queryRaw" | "$executeRaw">;
 export interface DispatchOptions {
   mailer?: () => Mailer;
   timeoutMs?: number;
-  /** The clock; tests move it to make rows due. */
+  /**
+   * Tests only. Without it every due check, lease end, retry time and sent_at comes from the
+   * database clock, so app instances whose clocks disagree still agree on every lease. With it
+   * those instants are this clock's (and the drain's time budget runs on it too).
+   */
   now?: () => Date;
   limit?: number;
 }
@@ -129,6 +135,8 @@ export interface DispatchSummary {
   retrying: number;
   /** Failed for good (attempts used up, or the server refused the recipient). */
   failed: number;
+  /** Result written nowhere: the lease ran out and a newer claim owns the row (it may be sent twice). */
+  fenced: number;
 }
 
 interface ClaimedRow {
@@ -158,16 +166,28 @@ export function mailErrorCode(error: unknown): string {
   return `${name}${code}`.replace(/[^\w.:-]/g, "_").slice(0, MAX_ERROR_CODE_LENGTH);
 }
 
-/** Instants are bound as ISO strings cast to timestamptz, so no session time zone can shift them. */
-const instant = (date: Date) => Prisma.sql`${date.toISOString()}::timestamptz`;
+/**
+ * "Now" inside one statement. In production the database clock: statement_timestamp(), not
+ * clock_timestamp(), because it is one value for the whole statement and STABLE, so the due check
+ * can still use notification_outbox_due_idx (a volatile function is never an index condition).
+ * A test clock is bound as an ISO string cast to timestamptz, so no session time zone can shift it.
+ */
+type SqlNow = Prisma.Sql;
 
-async function claimDue(db: OutboxDb, now: Date, ids: readonly bigint[] | null, limit: number): Promise<ClaimedRow[]> {
+function sqlNow(clock: (() => Date) | undefined): SqlNow {
+  return clock === undefined ? Prisma.sql`statement_timestamp()` : Prisma.sql`${clock().toISOString()}::timestamptz`;
+}
+
+/** `now` plus a delay, in SQL. */
+const sqlAfter = (now: SqlNow, delayMs: number) => Prisma.sql`(${now} + make_interval(secs => ${delayMs / 1000}::float8))`;
+
+async function claimDue(db: OutboxDb, now: SqlNow, ids: readonly bigint[] | null, limit: number): Promise<ClaimedRow[]> {
   // A flush names fresh rows: never claimed (attempts = 0) means no lease to respect, and it must not
-  // depend on the app clock being ahead of the database clock that set next_attempt_at.
+  // depend on the statement running after the transaction that set next_attempt_at.
   const due =
     ids === null
-      ? Prisma.sql`next_attempt_at <= ${instant(now)}`
-      : Prisma.sql`id IN (${Prisma.join(ids)}) AND (attempts = 0 OR next_attempt_at <= ${instant(now)})`;
+      ? Prisma.sql`next_attempt_at <= ${now}`
+      : Prisma.sql`id IN (${Prisma.join(ids)}) AND (attempts = 0 OR next_attempt_at <= ${now})`;
   // MATERIALIZED: the locking SELECT runs once, so the planner cannot rescan it and lock more than
   // LIMIT rows. No aggregate next to FOR UPDATE (Postgres refuses the combination).
   return db.$queryRaw<ClaimedRow[]>`
@@ -179,7 +199,7 @@ async function claimDue(db: OutboxDb, now: Date, ids: readonly bigint[] | null, 
       FOR UPDATE SKIP LOCKED
     )
     UPDATE notification_outbox o
-    SET attempts = o.attempts + 1, next_attempt_at = ${instant(new Date(now.getTime() + CLAIM_LEASE_MS))}
+    SET attempts = o.attempts + 1, next_attempt_at = ${sqlAfter(now, CLAIM_LEASE_MS)}
     FROM due
     WHERE o.id = due.id
     RETURNING o.id, o.kind, o.to_address AS "toAddress", o.subject, o.body_text AS "bodyText", o.attempts`;
@@ -189,15 +209,15 @@ async function claimDue(db: OutboxDb, now: Date, ids: readonly bigint[] | null, 
  * Rows whose last allowed claim never reported a result (the process died mid-send) and whose
  * lease ran out: claiming them again would exceed MAX_SEND_ATTEMPTS, so they are FAILED.
  */
-async function reapExhausted(db: OutboxDb, now: Date): Promise<void> {
+async function reapExhausted(db: OutboxDb, now: SqlNow): Promise<void> {
   const reaped = await db.$queryRaw<{ id: bigint; kind: string }[]>`
     UPDATE notification_outbox SET status = 'FAILED', last_error_code = ${LEASE_EXHAUSTED}
-    WHERE status = 'PENDING' AND attempts >= ${MAX_SEND_ATTEMPTS} AND next_attempt_at <= ${instant(now)}
+    WHERE status = 'PENDING' AND attempts >= ${MAX_SEND_ATTEMPTS} AND next_attempt_at <= ${now}
     RETURNING id, kind`;
   for (const row of reaped) console.error(`[mail] outbox row ${row.id} (${row.kind}) failed for good`);
 }
 
-type Outcome = "sent" | "retrying" | "failed";
+type Outcome = "sent" | "retrying" | "failed" | "fenced";
 
 /** A timed-out pooled send may still go through: wait out the lease before trying again. */
 function nextDelayMs(row: ClaimedRow, error: unknown): number {
@@ -205,33 +225,39 @@ function nextDelayMs(row: ClaimedRow, error: unknown): number {
   return error instanceof MailTimeoutError ? Math.max(delay, CLAIM_LEASE_MS) : delay;
 }
 
+/** 0 rows written: a newer claim owns the row. Id and kind only in the log, as everywhere here. */
+function fenced(row: ClaimedRow): Outcome {
+  console.error(`[mail] outbox row ${row.id} (${row.kind}): result of attempt ${row.attempts} fenced off by a newer claim`);
+  return "fenced";
+}
+
 /**
  * Writes the result of one claim, fenced on (PENDING, the claim's attempt number), at the time the
- * send finished. Raw SQL with explicit instants: Prisma's pg adapter writes a DateTime into
+ * send finished. Raw SQL with SQL-side instants: Prisma's pg adapter writes a DateTime into
  * timestamptz as UTC wall-clock text without an offset, which a non-UTC session would shift.
  */
-async function recordResult(db: OutboxDb, row: ClaimedRow, error: unknown, now: Date): Promise<Outcome> {
+async function recordResult(db: OutboxDb, row: ClaimedRow, error: unknown, now: SqlNow): Promise<Outcome> {
   const fence = Prisma.sql`id = ${row.id} AND status = 'PENDING' AND attempts = ${row.attempts}`;
   if (error === undefined) {
-    await db.$executeRaw`
-      UPDATE notification_outbox SET status = 'SENT', sent_at = ${instant(now)}, last_error_code = NULL
+    const count = await db.$executeRaw`
+      UPDATE notification_outbox SET status = 'SENT', sent_at = ${now}, last_error_code = NULL
       WHERE ${fence}`;
-    return "sent";
+    return count === 1 ? "sent" : fenced(row);
   }
   const lastErrorCode = mailErrorCode(error);
   const isFinal = error instanceof MailRejectedError || row.attempts >= MAX_SEND_ATTEMPTS;
   if (isFinal) {
     const count = await db.$executeRaw`
       UPDATE notification_outbox SET status = 'FAILED', last_error_code = ${lastErrorCode} WHERE ${fence}`;
-    // Id and kind only: no address, subject or raw error in the log.
-    if (count === 1) console.error(`[mail] outbox row ${row.id} (${row.kind}) failed for good`);
+    if (count !== 1) return fenced(row);
+    console.error(`[mail] outbox row ${row.id} (${row.kind}) failed for good`);
     return "failed";
   }
-  const nextAttemptAt = new Date(now.getTime() + nextDelayMs(row, error));
-  await db.$executeRaw`
-    UPDATE notification_outbox SET next_attempt_at = ${instant(nextAttemptAt)}, last_error_code = ${lastErrorCode}
+  const count = await db.$executeRaw`
+    UPDATE notification_outbox
+    SET next_attempt_at = ${sqlAfter(now, nextDelayMs(row, error))}, last_error_code = ${lastErrorCode}
     WHERE ${fence}`;
-  return "retrying";
+  return count === 1 ? "retrying" : fenced(row);
 }
 
 /** Resolves with the send's error, or undefined when the transport accepted the message. */
@@ -267,18 +293,18 @@ async function settleBounded<T, R>(
 }
 
 async function dispatch(db: OutboxDb, ids: readonly bigint[] | null, options: DispatchOptions): Promise<DispatchSummary> {
-  const summary: DispatchSummary = { claimed: 0, sent: 0, retrying: 0, failed: 0 };
+  const summary: DispatchSummary = { claimed: 0, sent: 0, retrying: 0, failed: 0, fenced: 0 };
   if (ids !== null && ids.length === 0) return summary;
   // Before claiming: a configuration error must not burn an attempt of every row.
   const mailer = (options.mailer ?? getMailer)();
-  const clock = options.now ?? (() => new Date());
-  const now = clock();
+  // One "now" for the reap and the claim; each result reads the clock again when its send ended.
+  const now = sqlNow(options.now);
   if (ids === null) await reapExhausted(db, now);
   const claimed = await claimDue(db, now, ids, options.limit ?? DISPATCH_BATCH_SIZE);
   const timeoutMs = options.timeoutMs ?? MAIL_SEND_TIMEOUT_MS;
   const results = await settleBounded(claimed, SEND_CONCURRENCY, async (row) => {
     const error = await sendRow(mailer, row, timeoutMs);
-    return recordResult(db, row, error, clock());
+    return recordResult(db, row, error, sqlNow(options.now));
   });
   for (const [index, result] of results.entries()) {
     if (result.status === "fulfilled") {
@@ -365,7 +391,7 @@ export async function drainDueNotifications(db: OutboxDb, options: DrainOptions)
   if (!(lastStartMs >= 0)) throw new RangeError("maxDurationMs is too short for one outbox batch");
   const clock = dispatchOptions.now ?? (() => new Date());
   const startedAt = clock().getTime();
-  let total: DrainSummary = { claimed: 0, sent: 0, retrying: 0, failed: 0, batches: 0 };
+  let total: DrainSummary = { claimed: 0, sent: 0, retrying: 0, failed: 0, fenced: 0, batches: 0 };
   while (total.batches < maxBatches && clock().getTime() - startedAt <= lastStartMs) {
     let batch: DispatchSummary;
     try {
@@ -380,6 +406,7 @@ export async function drainDueNotifications(db: OutboxDb, options: DrainOptions)
       sent: total.sent + batch.sent,
       retrying: total.retrying + batch.retrying,
       failed: total.failed + batch.failed,
+      fenced: total.fenced + batch.fenced,
       batches: total.batches + 1,
     };
     // A short batch means nothing else is due (failed rows moved to a later next_attempt_at).
