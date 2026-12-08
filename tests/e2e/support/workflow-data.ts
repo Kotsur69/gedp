@@ -4,7 +4,8 @@ import { Client } from "pg";
 
 // Test data for tests/e2e/workflow.spec.ts. The workflow scenarios change documents, so each one
 // starts from a known state written straight to the database the app under test uses
-// (DATABASE_URL, from .env locally like prisma.config.ts, from the job env in CI).
+// (DATABASE_URL: the local gedp_e2e database that playwright.config.ts sets when it starts the
+// app, or the job env in CI with PLAYWRIGHT_BASE_URL; .env is only a fallback).
 //
 // Scope guard: only synthetic seed people are ever touched - AMEI "AM000xxxx" with an
 // @example.com address (prisma/seed.ts) - and only their document in the OPEN cycle. Every
@@ -68,8 +69,8 @@ async function assertSyntheticDatabase(client: Client): Promise<void> {
   }
 }
 
-// One connection per worker, opened on first use: the Supabase session pooler behind the dev
-// database has a small client limit, and the app under test shares it.
+// One connection per worker, opened on first use and closed by the specs' test.afterAll
+// (closeTestData): a pooled database (CI, an external app) may have a small client limit.
 let shared: Promise<Client> | null = null;
 
 async function connect(): Promise<Client> {
