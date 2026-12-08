@@ -46,6 +46,11 @@ export function PerformanceGoalList({ goals, context, documentId, canChange, was
     setDraftNotice(null);
     setTarget(next);
   };
+  // The window closes first and focus goes back to the button that opened it; the notice changes a
+  // moment later, so a screen reader reads it after that button instead of being cut off by it.
+  const showDraftNotice = (notice: string) => {
+    window.setTimeout(() => setDraftNotice(notice), DRAFT_NOTICE_DELAY_MS);
+  };
   const [isCopyOpen, setIsCopyOpen] = useState(false);
   const mayAdd = canChange && documentId !== null;
   // v2-05: "+" still opens a new goal; the line beside it says a new one will stay a draft (v2-08).
@@ -120,7 +125,7 @@ export function PerformanceGoalList({ goals, context, documentId, canChange, was
         documentId={documentId}
         canChange={canChange}
         wasSent={wasSent}
-        onDraftSaved={setDraftNotice}
+        onDraftSaved={showDraftNotice}
         onClosed={handleClosed}
       />
       {documentId !== null && (
@@ -135,6 +140,9 @@ export function PerformanceGoalList({ goals, context, documentId, canChange, was
     </>
   );
 }
+
+/** Long enough for the focus change to be announced first; short enough to read as one response. */
+const DRAFT_NOTICE_DELAY_MS = 150;
 
 /** Same look as the in-window notices (bg-notice-surface): a draft is a state to act on, not an error. */
 const DRAFT_NOTICE_CLASSES = "mt-3 max-w-2xl rounded-xl bg-notice-surface px-4 py-3 text-sm font-semibold text-notice";

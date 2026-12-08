@@ -221,8 +221,10 @@ function DialogBody(props: BodyProps) {
         return;
       }
       if (result.ok) {
+        // Close first, so focus is back on the opener before the list shows the notice.
+        requestClose();
         if (noticeName !== undefined && result.draftReason) onDraftSaved?.(draftNoticeText(noticeName, result.draftReason));
-        return requestClose();
+        return;
       }
       if (isHrCorrectionReasonErrorCode(result.code)) {
         setReasonError(result.code);

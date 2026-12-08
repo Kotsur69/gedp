@@ -47,7 +47,9 @@ test.describe("[WF-01] unfinished drafts before sending", () => {
     await dialog.getByRole("button", { name: "Zapisz i zamknij" }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("article").filter({ hasText: draftTitle })).toContainText("Szkic");
-    // v2-08: the list says why the goal stayed a draft and what the plan still needs.
+    // v2-08: focus is back on "+" first, then the list says why the goal stayed a draft and what the
+    // plan still needs (in that order, so a screen reader reads the notice after the button).
+    await expect(page.getByRole("button", { name: "Dodaj cel wydajnościowy" })).toBeFocused();
     await expect(page.getByRole("status").filter({ hasText: `„${draftTitle}” zapisano jako szkic` })).toContainText(
       "uzupełnij lub popraw: Opis celu",
     );
