@@ -266,6 +266,12 @@ test.describe("[WF] document workflow for the four roles", () => {
     await expect(manager.getByRole("heading", { level: 3, name: TYPED_COMPETENCY })).toBeVisible();
     await approveAsValidator(manager);
     expect(await documentStatus(documentId)).toBe("ZATWIERDZONY");
+    // Read-only review (no editor provider around the goals): the goal period still renders as a
+    // phrase, not as the missing-message key performanceGoals.periodText.range.
+    await manager.reload();
+    const period = /Od \d{2}\.\d{2}\.\d{4} do \d{2}\.\d{2}\.\d{4}/;
+    await expect(manager.getByText(period).filter({ visible: true }).first()).toBeVisible();
+    await expect(manager.getByText("periodText")).toHaveCount(0);
 
     // Approved: the employee sees it, and nothing but progress is editable any more.
     await employee.goto("/goal-centre");
