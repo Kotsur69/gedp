@@ -3,6 +3,7 @@ import { createTestDb, hasTestDb, insertPeople, resetTestDb } from "../../tests/
 import { diffPackage, parsePackageSnapshot, type PackageSnapshot } from "@/domain/document-revision";
 import { updateGoalProgress } from "./goal-progress";
 import { ensureOwnDocument } from "./group-goals";
+import { loadPackageDiff } from "./package-diff";
 import { copyPerformanceGoalsFromPreviousYear, countCopyableGoals } from "./performance-goal-copy";
 import { HIERARCHY_TX_OPTIONS, rebuildHierarchy } from "./hierarchy";
 import {
@@ -167,6 +168,89 @@ describe.skipIf(!hasTestDb)("workflow v2 - database", () => {
       [beta, "CANCELLED"],
       [gamma.id, "ADDED"],
     ]);
+  });
+
+  it("[D5, v2-13] in validation the owner keeps seeing the version they sent until N+1 sends the changes", async () => {
+    const doc = await ensureOwnDocument(db, as("A"), { id: cycleId, status: "OTWARTY" });
+    if (!doc) throw new Error("document expected in an open cycle");
+    const alpha = await createPerformanceGoal(db, as("A"), { documentId: doc.id, mode: "PLAN", goal: goal("Alpha", 100) });
+    await transition("A", doc.id, "SEND");
+
+    await updatePerformanceGoalAsValidator(db, as("M1"), { goalId: alpha.id, goal: goal("Alpha (N+1)", 70) });
+    const gamma = await createPerformanceGoalAsValidator(db, as("M1"), { documentId: doc.id, mode: "PLAN", goal: goal("Gamma", 30) });
+    // The SENT revision still matches the rows N+1 started from: no baseline.
+    expect((await revisions(doc.id)).map((row) => row.kind)).toEqual(["SENT"]);
+
+    const owner = await loadPerformanceGoals(db, as("A"), doc.id, "OTWARTY");
+    expect(owner.goals.map((g) => [g.id, g.title, g.weight, g.changedByManager])).toEqual([[alpha.id, "Alpha", 100, false]]);
+    expect(owner).toMatchObject({ status: "DO_WALIDACJI", canChange: false, canUpdateProgress: false });
+    expect(owner.counters.changedByManager).toBe(0);
+    await expect(cancelPerformanceGoal(db, as("A"), { goalId: gamma.id })).rejects.toBeInstanceOf(NotFoundError);
+    expect((await loadPerformanceGoals(db, as("M1"), doc.id, "OTWARTY")).goals.map((g) => g.title)).toEqual([
+      "Alpha (N+1)",
+      "Gamma",
+    ]);
+
+    await transition("M1", doc.id, "SEND_TO_EMPLOYEE");
+    const after = await loadPerformanceGoals(db, as("A"), doc.id, "OTWARTY");
+    expect(after.goals.map((g) => [g.title, g.weight, g.changedByManager])).toEqual([
+      ["Alpha (N+1)", 70, true],
+      ["Gamma", 30, true],
+    ]);
+  });
+
+  it("[D5, v2-13] a document sent before v2-12 (no revision) gets a SENT baseline on N+1's first edit", async () => {
+    const doc = await ensureOwnDocument(db, as("A"), { id: cycleId, status: "OTWARTY" });
+    if (!doc) throw new Error("document expected");
+    const alpha = await createPerformanceGoal(db, as("A"), { documentId: doc.id, mode: "PLAN", goal: goal("Legacy", 100) });
+    // Sent the old way: status and history only, no revision.
+    await db.gedpDocument.update({ where: { id: doc.id }, data: { status: "DO_WALIDACJI" } });
+    await db.documentStatusHistory.create({
+      data: { documentId: doc.id, fromStatus: "SZKIC", toStatus: "DO_WALIDACJI", authorId: id("A") },
+    });
+
+    await updatePerformanceGoalAsValidator(db, as("M1"), { goalId: alpha.id, goal: goal("Legacy (N+1)", 100) });
+    const [baseline] = await revisions(doc.id);
+    expect(baseline).toMatchObject({ version: 1, kind: "SENT", authorId: id("A") });
+    expect(titleOf(baseline!.snapshot, alpha.id)).toBe("Legacy");
+    expect((await loadPerformanceGoals(db, as("A"), doc.id, "OTWARTY")).goals.map((g) => g.title)).toEqual(["Legacy"]);
+  });
+
+  it("[v2-13] each side gets its diff: N+1 their unsent changes, the owner what N+1 sent, N+1 what the owner changed", async () => {
+    const doc = await ensureOwnDocument(db, as("A"), { id: cycleId, status: "OTWARTY" });
+    if (!doc) throw new Error("document expected in an open cycle");
+    const alpha = await createPerformanceGoal(db, as("A"), { documentId: doc.id, mode: "PLAN", goal: goal("Alpha", 100) });
+    await transition("A", doc.id, "SEND");
+    // First send: never handed back, so N+1 has nothing to compare with yet.
+    expect(await loadPackageDiff(db, as("M1"), doc.id)).toBeNull();
+
+    await updatePerformanceGoalAsValidator(db, as("M1"), { goalId: alpha.id, goal: goal("Alpha", 60) });
+    const gamma = await createPerformanceGoalAsValidator(db, as("M1"), { documentId: doc.id, mode: "PLAN", goal: goal("Gamma", 40) });
+    const pending = await loadPackageDiff(db, as("M1"), doc.id);
+    expect(pending).toMatchObject({ perspective: "VALIDATOR_PENDING", summary: { added: 1, changed: 1, cancelled: 0, removed: 0 } });
+    expect(pending?.goals).toEqual([
+      { goalId: alpha.id, kind: "CHANGED", title: "Alpha", changes: [{ field: "weight", before: 100, after: 60 }] },
+      { goalId: gamma.id, kind: "ADDED", title: "Gamma", changes: [] },
+    ]);
+    // D5: no diff - and so no trace of the draft - for the owner, N+2 or HR.
+    for (const amei of ["A", "N2", "HR"]) expect(await loadPackageDiff(db, as(amei), doc.id)).toBeNull();
+
+    await transition("M1", doc.id, "SEND_TO_EMPLOYEE", "Split the goal");
+    const owner = await loadPackageDiff(db, as("A"), doc.id);
+    expect(owner).toMatchObject({ perspective: "OWNER", summary: { added: 1, changed: 1 } });
+    expect(owner?.goals.map((g) => [g.goalId, g.kind])).toEqual([
+      [alpha.id, "CHANGED"],
+      [gamma.id, "ADDED"],
+    ]);
+    expect(await loadPackageDiff(db, as("M1"), doc.id)).toBeNull();
+
+    // The owner accepts as is and re-sends: N+1 sees that nothing changed since the hand-back.
+    await transition("A", doc.id, "SEND");
+    expect(await loadPackageDiff(db, as("M1"), doc.id)).toMatchObject({
+      perspective: "VALIDATOR_OWNER_CHANGES",
+      goals: [],
+      summary: { added: 0, changed: 0, cancelled: 0, removed: 0 },
+    });
   });
 
   it("[v2-12] a snapshot survives the JSONB round trip with every field the owner sees", async () => {

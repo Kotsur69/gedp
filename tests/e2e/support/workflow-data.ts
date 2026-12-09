@@ -16,7 +16,10 @@ import { Client } from "pg";
 const SEED_AMEI = "^AM000[0-9]{4}$";
 const SEED_EMAIL = "%@example.com";
 
-export type DocumentStatus = "SZKIC" | "DO_WALIDACJI" | "ZWROCONY" | "ZATWIERDZONY";
+/** Statuses a document can be prepared in (its normal road there is in HISTORY). */
+export type PreparedStatus = "SZKIC" | "DO_WALIDACJI" | "ZWROCONY" | "ZATWIERDZONY";
+/** v2-13: ZMIENIONY_PRZEZ_N1 is only ever reached through the UI ("Wyślij zmiany do pracownika"). */
+export type DocumentStatus = PreparedStatus | "ZMIENIONY_PRZEZ_N1";
 
 export interface Person {
   id: number;
@@ -37,8 +40,11 @@ export interface Team {
 /** What a prepared document contains, so the tests can find it on screen. */
 export interface PreparedDocument {
   documentId: number;
+  /** The first performance goal (the only one, unless weights were given). */
   performanceGoalTitle: string;
   performanceGoalDescription: string;
+  /** Every performance goal, in insert order (one per weight). */
+  performanceGoalTitles: string[];
 }
 
 /** Next's precedence: the process env, then .env.local, then .env. Only DATABASE_URL is read. */
@@ -288,13 +294,13 @@ export async function resetDocuments(people: readonly Person[]): Promise<void> {
   });
 }
 
-type HistoryStep = { from: DocumentStatus | null; to: DocumentStatus; byValidator: boolean; comment?: string };
+type HistoryStep = { from: PreparedStatus | null; to: PreparedStatus; byValidator: boolean; comment?: string };
 
 /** Comment of a prepared return (WF-03 requires one); the return scenario itself goes through the UI. */
 export const PREPARED_RETURN_COMMENT = "E2E: popraw cele i wyślij ponownie.";
 
 /** The status history a document in `status` has after the normal road there. */
-const HISTORY: Readonly<Record<DocumentStatus, readonly HistoryStep[]>> = {
+const HISTORY: Readonly<Record<PreparedStatus, readonly HistoryStep[]>> = {
   SZKIC: [{ from: null, to: "SZKIC", byValidator: false }],
   DO_WALIDACJI: [
     { from: null, to: "SZKIC", byValidator: false },
@@ -313,21 +319,36 @@ const HISTORY: Readonly<Record<DocumentStatus, readonly HistoryStep[]>> = {
   ],
 };
 
-async function insertGoals(client: Client, documentId: number, cycle: CycleRow, title: string, description: string) {
+/** Title of the i-th prepared performance goal: the first keeps the label's title, the rest are numbered. */
+const goalTitle = (title: string, label: string, index: number): string =>
+  index === 0 ? title : `E2E ${label}: cel ${index + 1}`;
+
+interface PreparedGoals {
+  title: string;
+  description: string;
+  label: string;
+  /** One performance goal per weight, all in the plan; they should add up to 100 for a sendable document. */
+  weights: readonly number[];
+}
+
+async function insertGoals(client: Client, documentId: number, cycle: CycleRow, goals: PreparedGoals) {
   await client.query(
     `INSERT INTO group_goal_ack (document_id, template_id, hs_commitment)
      SELECT $1, t.id, CASE WHEN t.type = 'BHP' THEN $3 ELSE NULL END FROM group_goal_template t WHERE t.cycle_id = $2`,
     [documentId, cycle.id, "Zgłaszam każdą niebezpieczną sytuację w dniu jej zauważenia."],
   );
-  await client.query(
-    `INSERT INTO performance_goal
-       (document_id, title, description, measures, target_type_id, target_value, start_date, due_date, progress, weight,
-        state, updated_at)
-     SELECT $1, $2, $3, 'Średni czas przezbrojenia w minutach', tt.id, 'Poniżej 30 minut', make_date($4, 2, 1),
-            make_date($4, 9, 30), 0, 100, 'W_PLANIE', now()
-       FROM target_type tt WHERE tt.code = 'TEKST' AND tt.cycle_id = $5`,
-    [documentId, title, description, cycle.year, cycle.id],
-  );
+  // One at a time, so the ids (and the cards) follow the weights' order.
+  for (const [index, weight] of goals.weights.entries()) {
+    await client.query(
+      `INSERT INTO performance_goal
+         (document_id, title, description, measures, target_type_id, target_value, start_date, due_date, progress, weight,
+          state, updated_at)
+       SELECT $1, $2, $3, 'Średni czas przezbrojenia w minutach', tt.id, 'Poniżej 30 minut', make_date($4, 2, 1),
+              make_date($4, 9, 30), 0, $6, 'W_PLANIE', now()
+         FROM target_type tt WHERE tt.code = 'TEKST' AND tt.cycle_id = $5`,
+      [documentId, goalTitle(goals.title, goals.label, index), goals.description, cycle.year, cycle.id, weight],
+    );
+  }
   await client.query(
     `INSERT INTO development_goal
        (document_id, development_area_id, competency_id, action_title, action_description, start_date, end_date,
@@ -346,20 +367,26 @@ async function insertGoals(client: Client, documentId: number, cycle: CycleRow, 
     [documentId],
   );
   const { acks, perf, dev } = counts.rows[0];
-  if (acks === 0 || perf !== 1 || dev !== 1) {
+  if (acks === 0 || perf !== goals.weights.length || dev !== 1) {
     throw new Error(`Seed reference data missing for ${cycle.year}: acks ${acks}, performance ${perf}, development ${dev}`);
   }
 }
 
 /**
  * A document that meets every closing condition (WF-C1..C5: both Group goals acknowledged, a BHP
- * commitment, one performance goal in the plan with weight 100, one development goal in the plan),
+ * commitment, performance goals in the plan - one of weight 100 unless `weights` says otherwise
+ * (v2-13: several, e.g. [40, 30, 30]) - and one development goal in the plan),
  * in `status`, with the matching history. Replaces whatever the person had in the open cycle.
  * ZWROCONY carries PREPARED_RETURN_COMMENT; the return scenario itself (workflow.spec.ts 2) goes
  * through the UI.
  */
-export async function prepareCompleteDocument(team: Team, status: DocumentStatus, label: string): Promise<PreparedDocument> {
-  return writeCompleteDocument(team.employee, team.manager, status, label);
+export async function prepareCompleteDocument(
+  team: Team,
+  status: PreparedStatus,
+  label: string,
+  weights: readonly number[] = [100],
+): Promise<PreparedDocument> {
+  return writeCompleteDocument(team.employee, team.manager, status, label, weights);
 }
 
 /**
@@ -368,17 +395,18 @@ export async function prepareCompleteDocument(team: Team, status: DocumentStatus
  */
 export async function prepareCompleteOwnDocument(
   owner: Person,
-  status: Extract<DocumentStatus, "SZKIC">,
+  status: Extract<PreparedStatus, "SZKIC">,
   label: string,
 ): Promise<PreparedDocument> {
-  return writeCompleteDocument(owner, null, status, label);
+  return writeCompleteDocument(owner, null, status, label, [100]);
 }
 
 async function writeCompleteDocument(
   owner: Person,
   validator: Person | null,
-  status: DocumentStatus,
+  status: PreparedStatus,
   label: string,
+  weights: readonly number[],
 ): Promise<PreparedDocument> {
   if (validator === null && HISTORY[status].some((step) => step.byValidator)) {
     throw new Error(`A ${status} document has a validator in its history: pass one`);
@@ -397,7 +425,7 @@ async function writeCompleteDocument(
       [owner.id, cycle.id, status, status === "ZATWIERDZONY" || status === "ZWROCONY" ? (validator?.id ?? null) : null],
     );
     const id = document.rows[0].id;
-    await insertGoals(client, id, cycle, title, description);
+    await insertGoals(client, id, cycle, { title, description, label, weights });
     // One row per step; the id keeps the order when the timestamps are equal.
     for (const step of HISTORY[status]) {
       await client.query(
@@ -408,7 +436,12 @@ async function writeCompleteDocument(
     }
     return id;
   });
-  return { documentId, performanceGoalTitle: title, performanceGoalDescription: description };
+  return {
+    documentId,
+    performanceGoalTitle: title,
+    performanceGoalDescription: description,
+    performanceGoalTitles: weights.map((_, index) => goalTitle(title, label, index)),
+  };
 }
 
 /** The status the database holds now, to confirm a UI action really reached the server. */

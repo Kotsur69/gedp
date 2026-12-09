@@ -376,6 +376,52 @@
       "FAILED": "Saving failed. Please try again."
     }
   },
+  "goalChanges": {
+    "badge": {
+      "ADDED": "New",
+      "CHANGED": "Changed",
+      "CANCELLED": "Cancelled",
+      "REMOVED": "Removed"
+    },
+    "showChanges": "Show changes ({count})",
+    "before": "Was:",
+    "after": "Now:",
+    "empty": "(empty)",
+    "unknownType": "unknown type",
+    "fields": {
+      "title": "Title",
+      "description": "Goal description",
+      "measures": "Control document",
+      "startDate": "From",
+      "dueDate": "To",
+      "targetTypeId": "Target type",
+      "target": "Target",
+      "weight": "Weight",
+      "state": "Goal status"
+    },
+    "summary": {
+      "added": "{count, plural, one {# new goal} other {# new goals}}",
+      "changed": "{count} changed",
+      "cancelled": "{count} cancelled",
+      "removed": "{count} removed",
+      "none": "no changes"
+    },
+    "owner": {
+      "title": "Your manager's changes",
+      "text": "Compared with the version sent on {date}: {summary}. The details are next to the goals below."
+    },
+    "validatorPending": {
+      "title": "Your changes – not sent yet",
+      "text": "Compared with the employee's version of {date}: {summary}. The employee sees them only after you click “Send changes to employee”."
+    },
+    "validatorOwnerChanges": {
+      "title": "The employee's changes",
+      "text": "Since the goals were handed back on {date}: {summary}."
+    },
+    "validatorOwnerUnchanged": "The employee sent the goals again without changing the version handed back on {date}.",
+    "removed": "Removed goals: {titles}",
+    "weightHint": "Total weight in the plan: {weight}%. The employee must bring it to 100% before sending the goals again."
+  },
   "goalControls": {
     "chooseDate": "Choose a date",
     "openCalendar": "Open the calendar",
@@ -551,7 +597,17 @@
       "VALIDATION_REQUIRED": "This document has a validator, so it must be sent for validation. The page now shows the current state.",
       "PENDING_MANAGER_CHANGES": "The goals were changed and the changes have not gone to the employee yet. Send them to the employee first – goals can be approved only after the employee sends them again. The page now shows the current state.",
       "NO_PENDING_CHANGES": "There are no changes to send to the employee. The page now shows the current state."
-    }
+    },
+    "sendToEmployee": "Send changes to employee",
+    "sendToEmployeeConfirm": "Send the changes to the employee: {summary}? The employee reviews them and sends the goals for approval again.",
+    "sendToEmployeeConfirmGeneric": "Send the changes to the employee? The employee reviews them and sends the goals for approval again.",
+    "sendToEmployeeComment": "Comment for the employee (optional)",
+    "sendToEmployeeSubmit": "Send changes",
+    "approveBlocked": "Approval is not available: the goals have changes that have not gone to the employee yet. Send them to the employee – you can approve the goals once the employee sends them again.",
+    "validatorPendingIntro": "The goals have unsent changes. Send them to the employee, or return the document for correction with a comment – the changes then go to the employee with the return.",
+    "validatorApprovedPendingIntro": "The approved goals have unsent changes. The employee keeps seeing the approved version until you send them the changes.",
+    "changedNotice": "Your manager changed your goals. The changes are marked on the goals below. You can adjust them further or send the goals for approval again right away (the weights must add up to 100%).",
+    "changedNoticeClose": "Your goals were changed. The changes are marked on the goals below. You can adjust them further or close the document again right away (the weights must add up to 100%)."
   },
   "team": {
     "title": "My team",
@@ -593,7 +649,7 @@
     "modeValidate": "Validation mode",
     "modeReadOnly": "Preview – read only",
     "editGoal": "Change goal: {title}",
-    "validatorEditNotice": "As the validator you can change this employee's performance and development goals. A changed goal is marked \"Changed by N+1\", and its previous and new values are written to the audit log."
+    "validatorEditNotice": "As the validator you can add, change and cancel this employee's performance goals and change their development goals. Performance goal changes are collected until you click “Send changes to employee” – the employee does not see them before that. Development goal changes apply at once. A changed goal is marked “Changed by N+1”, and its previous and new values are written to the audit log."
   },
   "admin": {
     "title": "Administrator panel",

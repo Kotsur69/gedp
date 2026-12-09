@@ -24,8 +24,10 @@ import type { GoalDraftReason, GoalField, GoalSaveMode, PerformanceGoalContext }
 import { StateBadges } from "../development/goal-summary";
 import {
   cancelPerformanceGoalAction,
+  cancelPerformanceGoalAsValidatorAction,
   correctPerformanceGoalAsHrAction,
   createPerformanceGoalAction,
+  createPerformanceGoalAsValidatorAction,
   deletePerformanceGoalAction,
   updatePerformanceGoalAction,
   updatePerformanceGoalAsValidatorAction,
@@ -41,7 +43,8 @@ import { useGoalForm } from "./use-goal-form";
 // the form for a new or edited goal with "Zamknij" and "Zapisz i zamknij" (v2-08: one save button -
 // the server puts a complete goal into the plan), the read-only view, and the delete / cancel /
 // discard confirmations inside the window. Display and input only: the server checks every rule
-// again and refreshes the page after a change.
+// again and refreshes the page after a change. v2-13: the validator (N+1) also adds goals and cancels
+// them from the edit view ("Anuluj cel" in the footer); both are pending changes until N+1 sends them.
 
 export type DialogTarget = { kind: "create" } | { kind: "view" | "edit" | "confirmDelete"; goalId: number };
 type Mode = "view" | "edit" | "confirmDelete" | "confirmCancel" | "confirmDiscard";
@@ -189,8 +192,8 @@ function DialogBody(props: BodyProps) {
         return true;
       }
       if (mode === "confirmCancel") {
-        focusRequestRef.current = TITLE_ID;
-        setMode("view");
+        focusRequestRef.current = isValidator ? fieldId(FIELD_ORDER[0]) : TITLE_ID;
+        setMode(isValidator ? "edit" : "view");
         return true;
       }
       if (!isDirty) return false;
@@ -201,7 +204,7 @@ function DialogBody(props: BodyProps) {
     return () => {
       cancelRequestRef.current = null;
     };
-  }, [isDirty, mode, cancelRequestRef]);
+  }, [isDirty, mode, cancelRequestRef, isValidator]);
 
   const switchMode = (next: Mode, focusId: string) => {
     focusRequestRef.current = focusId;
@@ -272,10 +275,12 @@ function DialogBody(props: BodyProps) {
       }
       // WF-04: the validator's save never changes the goal's state, so it sends no mode.
       if (goal && isValidator) return updatePerformanceGoalAsValidatorAction({ goalId: goal.id, goal: payload });
+      // v2-13: N+1's new goal goes into the plan like the owner's (AUTO), as a pending change.
+      if (isValidator) return createPerformanceGoalAsValidatorAction({ documentId, mode: "AUTO", goal: payload });
       return goal
         ? updatePerformanceGoalAction({ goalId: goal.id, mode: "AUTO", goal: payload })
         : createPerformanceGoalAction({ documentId, mode: "AUTO", goal: payload });
-    }, editor === "owner" ? payload.title?.trim() || t("newGoal") : undefined);
+    }, editor === "owner" || (isValidator && !goal) ? payload.title?.trim() || t("newGoal") : undefined);
   };
 
   /** "Zamknij": with unsaved changes it asks first (G2-20). */
@@ -293,24 +298,29 @@ function DialogBody(props: BodyProps) {
 
   const handleConfirm = () => {
     if (!goal || isPending) return;
-    run(() =>
-      mode === "confirmDelete"
-        ? deletePerformanceGoalAction({ goalId: goal.id })
-        : cancelPerformanceGoalAction({ goalId: goal.id }),
-    );
+    run(() => {
+      if (mode === "confirmDelete") return deletePerformanceGoalAction({ goalId: goal.id });
+      return isValidator
+        ? cancelPerformanceGoalAsValidatorAction({ goalId: goal.id })
+        : cancelPerformanceGoalAction({ goalId: goal.id });
+    });
   };
 
   const handleConfirmNo = () => {
     if (isPending) return;
     if (mode === "confirmDelete") return requestClose();
     if (mode === "confirmDiscard") return switchMode("edit", fieldId(FIELD_ORDER[0]));
+    // The validator asks to cancel from the edit view, so "Nie" goes back there.
+    if (isValidator) return switchMode("edit", fieldId(FIELD_ORDER[0]));
     switchMode("view", TITLE_ID);
   };
 
   const heading = goal ? goal.title : t("newGoal");
   const mayChange = canChange && documentId !== null && goal?.state !== "ANULOWANY";
-  // The validator and HR only change content: no "Anuluj cel", and their saves keep the goal's state.
+  // The validator and HR only change content: their saves keep the goal's state, and the view mode
+  // has no "Anuluj cel" for them. v2-13: the validator cancels from the edit view instead.
   const isContentOnly = editor !== "owner";
+  const mayValidatorCancel = isValidator && mayChange && goal !== null;
   const confirmText = {
     confirmDelete: tCentre("deleteConfirm"),
     confirmCancel: tCentre("cancelConfirm"),
@@ -389,6 +399,13 @@ function DialogBody(props: BodyProps) {
         )}
         {mode === "edit" && (
           <>
+            {mayValidatorCancel && (
+              <div className="mr-auto">
+                <GoalActionButton variant="danger" onClick={() => switchMode("confirmCancel", CONFIRM_NO_ID)} isBusy={isPending}>
+                  {tCentre("cancelGoal")}
+                </GoalActionButton>
+              </div>
+            )}
             <GoalActionButton variant="secondary" onClick={handleClose} isBusy={isPending}>
               <ChevronLeftIcon className="size-4" />
               {tCommon("close")}

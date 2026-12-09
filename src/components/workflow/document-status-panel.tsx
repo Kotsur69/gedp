@@ -1,6 +1,7 @@
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import type { MissingCondition } from "@/domain/closing-conditions";
+import type { DiffSummary } from "@/domain/document-revision";
 import { submitActionOf, WORKFLOW_COMMENT_MAX_LENGTH } from "@/domain/document-status";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/i18n/format";
@@ -12,8 +13,17 @@ import { WorkflowControls } from "./workflow-controls";
 // buttons with the missing closing conditions next to "Wyślij do walidacji" - or "Zamknij dokument"
 // for an owner nobody validates (slide 5) - and the status history (WF-06). Used by the owner's
 // Goal Centre and by the validator's document view.
+// v2-13: the owner of a ZMIENIONY_PRZEZ_N1 document gets "Przełożony zmienił Twoje cele" with N+1's
+// comment; N+1 with unsent changes gets "Wyślij zmiany do pracownika" and, in validation, a disabled
+// "Zatwierdź" with its reason (D2). Nothing here hints at N+1's unsent draft to the owner (D5):
+// hasPendingManagerChanges is false for anyone but the validator.
 
-type Props = { workflow: DocumentWorkflowView; titleId: string };
+type Props = {
+  workflow: DocumentWorkflowView;
+  titleId: string;
+  /** v2-13, N+1's page: their unsent changes, counted in the "Wyślij zmiany do pracownika" question. */
+  pendingChanges?: DiffSummary | null;
+};
 
 type Translate = Awaited<ReturnType<typeof getTranslations<"workflow">>>;
 type TranslateAny = Awaited<ReturnType<typeof getTranslations<never>>>;
@@ -42,17 +52,28 @@ function missingText(t: TranslateAny, condition: MissingCondition): string {
   }
 }
 
-/** The latest return comment, shown to the owner while the document is ZWROCONY. */
-function lastReturnComment(history: readonly StatusHistoryEntry[]): string | null {
-  return history.findLast((entry) => entry.toStatus === "ZWROCONY")?.comment ?? null;
+/** Statuses in which the owner is shown N+1's comment of the hand-back (return, or v2-13 changes). */
+const HANDED_BACK_STATUSES: readonly DocumentStatus[] = ["ZWROCONY", "ZMIENIONY_PRZEZ_N1"];
+
+/** N+1's comment of the latest hand-back into `status`, shown to the owner while it lasts. */
+function handBackComment(history: readonly StatusHistoryEntry[], status: DocumentStatus): string | null {
+  return history.findLast((entry) => entry.toStatus === status)?.comment ?? null;
 }
 
-type OwnerNotice = "sentNotice" | "sentNoticeNoValidator" | "approvedNotice" | "returnedNotice" | "returnedNoticeClose";
+type OwnerNotice =
+  | "sentNotice"
+  | "sentNoticeNoValidator"
+  | "approvedNotice"
+  | "returnedNotice"
+  | "returnedNoticeClose"
+  | "changedNotice"
+  | "changedNoticeClose";
 
 const OWNER_NOTICE: Partial<Record<DocumentStatus, OwnerNotice>> = {
   DO_WALIDACJI: "sentNotice",
   ZATWIERDZONY: "approvedNotice",
   ZWROCONY: "returnedNotice",
+  ZMIENIONY_PRZEZ_N1: "changedNotice",
 };
 
 /**
@@ -63,8 +84,18 @@ function ownerNoticeFor(status: DocumentStatus, ownerHasValidator: boolean): Own
   const notice = OWNER_NOTICE[status];
   if (ownerHasValidator) return notice;
   if (notice === "returnedNotice") return "returnedNoticeClose";
+  if (notice === "changedNotice") return "changedNoticeClose";
   if (notice === "sentNotice") return "sentNoticeNoValidator";
   return notice;
+}
+
+type ValidatorIntro = "validatorIntro" | "validatorPendingIntro" | "validatorApprovedPendingIntro";
+
+/** What the validator is asked to do: decide, or (v2-13) send their unsent changes first. */
+function validatorIntroFor(workflow: DocumentWorkflowView): ValidatorIntro | null {
+  if (workflow.actions.includes("APPROVE")) return "validatorIntro";
+  if (!workflow.hasPendingManagerChanges) return null;
+  return workflow.status === "ZATWIERDZONY" ? "validatorApprovedPendingIntro" : "validatorPendingIntro";
 }
 
 /** Texts around the submit button: send for validation, or close without one (WF-09). */
@@ -73,7 +104,7 @@ const SUBMIT_TEXT = {
   CLOSE: { hint: "closeHint", ready: "readyToClose", drafts: "draftsWarningClose" },
 } as const;
 
-export async function DocumentStatusPanel({ workflow, titleId }: Props) {
+export async function DocumentStatusPanel({ workflow, titleId, pendingChanges = null }: Props) {
   const [t, tRoot, tGlossary, locale, messages] = await Promise.all([
     getTranslations("workflow"),
     getTranslations(),
@@ -85,15 +116,23 @@ export async function DocumentStatusPanel({ workflow, titleId }: Props) {
   const submitAction = submitActionOf(actions);
   const missingListId = `${titleId}-missing`;
   const draftWarningId = `${titleId}-drafts`;
+  const approveBlockedId = `${titleId}-approve-blocked`;
+  // D2: N+1 cannot approve a package they changed; the button stays, disabled, with this reason.
+  const isApproveBlocked = status === "DO_WALIDACJI" && workflow.hasPendingManagerChanges;
+  const validatorIntro = validatorIntroFor(workflow);
   const draftItems = [
     // O1: only performance goals lock on sending; development goal drafts stay editable.
     unfinishedDrafts.performance > 0 && t("draftsPerformance", { count: unfinishedDrafts.performance }),
   ].filter((item): item is string => typeof item === "string");
   const hasDraftWarning = submitAction !== null && missing.length === 0 && draftItems.length > 0;
   const ownerNotice = isOwner ? ownerNoticeFor(status, ownerHasValidator) : undefined;
-  const returnComment = isOwner && status === "ZWROCONY" ? lastReturnComment(history) : null;
+  const returnComment = isOwner && HANDED_BACK_STATUSES.includes(status) ? handBackComment(history, status) : null;
   const statusLabel = (value: DocumentStatus) => tGlossary(`documentStatus.${value}`);
-  const clientMessages = { workflow: messages.workflow, common: { cancel: messages.common.cancel } };
+  const clientMessages = {
+    workflow: messages.workflow,
+    goalChanges: { summary: messages.goalChanges.summary },
+    common: { cancel: messages.common.cancel },
+  };
 
   return (
     <section
@@ -119,7 +158,12 @@ export async function DocumentStatusPanel({ workflow, titleId }: Props) {
           {t("returnedComment", { comment: returnComment })}
         </blockquote>
       )}
-      {actions.includes("APPROVE") && <p className="mt-3 max-w-3xl leading-relaxed text-ink-soft">{t("validatorIntro")}</p>}
+      {validatorIntro && <p className="mt-3 max-w-3xl leading-relaxed text-ink-soft">{t(validatorIntro)}</p>}
+      {isApproveBlocked && (
+        <p id={approveBlockedId} className="mt-3 max-w-3xl rounded-xl bg-notice-surface px-4 py-3 text-sm leading-relaxed text-notice">
+          {t("approveBlocked")}
+        </p>
+      )}
 
       {submitAction && (
         <div className="mt-4 max-w-3xl">
@@ -157,6 +201,8 @@ export async function DocumentStatusPanel({ workflow, titleId }: Props) {
           isSubmitBlocked={missing.length > 0}
           missingListId={missing.length > 0 ? missingListId : undefined}
           draftWarningId={hasDraftWarning ? draftWarningId : undefined}
+          approveBlockedReasonId={isApproveBlocked ? approveBlockedId : undefined}
+          pendingChanges={pendingChanges}
           commentMaxLength={WORKFLOW_COMMENT_MAX_LENGTH}
         />
       </NextIntlClientProvider>

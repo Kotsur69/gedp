@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { parseIsoDate } from "@/domain/calendar-date";
-import type { WorkflowAction } from "@/domain/document-status";
+import type { DocumentStatusValue, WorkflowAction } from "@/domain/document-status";
 import type { PerformanceGoalState } from "@/domain/performance-goal";
 
 // Document revisions (v2-12): every workflow transition stores a snapshot of the PACKAGE - the
@@ -8,7 +8,8 @@ import type { PerformanceGoalState } from "@/domain/performance-goal";
 // document_revision, in the same transaction as the status change. Pure and client-safe.
 // - The owner sees what N+1 changed against their last SENT revision; N+1 sees what the owner
 //   changed against their last SENT_TO_EMPLOYEE / RETURNED one (UI: v2-13).
-// - D5: while N+1 edits an approved document, the owner is shown the last APPROVED revision.
+// - D5: while N+1 has unsent changes, the owner is shown the newest SENT / APPROVED revision
+//   (v2-13: in validation too, not only on an approved document).
 // - A goal in any APPROVED revision is never hard-deleted; deleting it cancels it.
 // The snapshot is JSONB: Postgres returns its keys in its own order, so snapshots are parsed with
 // the schema below and compared field by field (diffPackage), never as serialized JSON.
@@ -27,6 +28,16 @@ export const REVISION_KIND_OF_ACTION: Readonly<Record<WorkflowAction, RevisionKi
   SEND_TO_EMPLOYEE: "SENT_TO_EMPLOYEE",
   CLOSE: "APPROVED",
 });
+
+/**
+ * The owner's version: what they last handed over (SENT) or had approved (APPROVED, a self-close
+ * too). N+1's pending changes are measured against its newest revision, and the owner keeps seeing
+ * it while they are unsent (D5); the owner's diff after SEND_TO_EMPLOYEE uses it as the base.
+ */
+export const OWNER_VERSION_KINDS = ["SENT", "APPROVED"] as const satisfies readonly RevisionKind[];
+
+/** N+1's version: what N+1 last handed back. N+1's diff after the owner re-sends uses it as the base. */
+export const HANDED_BACK_KINDS = ["SENT_TO_EMPLOYEE", "RETURNED"] as const satisfies readonly RevisionKind[];
 
 /** Current snapshot layout; a new layout gets a new number and a reader for the old one. */
 export const PACKAGE_SNAPSHOT_VERSION = 1;
@@ -147,6 +158,13 @@ export function diffPackage(base: readonly PackageGoalSnapshot[], current: reado
   return [...present, ...removed];
 }
 
+/** A goal that differs from the base, as the screens list it (client-safe; built by src/server/package-diff.ts). */
+export interface ChangedGoal extends GoalDiff {
+  kind: Exclude<GoalChangeKind, "UNCHANGED">;
+  /** The goal's title now, or in the base when it no longer exists (REMOVED). */
+  title: string;
+}
+
 export interface DiffSummary {
   added: number;
   changed: number;
@@ -158,4 +176,45 @@ export interface DiffSummary {
 export function summarizeDiff(diff: readonly GoalDiff[]): DiffSummary {
   const count = (kind: GoalChangeKind) => diff.filter((entry) => entry.kind === kind).length;
   return { added: count("ADDED"), changed: count("CHANGED"), cancelled: count("CANCELLED"), removed: count("REMOVED") };
+}
+
+// ---------------------------------------------------------------------------
+// Which diff a viewer is shown (v2-13)
+// ---------------------------------------------------------------------------
+
+/**
+ * OWNER: the owner of a ZMIENIONY_PRZEZ_N1 document - what N+1 changed against the owner's version.
+ * VALIDATOR_PENDING: N+1 with unsent changes - their own edits against the owner's version.
+ * VALIDATOR_OWNER_CHANGES: N+1 after the owner re-sent - what the owner changed since N+1 handed the
+ * goals back (SENT_TO_EMPLOYEE or RETURNED); none when the goals were never handed back.
+ */
+export type DiffPerspective = "OWNER" | "VALIDATOR_PENDING" | "VALIDATOR_OWNER_CHANGES";
+
+export interface DiffViewerState {
+  status: DocumentStatusValue;
+  isOwner: boolean;
+  /** The viewer validates the document (live N+1 or the HR-set substitute). */
+  isValidator: boolean;
+  hasPendingChanges: boolean;
+}
+
+export interface DiffChoice {
+  perspective: DiffPerspective;
+  /** The newest revision of these kinds is the base; the current goals are compared with it. */
+  baseKinds: readonly RevisionKind[];
+}
+
+/**
+ * The diff `viewer` is shown, or null for none. Never a diff that would reveal N+1's unsent draft to
+ * the owner (D5): the owner only gets one once N+1 has sent the changes. N+2 and HR get none.
+ */
+export function diffChoice(viewer: DiffViewerState): DiffChoice | null {
+  const { status, isOwner, isValidator, hasPendingChanges } = viewer;
+  if (isOwner) return status === "ZMIENIONY_PRZEZ_N1" ? { perspective: "OWNER", baseKinds: OWNER_VERSION_KINDS } : null;
+  if (!isValidator) return null;
+  if (hasPendingChanges && (status === "DO_WALIDACJI" || status === "ZATWIERDZONY")) {
+    return { perspective: "VALIDATOR_PENDING", baseKinds: OWNER_VERSION_KINDS };
+  }
+  if (status === "DO_WALIDACJI") return { perspective: "VALIDATOR_OWNER_CHANGES", baseKinds: HANDED_BACK_KINDS };
+  return null;
 }

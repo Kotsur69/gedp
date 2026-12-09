@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  diffChoice,
   diffPackage,
+  HANDED_BACK_KINDS,
+  OWNER_VERSION_KINDS,
   parsePackageSnapshot,
   REVISION_KIND_OF_ACTION,
   summarizeDiff,
   type PackageGoalSnapshot,
 } from "./document-revision";
-import { WORKFLOW_ACTIONS } from "./document-status";
+import { DOCUMENT_STATUSES, WORKFLOW_ACTIONS } from "./document-status";
 
 function goal(id: number, extra: Partial<PackageGoalSnapshot> = {}): PackageGoalSnapshot {
   return {
@@ -153,5 +156,42 @@ describe("summarizeDiff (counts for a mail or a badge, never goal contents)", ()
     );
     expect(summarizeDiff(diff)).toEqual({ added: 1, changed: 1, cancelled: 1, removed: 1 });
     expect(summarizeDiff([])).toEqual({ added: 0, changed: 0, cancelled: 0, removed: 0 });
+  });
+});
+
+describe("diffChoice (which diff a viewer is shown, v2-13)", () => {
+  const viewer = { isOwner: false, isValidator: false, hasPendingChanges: false };
+  const statusesWhere = (state: Omit<Parameters<typeof diffChoice>[0], "status">) =>
+    DOCUMENT_STATUSES.filter((status) => diffChoice({ ...state, status }) !== null);
+
+  it("the owner gets N+1's changes against their own version only once N+1 has sent them", () => {
+    const owner = { ...viewer, isOwner: true };
+    expect(diffChoice({ ...owner, status: "ZMIENIONY_PRZEZ_N1" })).toEqual({
+      perspective: "OWNER",
+      baseKinds: OWNER_VERSION_KINDS,
+    });
+    // D5: the pending mark is never a reason to show the owner a diff.
+    expect(statusesWhere({ ...owner, hasPendingChanges: true })).toEqual(["ZMIENIONY_PRZEZ_N1"]);
+  });
+
+  it("N+1 with unsent changes compares them with the owner's version, in validation and mid-year", () => {
+    const pending = { ...viewer, isValidator: true, hasPendingChanges: true };
+    for (const status of ["DO_WALIDACJI", "ZATWIERDZONY"] as const) {
+      expect(diffChoice({ ...pending, status })).toEqual({ perspective: "VALIDATOR_PENDING", baseKinds: OWNER_VERSION_KINDS });
+    }
+  });
+
+  it("N+1 without changes sees what the owner changed since the goals were handed back, in validation only", () => {
+    const validator = { ...viewer, isValidator: true };
+    expect(diffChoice({ ...validator, status: "DO_WALIDACJI" })).toEqual({
+      perspective: "VALIDATOR_OWNER_CHANGES",
+      baseKinds: HANDED_BACK_KINDS,
+    });
+    expect(statusesWhere(validator)).toEqual(["DO_WALIDACJI"]);
+  });
+
+  it("N+2 and HR (viewers who neither own nor validate) get no diff", () => {
+    expect(statusesWhere(viewer)).toEqual([]);
+    expect(statusesWhere({ ...viewer, hasPendingChanges: true })).toEqual([]);
   });
 });

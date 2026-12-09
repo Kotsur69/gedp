@@ -39,11 +39,16 @@ const DRAFT_COLUMNS = {
   targetValue: null,
 };
 
-/** A's document in `status`, optionally with N+1's changes pending; draft 202 is a complete row. */
+/**
+ * A's document in `status`, optionally with N+1's changes pending. Every goal is a complete row (as
+ * in the database), so its package snapshot parses; draft 202 is titled "Draft".
+ */
 function v2Seed(status: DocumentStatusValue, pending = false): State {
   const initial = seed(status);
   initial.documents = initial.documents.map((doc) => (doc.id === DOC_A ? { ...doc, pendingManagerChanges: pending } : doc));
   initial.performanceGoals = initial.performanceGoals.map((g) => ({
+    ...DRAFT_COLUMNS,
+    title: `Goal ${g.id}`,
     ...g,
     changedByManager: false,
     ...(g.id === 202 ? { ...DRAFT_COLUMNS, title: "Draft" } : {}),
@@ -222,8 +227,11 @@ describe("[v2-12] N+1 edits mark the document as having pending changes", () => 
     const fake = createFakeDb(v2Seed("DO_WALIDACJI"));
     await updatePerformanceGoalAsValidator(fake.as(viewer(M1)), viewer(M1), editDraft);
     expect(docA(fake)?.pendingManagerChanges).toBe(true);
-    // In validation the owner sees N+1's edits as they happen: no baseline revision is needed.
-    expect(fake.state.revisions).toEqual([]);
+    // v2-13 (D5 in validation): a document sent without a revision gets the rows N+1 started from
+    // as its SENT baseline, credited to the owner (the seed has no status history).
+    expect(fake.state.revisions.map(({ version, kind, authorId }) => ({ version, kind, authorId }))).toEqual([
+      { version: 1, kind: "SENT", authorId: A },
+    ]);
   });
 
   it("[D5] the first edit of an approved document keeps the approved version as the newest revision", async () => {

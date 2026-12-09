@@ -255,12 +255,12 @@ export function canValidatorEdit(part: DocumentPart, status: DocumentStatusValue
 }
 
 /**
- * D5: while N+1 changes an APPROVED document, the owner keeps seeing the last approved version of
- * the package until N+1 sends the changes (SEND_TO_EMPLOYEE). In DO_WALIDACJI the owner sees N+1's
- * edits as they happen (WF-04), as before.
+ * D5: while N+1 has unsent changes, the owner keeps seeing the package as it was before them - the
+ * last approved version of an approved document, and (Mati, 9.12.2026, v2-13) the version they sent
+ * of a document in validation - until N+1 sends the changes (SEND_TO_EMPLOYEE) or returns it.
  */
-export function ownerSeesApprovedVersion(status: DocumentStatusValue, hasPendingChanges: boolean): boolean {
-  return status === "ZATWIERDZONY" && hasPendingChanges;
+export function ownerSeesVersionBeforeChanges(status: DocumentStatusValue, hasPendingChanges: boolean): boolean {
+  return hasPendingChanges && VALIDATOR_PACKAGE_STATUSES.includes(status);
 }
 
 /** Statuses in which the owner may still add and change performance goals. */

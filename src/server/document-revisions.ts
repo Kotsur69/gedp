@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import {
   diffPackage,
+  OWNER_VERSION_KINDS,
   PACKAGE_SNAPSHOT_VERSION,
   parsePackageSnapshot,
   type PackageGoalSnapshot,
@@ -20,9 +21,10 @@ import { toIsoDate } from "@/server/goal-document";
 //   only SELECT and INSERT (migration 20261209090100).
 // - beginPendingChanges runs inside every N+1 write to performance goals, BEFORE the goal changes.
 //   D5 decision ("staged edits", the card's preferred design): N+1 writes the live rows; while the
-//   approved document has pending changes, the owner's reads show the last APPROVED revision with
-//   the live progress laid over it (performance-goals.ts loadPerformanceGoals), and the owner's
-//   progress updates keep going to the live rows (goal-progress.ts), so none is lost when N+1 sends.
+//   document has pending changes, the owner's reads show the owner's version - the newest SENT or
+//   APPROVED revision (v2-13: in validation too) - with the live progress laid over it
+//   (performance-goal-view.ts loadPerformanceGoals), and the owner's progress updates keep going to
+//   the live rows (goal-progress.ts), so none is lost when N+1 sends.
 //   Simpler than a staging table: one source of truth, and N+1, N+2 and HR read the rows as they are.
 
 type RevisionReader = Pick<Prisma.TransactionClient, "documentRevision">;
@@ -126,14 +128,14 @@ export async function latestRevision(
 }
 
 /**
- * D5: the approved version an owner is shown while N+1's changes are unsent. beginPendingChanges
- * guarantees it exists; a missing one is a broken invariant, never a reason to show the owner N+1's
- * draft, so it fails loudly.
+ * D5: the owner's version (newest SENT / APPROVED revision) an owner is shown while N+1's changes are
+ * unsent. beginPendingChanges guarantees it exists and matches the rows N+1 started from; a missing
+ * one is a broken invariant, never a reason to show the owner N+1's draft, so it fails loudly.
  */
-export async function requireApprovedSnapshot(db: RevisionReader, documentId: number): Promise<PackageSnapshot> {
-  const approved = await latestRevision(db, documentId, ["APPROVED"]);
-  if (!approved) throw new Error(`D5: document ${documentId} has pending N+1 changes but no APPROVED revision`);
-  return approved.snapshot;
+export async function requireOwnerVersion(db: RevisionReader, documentId: number): Promise<PackageSnapshot> {
+  const version = await latestRevision(db, documentId, OWNER_VERSION_KINDS);
+  if (!version) throw new Error(`D5: document ${documentId} has pending N+1 changes but no SENT or APPROVED revision`);
+  return version.snapshot;
 }
 
 /** Point 7 of v2-12: was this goal in any APPROVED revision? Then it is never hard-deleted. */
@@ -150,36 +152,44 @@ export interface PendingTarget {
   hasPendingChanges: boolean;
 }
 
+/** The revision a baseline is written as, by the status N+1 edits in. */
+const BASELINE: Partial<Record<DocumentStatusValue, { kind: RevisionKind; historyStatus: DocumentStatusValue }>> = {
+  DO_WALIDACJI: { kind: "SENT", historyStatus: "DO_WALIDACJI" },
+  ZATWIERDZONY: { kind: "APPROVED", historyStatus: "ZATWIERDZONY" },
+};
+
 /**
  * Call under the document lock before N+1 changes a performance goal (D2, D5). Until this first
- * change the owner of an approved document sees its live rows, so those rows are the version D5 must
- * keep showing. The newest APPROVED revision is that version unless the rows changed since without a
- * status change - a document approved before v2-12 or imported as approved (no revision at all), or
- * an HR correction (HR-07) or a goals import after the approval. Then the live rows are stored as a
- * new APPROVED baseline, credited to whoever approved the document (status history), else the owner
- * (a goals import writes no history). Compared field by field (diffPackage): progress is left out,
- * the owner moves it all year. Then the document is marked as having pending changes.
+ * change the owner sees the live rows, so those rows are the version D5 must keep showing. The
+ * newest SENT / APPROVED revision is that version unless the rows changed since without a status
+ * change - a document sent or approved before v2-12 or imported (no revision at all), or an HR
+ * correction (HR-07) or a goals import after the send / approval. Then the live rows are stored as a
+ * new baseline (SENT in validation, APPROVED on an approved document), credited to whoever moved the
+ * document into its status (status history), else the owner (a goals import writes no history).
+ * Compared field by field (diffPackage): progress is left out, the owner moves it all year. Then the
+ * document is marked as having pending changes.
  */
 export async function beginPendingChanges(tx: PendingWriter, target: PendingTarget): Promise<void> {
   if (target.hasPendingChanges) return;
   const { documentId } = target;
-  if (target.status === "ZATWIERDZONY") {
-    const [approved, live] = await Promise.all([
-      latestRevision(tx, documentId, ["APPROVED"]),
+  const baseline = target.status === null ? undefined : BASELINE[target.status];
+  if (baseline) {
+    const [version, live] = await Promise.all([
+      latestRevision(tx, documentId, OWNER_VERSION_KINDS),
       buildPackageSnapshot(tx, documentId),
     ]);
     const isCurrent =
-      approved !== null &&
-      diffPackage(approved.snapshot.performanceGoals, live.performanceGoals).every((goal) => goal.kind === "UNCHANGED");
+      version !== null &&
+      diffPackage(version.snapshot.performanceGoals, live.performanceGoals).every((goal) => goal.kind === "UNCHANGED");
     if (!isCurrent) {
       // Ordered by id, the insert order under the row lock: a transaction that waited for the lock
       // may carry an earlier transaction timestamp than the one it waited for.
-      const approval = await tx.documentStatusHistory.findFirst({
-        where: { documentId, toStatus: "ZATWIERDZONY" },
+      const entered = await tx.documentStatusHistory.findFirst({
+        where: { documentId, toStatus: baseline.historyStatus },
         orderBy: { id: "desc" },
         select: { authorId: true },
       });
-      await writeRevision(tx, { documentId, kind: "APPROVED", authorId: approval?.authorId ?? target.employeeId }, live);
+      await writeRevision(tx, { documentId, kind: baseline.kind, authorId: entered?.authorId ?? target.employeeId }, live);
     }
   }
   const marked = await tx.gedpDocument.updateMany({ where: { id: documentId }, data: { pendingManagerChanges: true } });

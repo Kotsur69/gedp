@@ -376,6 +376,52 @@
       "FAILED": "Nie udało się zapisać. Spróbuj ponownie."
     }
   },
+  "goalChanges": {
+    "badge": {
+      "ADDED": "Nowy",
+      "CHANGED": "Zmieniony",
+      "CANCELLED": "Anulowany",
+      "REMOVED": "Usunięty"
+    },
+    "showChanges": "Pokaż zmiany ({count})",
+    "before": "Było:",
+    "after": "Jest:",
+    "empty": "(puste)",
+    "unknownType": "nieznany typ",
+    "fields": {
+      "title": "Tytuł",
+      "description": "Opis celu",
+      "measures": "Dokument kontrolny",
+      "startDate": "Od",
+      "dueDate": "Do",
+      "targetTypeId": "Typ celu",
+      "target": "Cel",
+      "weight": "Waga",
+      "state": "Status celu"
+    },
+    "summary": {
+      "added": "{count, plural, one {# nowy cel} few {# nowe cele} many {# nowych celów} other {# nowego celu}}",
+      "changed": "{count, plural, one {# zmieniony} few {# zmienione} many {# zmienionych} other {# zmienionego}}",
+      "cancelled": "{count, plural, one {# anulowany} few {# anulowane} many {# anulowanych} other {# anulowanego}}",
+      "removed": "{count, plural, one {# usunięty} few {# usunięte} many {# usuniętych} other {# usuniętego}}",
+      "none": "bez zmian"
+    },
+    "owner": {
+      "title": "Zmiany przełożonego",
+      "text": "W porównaniu z wersją wysłaną {date}: {summary}. Szczegóły są przy celach poniżej."
+    },
+    "validatorPending": {
+      "title": "Twoje zmiany – jeszcze niewysłane",
+      "text": "W porównaniu z wersją pracownika z {date}: {summary}. Pracownik zobaczy je dopiero po kliknięciu „Wyślij zmiany do pracownika”."
+    },
+    "validatorOwnerChanges": {
+      "title": "Zmiany pracownika",
+      "text": "Od przekazania celów pracownikowi {date}: {summary}."
+    },
+    "validatorOwnerUnchanged": "Pracownik wysłał cele ponownie bez zmian względem wersji przekazanej mu {date}.",
+    "removed": "Usunięte cele: {titles}",
+    "weightHint": "Suma wag w planie: {weight}%. Pracownik musi doprowadzić ją do 100% przed ponownym wysłaniem celów."
+  },
   "goalControls": {
     "chooseDate": "Wybierz datę",
     "openCalendar": "Otwórz kalendarz",
@@ -551,7 +597,17 @@
       "VALIDATION_REQUIRED": "Ten dokument ma walidatora, więc trzeba go wysłać do walidacji. Strona pokazuje teraz aktualny stan.",
       "PENDING_MANAGER_CHANGES": "Cele zostały zmienione, a zmiany nie trafiły jeszcze do pracownika. Wyślij je pracownikowi – zatwierdzić można dopiero cele, które pracownik wyśle ponownie. Strona pokazuje teraz aktualny stan.",
       "NO_PENDING_CHANGES": "Nie ma zmian do wysłania pracownikowi. Strona pokazuje teraz aktualny stan."
-    }
+    },
+    "sendToEmployee": "Wyślij zmiany do pracownika",
+    "sendToEmployeeConfirm": "Wysłać pracownikowi zmiany: {summary}? Pracownik je przejrzy i wyśle cele ponownie do zatwierdzenia.",
+    "sendToEmployeeConfirmGeneric": "Wysłać pracownikowi zmiany? Pracownik je przejrzy i wyśle cele ponownie do zatwierdzenia.",
+    "sendToEmployeeComment": "Komentarz dla pracownika (opcjonalnie)",
+    "sendToEmployeeSubmit": "Wyślij zmiany",
+    "approveBlocked": "Zatwierdzenie jest niedostępne: cele mają zmiany, które nie trafiły jeszcze do pracownika. Wyślij je pracownikowi – cele zatwierdzisz, gdy pracownik wyśle je ponownie.",
+    "validatorPendingIntro": "Cele mają niewysłane zmiany. Wyślij je pracownikowi albo zwróć dokument do poprawy z komentarzem – zmiany trafią wtedy do pracownika razem ze zwrotem.",
+    "validatorApprovedPendingIntro": "Zatwierdzone cele mają niewysłane zmiany. Pracownik widzi zatwierdzoną wersję, dopóki nie wyślesz mu zmian.",
+    "changedNotice": "Przełożony zmienił Twoje cele. Zmiany są oznaczone przy celach poniżej. Możesz je jeszcze poprawić albo od razu wysłać cele ponownie do zatwierdzenia (suma wag musi wynosić 100%).",
+    "changedNoticeClose": "Twoje cele zostały zmienione. Zmiany są oznaczone przy celach poniżej. Możesz je jeszcze poprawić albo od razu zamknąć dokument ponownie (suma wag musi wynosić 100%)."
   },
   "team": {
     "title": "Mój zespół",
@@ -593,7 +649,7 @@
     "modeValidate": "Tryb walidacji",
     "modeReadOnly": "Podgląd – tylko do odczytu",
     "editGoal": "Zmień cel: {title}",
-    "validatorEditNotice": "Jako walidator możesz zmienić cele wydajnościowe i rozwojowe pracownika. Zmieniony cel dostaje znacznik „Zmieniony przez N+1”, a poprzednia i nowa wartość trafiają do dziennika audytu."
+    "validatorEditNotice": "Jako walidator możesz dodawać, zmieniać i anulować cele wydajnościowe pracownika oraz zmieniać jego cele rozwojowe. Zmiany celów wydajnościowych zbierają się, dopóki nie klikniesz „Wyślij zmiany do pracownika” – do tego czasu pracownik ich nie widzi. Zmiany celów rozwojowych obowiązują od razu. Zmieniony cel dostaje znacznik „Zmieniony przez N+1”, a poprzednia i nowa wartość trafiają do dziennika audytu."
   },
   "admin": {
     "title": "Panel administratora",

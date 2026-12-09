@@ -12,6 +12,7 @@ import { getSelectedCycle } from "@/server/cycles";
 import { db } from "@/server/db";
 import { loadDevelopmentGoalContext, loadDevelopmentGoals } from "@/server/development-goals";
 import { getVisibleTabs } from "@/server/navigation";
+import { loadPackageDiff } from "@/server/package-diff";
 import { countCopyableGoals } from "@/server/performance-goal-copy";
 import { loadGoalFormContext, loadPerformanceGoals } from "@/server/performance-goals";
 import { loadDocumentWorkflow } from "@/server/workflow";
@@ -86,7 +87,7 @@ async function GoalCentre() {
   const document = await ensureOwnDocument(db(), viewer, cycle);
   // One round of reads for the whole page; only the Part 2 form context waits for the goals, since
   // it keeps the target types they use even when HR has deactivated them.
-  const [part1, part2, part3, workflow, developmentContext, copyable] = await Promise.all([
+  const [part1, part2, part3, workflow, developmentContext, copyable, diff] = await Promise.all([
     document
       ? loadGroupGoals(db(), viewer, document.id, cycle.status)
       : loadGroupGoalTemplates(db(), cycle.id).then((goals) => ({
@@ -100,6 +101,8 @@ async function GoalCentre() {
     document ? loadDocumentWorkflow(db(), viewer, document.id, cycle.status) : null,
     loadDevelopmentGoalContext(db(), cycle),
     countCopyableGoals(db(), viewer, cycle.year),
+    // v2-13: only once N+1 has sent changes (ZMIENIONY_PRZEZ_N1); never a trace of an unsent draft (D5).
+    document ? loadPackageDiff(db(), viewer, document.id) : null,
   ]);
   const usedTypeIds = (part2?.goals ?? []).flatMap((goal) => (goal.targetTypeId === null ? [] : [goal.targetTypeId]));
   const performanceContext = await loadGoalFormContext(db(), cycle.year, usedTypeIds);
@@ -218,6 +221,7 @@ async function GoalCentre() {
         wasSent={part3?.wasSent ?? false}
         copyable={copyable}
         isReadOnly={isReadOnly}
+        diff={diff}
       />
 
       <DevelopmentSection part3={part3} context={developmentContext} isReadOnly={isReadOnly} />

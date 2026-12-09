@@ -5,15 +5,19 @@ import {
   type PerformanceGoalContext,
   type PerformanceGoalCounters,
 } from "@/domain/performance-goal";
+import type { PackageDiffView } from "@/server/package-diff";
 import type { CopyableGoals } from "@/server/performance-goal-copy";
 import type { PerformanceGoalsForDocument, PerformanceGoalView } from "@/server/performance-goals";
 import { CounterRings, HelpLink, Notice, Panel, SectionChips, type CounterItem } from "../goal-centre-ui";
+import { PackageDiffBanner } from "./goal-change";
 import type { PerformanceGoalItem } from "./goal-format";
 import { PerformanceGoalList } from "./performance-goal-list";
 
 // Goal Centre, Part 2: performance goals (G2-01..09, G2-20..22, G2-27), shown on /goal-centre since
 // v2-08 (M5): counters as rings, the cards, "+" and "kopiuj"; a goal opens in the drawer. The page
 // loads the data once; /goal-centre/performance redirects to this section's anchor (next.config.ts).
+// v2-13: after N+1 sent changes (ZMIENIONY_PRZEZ_N1) a banner counts them and every card shows its
+// New / Changed / Cancelled badge with "old -> new" against the version the owner last sent.
 
 /** Anchor of this section: /goal-centre#performance-goals. */
 export const PERFORMANCE_SECTION_ID = "performance-goals";
@@ -26,16 +30,18 @@ type PerformanceSectionProps = {
   wasSent: boolean;
   copyable: CopyableGoals;
   isReadOnly: boolean;
+  /** v2-13: what N+1 changed against the owner's last sent version; null when nothing is to show. */
+  diff: PackageDiffView | null;
 };
 
-export async function PerformanceSection({ part2, context, wasSent, copyable, isReadOnly }: PerformanceSectionProps) {
+export async function PerformanceSection({ part2, context, wasSent, copyable, isReadOnly, diff }: PerformanceSectionProps) {
   const t = await getTranslations();
   const counters = part2?.counters ?? performanceGoalCounters([]);
   const isSent = part2 !== null && !isReadOnly && !part2.canChange;
 
   // The client part gets only the messages it renders.
-  const { performanceGoals, goalControls, goalCentre, glossary, common, workflow } = await getMessages();
-  const clientMessages = { performanceGoals, goalControls, goalCentre, glossary, common, workflow };
+  const { performanceGoals, goalChanges, goalControls, goalCentre, glossary, common, workflow } = await getMessages();
+  const clientMessages = { performanceGoals, goalChanges, goalControls, goalCentre, glossary, common, workflow };
 
   return (
     <Panel id={PERFORMANCE_SECTION_ID} labelledBy={TITLE_ID}>
@@ -87,6 +93,7 @@ export async function PerformanceSection({ part2, context, wasSent, copyable, is
 
       {isSent && <Notice>{t("performanceGoals.documentSent")}</Notice>}
       {part2?.canChange && wasSent && <Notice>{t("performanceGoals.sentNotice")}</Notice>}
+      {diff && <PackageDiffBanner {...diff} />}
 
       <div className="mt-8">
         <NextIntlClientProvider messages={clientMessages}>
@@ -99,6 +106,7 @@ export async function PerformanceSection({ part2, context, wasSent, copyable, is
             wasSent={wasSent}
             canUpdateProgress={part2?.canUpdateProgress ?? false}
             copyable={copyable}
+            changes={diff?.goals ?? []}
           />
         </NextIntlClientProvider>
       </div>

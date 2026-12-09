@@ -2,10 +2,10 @@ import "server-only";
 import { z } from "zod";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { moveToYear, parseIsoDate, toIsoDate } from "@/domain/calendar-date";
-import { ownerSeesApprovedVersion } from "@/domain/document-status";
+import { ownerSeesVersionBeforeChanges } from "@/domain/document-status";
 import { DEFAULT_TARGET_TYPE_CODE } from "@/domain/performance-goal";
 import { writeAudit } from "@/server/audit";
-import { requireApprovedSnapshot } from "@/server/document-revisions";
+import { requireOwnerVersion } from "@/server/document-revisions";
 import { fromIsoDate, lockOwnGoalDocument, toIsoDate as dbDateToIso } from "@/server/goal-document";
 import {
   auditRecord,
@@ -31,8 +31,8 @@ import type { Viewer } from "@/server/permissions";
 // - due date: same day and month in the new year (29 Feb -> 28 Feb), so it lies inside the cycle.
 // Cancelled goals are not copied. Copying twice creates the goals twice: the window says how many
 // goals will be added before the person confirms.
-// D5 (v2-12): the copy takes the goals the person sees. If last year's document is approved and N+1
-// left unsent changes in it (e.g. the cycle closed meanwhile), that is its last APPROVED revision.
+// D5 (v2-12, v2-13): the copy takes the goals the person sees. If N+1 left unsent changes in last
+// year's document (e.g. the cycle closed meanwhile), that is its last SENT / APPROVED revision.
 
 const MAX_INT4 = 2_147_483_647;
 export const copyGoalsInputSchema = z.object({ documentId: z.number().int().min(1).max(MAX_INT4) }).strict();
@@ -58,9 +58,9 @@ async function previousYearSources(db: SourceReader, employeeId: number, cycleYe
     select: { id: true, status: true, pendingManagerChanges: true },
   });
   if (!previous) return [];
-  if (ownerSeesApprovedVersion(previous.status, previous.pendingManagerChanges)) {
-    const approved = await requireApprovedSnapshot(db, previous.id);
-    return approved.performanceGoals
+  if (ownerSeesVersionBeforeChanges(previous.status, previous.pendingManagerChanges)) {
+    const version = await requireOwnerVersion(db, previous.id);
+    return version.performanceGoals
       .filter((goal) => goal.state !== "ANULOWANY")
       .map((goal) => ({
         title: goal.title,

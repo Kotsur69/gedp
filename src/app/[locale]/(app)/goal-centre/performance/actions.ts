@@ -7,7 +7,9 @@ import { db } from "@/server/db";
 import { copyPerformanceGoalsFromPreviousYear } from "@/server/performance-goal-copy";
 import {
   cancelPerformanceGoal,
+  cancelPerformanceGoalAsValidator,
   createPerformanceGoal,
+  createPerformanceGoalAsValidator,
   deletePerformanceGoal,
   PerformanceGoalError,
   updatePerformanceGoal,
@@ -93,6 +95,18 @@ export async function updatePerformanceGoalAction(input: unknown): Promise<Perfo
 export async function updatePerformanceGoalAsValidatorAction(input: unknown): Promise<PerformanceGoalActionResult> {
   const viewer = await requireEmployee();
   return run("validator update", () => updatePerformanceGoalAsValidator(db(), viewer, input));
+}
+
+/** v2-12 / v2-13: N+1 adds a goal to a document in validation or approved (a pending change, AUTO like the owner). */
+export async function createPerformanceGoalAsValidatorAction(input: unknown): Promise<PerformanceGoalActionResult> {
+  const viewer = await requireEmployee();
+  return runSave("validator create", () => createPerformanceGoalAsValidator(db(), viewer, input));
+}
+
+/** v2-12 / v2-13: N+1 cancels a goal of a document in validation or approved (a pending change). */
+export async function cancelPerformanceGoalAsValidatorAction(input: unknown): Promise<PerformanceGoalActionResult> {
+  const viewer = await requireEmployee();
+  return run("validator cancel", () => cancelPerformanceGoalAsValidator(db(), viewer, input));
 }
 
 /** HR-07: HR corrects a goal of any document, with a required reason (HR panel). */

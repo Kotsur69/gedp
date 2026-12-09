@@ -354,7 +354,7 @@ test.describe("[WF] document workflow for the four roles", () => {
     expect(await documentStatus(doc.documentId)).toBe("ZATWIERDZONY");
   });
 
-  test("3) N+1 edits a goal during validation and it is marked 'Zmieniony przez N+1'", async ({ signInAs }) => {
+  test("3) N+1 edits a goal during validation: marked 'Zmieniony przez N+1', unseen by the employee until sent", async ({ signInAs }) => {
     const team = await teamFor("validatorEdit");
     const doc = await prepareCompleteDocument(team, "DO_WALIDACJI", "3");
     const changedDescription = "Zmiana N+1: przezbrojenie poniżej 25 minut na linii 1.";
@@ -372,14 +372,17 @@ test.describe("[WF] document workflow for the four roles", () => {
     await expect(part2.getByText("Zmieniony przez N+1", { exact: true })).toBeVisible();
     await expect(part2.getByText("Zmienione przez N+1: 1")).toBeVisible();
 
-    // The employee sees the marker on the goal and in the Part 2 counters.
+    // D5 (v2-13): until N+1 sends the change, the employee still sees the version they sent - no
+    // marker, no count, the old description. The send itself is covered by workflow-v2.spec.ts.
     const employee = await signInAs(team.employee);
     await employee.goto("/goal-centre");
     const card = employee.getByRole("article").filter({ hasText: doc.performanceGoalTitle });
-    await expect(card.getByText("Zmieniony przez N+1", { exact: true })).toBeVisible();
-    await expect(employee.getByRole("region", { name: "Cele wydajnościowe" }).getByText("Zmienione przez N+1: 1")).toBeVisible();
+    await expect(card.getByText("Zmieniony przez N+1", { exact: true })).toHaveCount(0);
+    await expect(employee.getByRole("region", { name: "Cele wydajnościowe" }).getByText("Zmienione przez N+1: 0")).toBeVisible();
     await card.getByRole("button", { name: `Otwórz cel: ${doc.performanceGoalTitle}` }).click();
-    await expect(employee.getByRole("dialog", { name: doc.performanceGoalTitle })).toContainText(changedDescription);
+    const goalWindow = employee.getByRole("dialog", { name: doc.performanceGoalTitle });
+    await expect(goalWindow).toContainText(doc.performanceGoalDescription);
+    await expect(goalWindow).not.toContainText(changedDescription);
   });
 
   test("4) a peer cannot open another person's document by changing the ID in the URL", async ({ signInAs }) => {

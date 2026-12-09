@@ -10,7 +10,7 @@ import {
   isDocumentStatus,
   isRevertAllowed,
   keepsPendingChangesAfterRevert,
-  ownerSeesApprovedVersion,
+  ownerSeesVersionBeforeChanges,
   PACKAGE_EDITABLE_STATUSES,
   pendingChangesAllow,
   revertTargets,
@@ -208,9 +208,12 @@ describe("edit locks per part (WF-02, WF-05, Q-13; O1 of 9.12.2026)", () => {
     }
   });
 
-  it("[D5] the owner sees the approved version only while N+1 has unsent changes to an approved document", () => {
-    expect(DOCUMENT_STATUSES.filter((status) => ownerSeesApprovedVersion(status, true))).toEqual(["ZATWIERDZONY"]);
-    expect(DOCUMENT_STATUSES.filter((status) => ownerSeesApprovedVersion(status, false))).toEqual([]);
+  it("[D5] the owner sees their last sent / approved version while N+1 has unsent changes (v2-13: in validation too)", () => {
+    expect(DOCUMENT_STATUSES.filter((status) => ownerSeesVersionBeforeChanges(status, true))).toEqual([
+      "DO_WALIDACJI",
+      "ZATWIERDZONY",
+    ]);
+    expect(DOCUMENT_STATUSES.filter((status) => ownerSeesVersionBeforeChanges(status, false))).toEqual([]);
   });
 
   it("derives the owner's editable package statuses from the same table", () => {

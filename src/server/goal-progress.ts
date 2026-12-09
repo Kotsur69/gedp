@@ -2,9 +2,9 @@ import "server-only";
 import { z } from "zod";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { GOAL_PROGRESS_VALUES, progressFromPercent, progressToPercent, type GoalProgress } from "@/domain/performance-goal";
-import { ownerSeesApprovedVersion, type GoalEditScope } from "@/domain/document-status";
+import { ownerSeesVersionBeforeChanges, type GoalEditScope } from "@/domain/document-status";
 import { writeAudit } from "@/server/audit";
-import { requireApprovedSnapshot } from "@/server/document-revisions";
+import { requireOwnerVersion } from "@/server/document-revisions";
 import { lockOwnGoalDocument, type GoalPart, type LockedGoalDocument } from "@/server/goal-document";
 import { NotFoundError, type Viewer } from "@/server/permissions";
 import { dbIdSchema, parseWorkflowInput, WorkflowError } from "@/server/workflow";
@@ -14,8 +14,8 @@ import { dbIdSchema, parseWorkflowInput, WorkflowError } from "@/server/workflow
 // writers refuse an approved package (goal-document.ts editScope), so this is the only write left
 // open. Development goals (outside the package since O1, 9.12.2026) are fully editable anyway; their
 // progress may move here too whenever the cycle is open.
-// D5 (v2-12): while N+1 has unsent changes to an approved document, the owner sees the last APPROVED
-// revision; "in the plan" is then judged on that version (a goal N+1 added does not exist for the
+// D5 (v2-12, v2-13): while N+1 has unsent changes, the owner sees their last sent / approved revision
+// (performance progress only moves on an approved document, so here: the APPROVED one); "in the plan" is then judged on that version (a goal N+1 added does not exist for the
 // owner yet), and the progress is written to the live row, so N+1's later send loses none of it.
 // Same transaction shape as every goal write: lock the document, owner only, re-read the goal
 // under the lock, write, audit.
@@ -65,7 +65,7 @@ async function writeProgress(tx: Tx, part: GoalPart, goalId: number, percent: nu
 }
 
 /**
- * The goal's state as its owner sees it: the approved version under D5, the live row otherwise;
+ * The goal's state as its owner sees it: the owner's version under D5, the live row otherwise;
  * null when the goal is not in the owner's view (N+1 added it and has not sent it yet).
  */
 async function ownerViewState(
@@ -76,9 +76,9 @@ async function ownerViewState(
   goalId: number,
 ): Promise<string | null> {
   if (part !== "PERFORMANCE" || document.status === null) return row.state;
-  if (!ownerSeesApprovedVersion(document.status, document.hasPendingChanges)) return row.state;
-  const approved = await requireApprovedSnapshot(tx, document.documentId);
-  return approved.performanceGoals.find((goal) => goal.id === goalId)?.state ?? null;
+  if (!ownerSeesVersionBeforeChanges(document.status, document.hasPendingChanges)) return row.state;
+  const version = await requireOwnerVersion(tx, document.documentId);
+  return version.performanceGoals.find((goal) => goal.id === goalId)?.state ?? null;
 }
 
 export interface GoalProgressResult {

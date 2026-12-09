@@ -36,8 +36,8 @@ import {
   type LockedGoalDocument,
   type ValidatorLockedGoalDocument,
 } from "@/server/goal-document";
-import { ownerSeesApprovedVersion } from "@/domain/document-status";
-import { beginPendingChanges, requireApprovedSnapshot, wasGoalEverApproved } from "@/server/document-revisions";
+import { ownerSeesVersionBeforeChanges } from "@/domain/document-status";
+import { beginPendingChanges, requireOwnerVersion, wasGoalEverApproved } from "@/server/document-revisions";
 import {
   auditRecord,
   goalSelect,
@@ -77,7 +77,7 @@ import { ForbiddenError, NotFoundError, type Viewer } from "@/server/permissions
 // marked as having pending changes (document-revisions.ts beginPendingChanges, D2): N+1 can no longer
 // approve it and sends the changes to the owner instead. O2: N+1's edits need no 100% weight total.
 // The flag stays after approve / return, so the employee sees which goals N+1 changed.
-// D5: while an approved document has pending changes, its owner reads the last APPROVED revision.
+// D5: while a document has pending changes, its owner reads their last SENT / APPROVED revision.
 //
 // HR-07 (correctPerformanceGoalAsHr): an active HR admin corrects the content of any goal of any
 // document (any status, any cycle) with a required reason, kept in the audit row. Same content-only
@@ -231,16 +231,16 @@ const lockOwnPackage = (tx: Tx, viewer: Viewer, documentId: number) =>
   lockOwnGoalDocument(tx, viewer, documentId, "PERFORMANCE");
 
 /**
- * The owner's goal lock (update, delete, cancel). D5: while N+1 has unsent changes to an approved
- * document, a goal missing from the approved version does not exist for the owner. It is reported as
+ * The owner's goal lock (update, delete, cancel). D5: while N+1 has unsent changes, a goal missing
+ * from the owner's version (last sent / approved) does not exist for the owner. It is reported as
  * not found BEFORE the editability check, so its id cannot be told apart from another document's
  * goal (a NOT_EDITABLE answer would reveal that N+1 added it).
  */
 async function lockEditableGoal(tx: Tx, viewer: Viewer, goalId: number): Promise<{ document: LockedGoalDocument; row: GoalRow }> {
   const { document, row } = await lockGoal(tx, viewer, goalId, lockOwnPackage);
-  if (document.status !== null && ownerSeesApprovedVersion(document.status, document.hasPendingChanges)) {
-    const approved = await requireApprovedSnapshot(tx, document.documentId);
-    if (!approved.performanceGoals.some((goal) => goal.id === goalId)) throw new NotFoundError(`performance goal ${goalId}`);
+  if (document.status !== null && ownerSeesVersionBeforeChanges(document.status, document.hasPendingChanges)) {
+    const version = await requireOwnerVersion(tx, document.documentId);
+    if (!version.performanceGoals.some((goal) => goal.id === goalId)) throw new NotFoundError(`performance goal ${goalId}`);
   }
   if (!document.isEditable) throw new PerformanceGoalError("NOT_EDITABLE");
   return { document, row };

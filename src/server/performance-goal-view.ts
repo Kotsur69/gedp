@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import type { CycleStatus, DocumentStatus } from "@/generated/prisma/enums";
 import type { PackageGoalSnapshot } from "@/domain/document-revision";
-import { editScope, ownerSeesApprovedVersion } from "@/domain/document-status";
+import { editScope, ownerSeesVersionBeforeChanges } from "@/domain/document-status";
 import {
   DEFAULT_TARGET_TYPE_CODE,
   performanceGoalCounters,
@@ -12,7 +12,7 @@ import {
   type PerformanceGoalCounters,
   type PerformanceGoalState,
 } from "@/domain/performance-goal";
-import { requireApprovedSnapshot } from "@/server/document-revisions";
+import { requireOwnerVersion } from "@/server/document-revisions";
 import { toIsoDate } from "@/server/goal-document";
 import { requireDocumentPermission, type Viewer } from "@/server/permissions";
 
@@ -20,8 +20,9 @@ import { requireDocumentPermission, type Viewer } from "@/server/permissions";
 // keeps the writers and re-exports this module): the view a page renders, the row it is built from,
 // the audited fields, and the owner's read path.
 //
-// D5 (plan v2, card v2-12): while N+1 has unsent changes to an APPROVED document, its owner is shown
-// the last APPROVED revision with the live progress laid over it; N+1, N+2 and HR read the live rows.
+// D5 (plan v2, cards v2-12 / v2-13): while N+1 has unsent changes, the owner is shown their version -
+// the newest SENT / APPROVED revision - with the live progress laid over it; N+1, N+2 and HR read the
+// live rows.
 
 export interface PerformanceGoalView {
   id: number;
@@ -129,7 +130,7 @@ export interface PerformanceGoalsForDocument {
 }
 
 /** A goal of an APPROVED revision, shown to the owner under D5 with its live progress. */
-function approvedGoalView(documentId: number, goal: PackageGoalSnapshot, liveProgress: GoalProgress | undefined): PerformanceGoalView {
+function snapshotGoalView(documentId: number, goal: PackageGoalSnapshot, liveProgress: GoalProgress | undefined): PerformanceGoalView {
   return {
     id: goal.id,
     documentId,
@@ -149,15 +150,15 @@ function approvedGoalView(documentId: number, goal: PackageGoalSnapshot, livePro
   };
 }
 
-/** D5: the last approved version of the package, with the live progress of each goal. */
-async function approvedVersionGoals(
+/** D5: the owner's version of the package (last sent / approved), with the live progress of each goal. */
+async function ownerVersionGoals(
   db: Pick<PrismaClient, "documentRevision">,
   documentId: number,
   live: readonly PerformanceGoalView[],
 ): Promise<PerformanceGoalView[]> {
-  const approved = await requireApprovedSnapshot(db, documentId);
+  const version = await requireOwnerVersion(db, documentId);
   const liveProgress = new Map(live.map((goal) => [goal.id, goal.progress]));
-  return approved.performanceGoals.map((goal) => approvedGoalView(documentId, goal, liveProgress.get(goal.id)));
+  return version.performanceGoals.map((goal) => snapshotGoalView(documentId, goal, liveProgress.get(goal.id)));
 }
 
 /** Performance goals of a document the viewer may see (NotFoundError otherwise). */
@@ -172,14 +173,14 @@ export async function loadPerformanceGoals(
   const rows = await db.performanceGoal.findMany({ where: { documentId }, select: goalSelect, orderBy: { id: "asc" } });
   const live = rows.map(toView);
   // The owner's status and pending mark are read AFTER the rows: if N+1's first change commits in
-  // between, the rows may hold it, but the mark then says so too and the approved version is shown.
+  // between, the rows may hold it, but the mark then says so too and the owner's version is shown.
   const state = isOwner
     ? await db.gedpDocument.findUniqueOrThrow({ where: { id: documentId }, select: { status: true, pendingManagerChanges: true } })
     : access;
   // N+1, N+2 and HR always read the live rows; only the owner is shielded from an unsent draft.
   const goals =
-    isOwner && ownerSeesApprovedVersion(state.status, state.pendingManagerChanges)
-      ? await approvedVersionGoals(db, documentId, live)
+    isOwner && ownerSeesVersionBeforeChanges(state.status, state.pendingManagerChanges)
+      ? await ownerVersionGoals(db, documentId, live)
       : live;
   const scope = editScope("PERFORMANCE", state.status, cycleStatus === "OTWARTY");
   return {

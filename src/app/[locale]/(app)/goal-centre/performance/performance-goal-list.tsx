@@ -4,10 +4,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { GoalProgressSelect } from "@/components/goals/goal-progress-select";
 import { CopyIcon, PencilIcon, PlusIcon, TrashIcon } from "@/components/shell/icons";
+import type { ChangedGoal } from "@/domain/document-revision";
 import { countInPlan, isPlanFull, type PerformanceGoalContext } from "@/domain/performance-goal";
 import type { Locale } from "@/i18n/config";
 import { StateBadges } from "../development/goal-summary";
 import { CopyGoalsDialog } from "./copy-goals-dialog";
+import { GoalChangeBadge, GoalChangeDetails } from "./goal-change";
 import {
   displayTarget,
   findTargetType,
@@ -22,7 +24,8 @@ import { PerformanceGoalDialog, type DialogTarget } from "./performance-goal-dia
 // Part 2 list (G2-01, G2-02, G2-06, G2-08, G2-09, G2-27): empty at first except for the "+" and
 // "kopiuj" icons; one card per goal, three per row (title, target, due date, weight, progress
 // bar, edit and delete); the two icons stay under the cards on the left. Delete exists only before
-// the document is sent; afterwards the goal window offers "Anuluj cel".
+// the document is sent; afterwards the goal window offers "Anuluj cel". v2-13: after N+1 sent changes,
+// a card carries its change badge and "Pokaż zmiany" (old -> new per field).
 
 type ListProps = {
   /** Heading of the section around the list (tabIndex -1): focus goes there when its opener is gone. */
@@ -36,9 +39,13 @@ type ListProps = {
   /** WF-05: approved document - goals in the plan get a progress select, nothing else changes. */
   canUpdateProgress: boolean;
   copyable: { previousYear: number; count: number };
+  /** v2-13: goals that differ from the owner's last sent version (empty when no diff is shown). */
+  changes: readonly ChangedGoal[];
 };
 
-export function PerformanceGoalList({ headingId, goals, context, documentId, canChange, wasSent, canUpdateProgress, copyable }: ListProps) {
+export function PerformanceGoalList(props: ListProps) {
+  const { headingId, goals, context, documentId, canChange, wasSent, canUpdateProgress, copyable, changes } = props;
+  const changeOf = new Map(changes.map((change) => [change.goalId, change]));
   const t = useTranslations("performanceGoals");
   const [target, setTarget] = useState<DialogTarget | null>(null);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
@@ -86,6 +93,7 @@ export function PerformanceGoalList({ headingId, goals, context, documentId, can
                 mayEdit={mayAdd && goal.state !== "ANULOWANY"}
                 mayDelete={mayAdd && !wasSent}
                 mayUpdateProgress={canUpdateProgress && goal.state === "W_PLANIE"}
+                change={changeOf.get(goal.id)}
                 onOpen={(kind) => openDialog({ kind, goalId: goal.id })}
               />
             </li>
@@ -152,10 +160,11 @@ type CardProps = {
   mayEdit: boolean;
   mayDelete: boolean;
   mayUpdateProgress: boolean;
+  change: ChangedGoal | undefined;
   onOpen: (kind: "view" | "edit" | "confirmDelete") => void;
 };
 
-function GoalCard({ goal, context, mayEdit, mayDelete, mayUpdateProgress, onOpen }: CardProps) {
+function GoalCard({ goal, context, mayEdit, mayDelete, mayUpdateProgress, change, onOpen }: CardProps) {
   const t = useTranslations("performanceGoals");
   const tGlossary = useTranslations("glossary");
   const locale = useLocale() as Locale;
@@ -184,6 +193,11 @@ function GoalCard({ goal, context, mayEdit, mayDelete, mayUpdateProgress, onOpen
         </button>
       </h3>
       <StateBadges goal={goal} />
+      {change && (
+        <div className="mt-2">
+          <GoalChangeBadge kind={change.kind} />
+        </div>
+      )}
 
       {/* G2-27 order: target, date range (v2-06), weight. */}
       <dl className="mt-4 space-y-1.5 text-sm">
@@ -197,6 +211,7 @@ function GoalCard({ goal, context, mayEdit, mayDelete, mayUpdateProgress, onOpen
           <span className="font-semibold tabular-nums">{weight}</span>
         </CardRow>
       </dl>
+      {change && <GoalChangeDetails change={change} targetTypes={context.targetTypes} isOnStretchedCard />}
 
       <div className="mt-auto pt-5">
         <p className="text-xs font-semibold text-ink-soft">{t("progressValue", { progress })}</p>

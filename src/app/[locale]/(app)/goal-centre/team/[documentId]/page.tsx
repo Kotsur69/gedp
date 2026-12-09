@@ -10,9 +10,11 @@ import type { Locale } from "@/i18n/config";
 import { requireEmployee } from "@/server/current-employee";
 import { db } from "@/server/db";
 import type { DevelopmentGoalContext } from "@/domain/development-goal";
+import type { PerformanceGoalContext } from "@/domain/performance-goal";
 import { loadDevelopmentGoalContext, loadDevelopmentGoals, type DevelopmentGoalView } from "@/server/development-goals";
 import { loadGroupGoals } from "@/server/group-goals";
 import { requireTab } from "@/server/navigation";
+import { loadPackageDiff } from "@/server/package-diff";
 import { loadGoalFormContext, loadPerformanceGoals, type PerformanceGoalView } from "@/server/performance-goals";
 import { isAccessError, requireDocumentPermission } from "@/server/permissions";
 import { loadDocumentWorkflow } from "@/server/workflow";
@@ -24,7 +26,10 @@ import { DevelopmentGoalEditor, PerformanceGoalEditor } from "./validator-goal-e
 // Validate mode ("Zatwierdź" / "Zwróć do poprawy") only when the permission module says
 // canValidate (live N+1 or WF-09 override); anyone else who may view it (N+2 and above) gets the
 // read-only preview; anyone who may not gets 404, never "forbidden". WF-04: while the document is
-// in validation the validator may also change performance and development goals.
+// in validation the validator may also change performance and development goals. v2-13: N+1 adds,
+// changes and cancels performance goals in DO_WALIDACJI and ZATWIERDZONY as pending changes, sees
+// them against the employee's version (or, after a re-send, what the employee changed), and sends
+// them with "Wyślij zmiany do pracownika" in the status panel.
 
 type Props = { params: Promise<{ documentId: string }> };
 
@@ -66,25 +71,31 @@ async function TeamDocument({ params }: Props) {
       employee: { select: { firstName: true, lastName: true, position: true } },
     },
   });
-  const [workflow, part1, part2, part3, developmentContext] = await Promise.all([
+  const [workflow, part1, part2, part3, developmentContext, diff] = await Promise.all([
     loadDocumentWorkflow(db(), viewer, documentId, cycle.status),
     loadGroupGoals(db(), viewer, documentId, cycle.status),
     loadPerformanceGoals(db(), viewer, documentId, cycle.status),
     loadDevelopmentGoals(db(), viewer, documentId, cycle.status),
     loadDevelopmentGoalContext(db(), cycle),
+    loadPackageDiff(db(), viewer, documentId),
   ]);
+  const canEditPerformance = workflow.canValidatorEditPerformanceGoals;
+  const canEditDevelopment = workflow.canValidatorEditDevelopmentGoals;
+  // Only for the editors and the diff (target type names); the N+2 read-only preview needs neither.
+  // Types the goals already use stay selectable (and nameable in the diff) even if HR deactivated them.
+  const usedTypeIds = part2.goals.flatMap((goal) => (goal.targetTypeId === null ? [] : [goal.targetTypeId]));
+  const performanceContext =
+    canEditPerformance || canEditDevelopment || diff ? await loadGoalFormContext(db(), cycle.year, usedTypeIds) : null;
   const employeeName = `${employee.firstName} ${employee.lastName}`;
   const displayLocale = locale as Locale;
   // v2-12 / O1: performance goals in DO_WALIDACJI and ZATWIERDZONY, development goals in any status.
-  // The full N+1 edit mode (add, cancel, send to employee) is card v2-13.
-  const canEditPerformance = workflow.canValidatorEditPerformanceGoals;
-  const canEditDevelopment = workflow.canValidatorEditDevelopmentGoals;
   const performanceReview = (
     <PerformanceGoalsReview
       goals={part2.goals}
       totalWeight={part2.counters.totalWeightInPlan}
       changedCount={part2.counters.changedByManager}
       canEdit={canEditPerformance}
+      review={{ diff, targetTypes: performanceContext?.targetTypes ?? [], canAdd: canEditPerformance }}
     />
   );
   const developmentReview = (
@@ -124,13 +135,17 @@ async function TeamDocument({ params }: Props) {
         </p>
       </Panel>
 
-      <DocumentStatusPanel workflow={workflow} titleId="team-document-status" />
+      <DocumentStatusPanel
+        workflow={workflow}
+        titleId="team-document-status"
+        pendingChanges={diff?.perspective === "VALIDATOR_PENDING" ? diff.summary : null}
+      />
 
       <GroupGoalsReview goals={part1.goals} locale={displayLocale} />
-      {canEditPerformance || canEditDevelopment ? (
+      {performanceContext && (canEditPerformance || canEditDevelopment) ? (
         <ValidatorEditing
           documentId={documentId}
-          cycleYear={cycle.year}
+          performanceContext={performanceContext}
           part2={part2.goals}
           part3={part3.goals}
           developmentContext={developmentContext}
@@ -149,7 +164,7 @@ async function TeamDocument({ params }: Props) {
 
 type EditingProps = {
   documentId: number;
-  cycleYear: number;
+  performanceContext: PerformanceGoalContext;
   part2: readonly PerformanceGoalView[];
   part3: readonly DevelopmentGoalView[];
   developmentContext: DevelopmentGoalContext;
@@ -159,18 +174,14 @@ type EditingProps = {
 
 /** WF-04: the two goal parts inside their editors, with the messages the goal windows render. */
 async function ValidatorEditing(props: EditingProps) {
-  const { documentId, cycleYear, part2, part3, developmentContext, performanceReview, developmentReview } = props;
-  // Types the goals already use stay selectable even if HR has deactivated them.
-  const usedTypeIds = part2.flatMap((goal) => (goal.targetTypeId === null ? [] : [goal.targetTypeId]));
-  const [performanceContext, messages, t] = await Promise.all([
-    loadGoalFormContext(db(), cycleYear, usedTypeIds),
-    getMessages(),
-    getTranslations("team"),
-  ]);
-  // The client part gets only the messages it renders.
-  const { performanceGoals, developmentGoals, goalControls, goalCentre, glossary, common, workflow, team } = messages;
+  const { documentId, performanceContext, part2, part3, developmentContext, performanceReview, developmentReview } = props;
+  const [messages, t] = await Promise.all([getMessages(), getTranslations("team")]);
+  // The client part gets only the messages it renders (goalChanges: the diff on N+1's rows).
+  const { performanceGoals, goalChanges, developmentGoals, goalControls, goalCentre, glossary, common, workflow, team } =
+    messages;
   const clientMessages = {
     performanceGoals,
+    goalChanges,
     developmentGoals,
     goalControls,
     goalCentre,

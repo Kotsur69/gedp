@@ -1,22 +1,29 @@
 import type { ReactNode } from "react";
 import { getTranslations } from "next-intl/server";
 import type { DevelopmentGoalContext } from "@/domain/development-goal";
+import type { ChangedGoal } from "@/domain/document-revision";
+import type { TargetTypeOption } from "@/domain/performance-goal";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/i18n/format";
 import type { DevelopmentGoalView } from "@/server/development-goals";
 import type { GroupGoalView } from "@/server/group-goals";
+import type { PackageDiffView } from "@/server/package-diff";
 import type { PerformanceGoalView } from "@/server/performance-goals";
 import { catalogName, competencyName, displayDate, PROGRESS_LABEL_KEY } from "../../development/goal-format";
 import { Panel } from "../../goal-centre-ui";
+import { GoalChangeBadge, GoalChangeDetails, PackageDiffBanner } from "../../performance/goal-change";
 import { isUnitCode } from "../../performance/goal-format";
 import { GoalPeriod } from "../../performance/goal-period";
-import { EditGoalButton } from "./validator-goal-editor";
+import { AddPerformanceGoalButton, EditGoalButton } from "./validator-goal-editor";
 
 // Summary of the three parts for the validator (WF-03, WF-22). Server-rendered: the validator
 // decides in the status panel. WF-04: while the document is in validation, `canEdit` adds a pencil
 // to each performance and development goal (validator-goal-editor.tsx); changed goals carry the
 // "Zmieniony przez N+1" marker and each part shows how many N+1 has changed. HR-07: the HR panel
 // renders the same summary with every goal editable and a correction button on the BHP commitment.
+// v2-13 (N+1 only, `review`): the diff banner and a New / Changed / Cancelled badge with "old -> new"
+// per goal, "Dodaj cel wydajnościowy" while N+1 may edit, and the live weight total with a hint when
+// it is not 100% (O2: N+1 may send changes at any total; the employee must reach 100% to re-send).
 
 const ROW = "rounded-2xl border border-line bg-surface p-4 sm:p-5";
 
@@ -111,11 +118,23 @@ type PerformanceProps = {
   changedCount: number;
   /** WF-04: the viewer validates and the document is in validation. */
   canEdit: boolean;
+  /** v2-13, N+1's page only (the HR panel passes none). */
+  review?: {
+    diff: PackageDiffView | null;
+    targetTypes: readonly TargetTypeOption[];
+    /** N+1 may add goals (DO_WALIDACJI / ZATWIERDZONY): the add button and the weight hint. */
+    canAdd: boolean;
+  };
 };
 
-export async function PerformanceGoalsReview({ goals, totalWeight, changedCount, canEdit }: PerformanceProps) {
+/** The full plan: the weight total the employee must reach before re-sending (WF-C4). */
+const FULL_WEIGHT = 100;
+
+export async function PerformanceGoalsReview({ goals, totalWeight, changedCount, canEdit, review }: PerformanceProps) {
   const t = await getTranslations();
   const notSet = t("performanceGoals.notSet");
+  const diff = review?.diff ?? null;
+  const changeOf = new Map<number, ChangedGoal>((diff?.goals ?? []).map((change) => [change.goalId, change]));
   return (
     <Panel labelledBy="review-part2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -129,11 +148,18 @@ export async function PerformanceGoalsReview({ goals, totalWeight, changedCount,
           </p>
         </div>
       </div>
+      {review?.canAdd && totalWeight !== FULL_WEIGHT && (
+        <p className="mt-3 max-w-3xl text-sm leading-relaxed text-ink-soft">
+          {t("goalChanges.weightHint", { weight: totalWeight })}
+        </p>
+      )}
+      {diff && <PackageDiffBanner {...diff} />}
       {goals.length === 0 ? (
         <p className="mt-3 text-ink-soft">{t("team.noGoals")}</p>
       ) : (
         <ul className="mt-4 space-y-3">
           {goals.map((goal) => {
+            const change = changeOf.get(goal.id);
             const code = goal.targetTypeCode;
             const unit = isUnitCode(code) ? ` ${t(`performanceGoals.targetUnits.${code}`)}` : "";
             return (
@@ -141,6 +167,7 @@ export async function PerformanceGoalsReview({ goals, totalWeight, changedCount,
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h3 className="min-w-0 font-semibold break-words text-ink">{goal.title}</h3>
                   <RowBadges>
+                    {change && <GoalChangeBadge kind={change.kind} />}
                     <StateChip isMuted={goal.state !== "W_PLANIE"} text={t(`glossary.goalState.${goal.state}`)} />
                     {goal.changedByManager && <ManagerChangeChip text={t("glossary.changedByManager")} />}
                     {canEdit && goal.state !== "ANULOWANY" && <EditGoalButton goalId={goal.id} title={goal.title} />}
@@ -163,10 +190,16 @@ export async function PerformanceGoalsReview({ goals, totalWeight, changedCount,
                     {t(`glossary.goalProgress.${PROGRESS_LABEL_KEY[goal.progress]}`)}
                   </Fact>
                 </Facts>
+                {change && review && <GoalChangeDetails change={change} targetTypes={review.targetTypes} />}
               </li>
             );
           })}
         </ul>
+      )}
+      {review?.canAdd && (
+        <div className="mt-4">
+          <AddPerformanceGoalButton />
+        </div>
       )}
     </Panel>
   );
