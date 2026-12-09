@@ -105,11 +105,10 @@ const SUBMIT_TEXT = {
 } as const;
 
 export async function DocumentStatusPanel({ workflow, titleId, pendingChanges = null }: Props) {
-  const [t, tRoot, tGlossary, locale, messages] = await Promise.all([
+  const [t, tRoot, tGlossary, messages] = await Promise.all([
     getTranslations("workflow"),
     getTranslations(),
     getTranslations("glossary"),
-    getLocale(),
     getMessages(),
   ]);
   const { status, isOwner, ownerHasValidator, actions, missing, unfinishedDrafts, history } = workflow;
@@ -207,7 +206,7 @@ export async function DocumentStatusPanel({ workflow, titleId, pendingChanges = 
         />
       </NextIntlClientProvider>
 
-      <StatusHistory history={history} t={t} statusLabel={statusLabel} locale={locale as Locale} headingId={`${titleId}-history`} />
+      <StatusHistory history={history} t={t} headingId={`${titleId}-history`} />
     </section>
   );
 }
@@ -215,44 +214,51 @@ export async function DocumentStatusPanel({ workflow, titleId, pendingChanges = 
 type HistoryProps = {
   history: readonly StatusHistoryEntry[];
   t: Translate;
-  statusLabel: (status: DocumentStatus) => string;
-  locale: Locale;
   headingId: string;
 };
 
-/** WF-06: every status change with its author, date and comment, newest first. */
-function StatusHistory({ history, t, statusLabel, locale, headingId }: HistoryProps) {
-  const newestFirst = [...history].reverse();
+/** WF-06 under the status panel: the heading and the list. */
+function StatusHistory({ history, t, headingId }: HistoryProps) {
   return (
     <section aria-labelledby={headingId} className="mt-6 border-t border-line pt-5">
       <h3 id={headingId} className="text-xs font-semibold tracking-wider text-accent uppercase">
         {t("statusHistory")}
       </h3>
-      {newestFirst.length === 0 ? (
-        <p className="mt-3 text-sm text-ink-soft">{t("historyEmpty")}</p>
-      ) : (
-        <ol className="mt-3 space-y-4">
-          {newestFirst.map((entry) => (
-            <li key={entry.id} className="relative border-l-2 border-line-strong pl-4">
-              <span aria-hidden="true" className="absolute top-1.5 -left-[5px] size-2 rounded-full bg-accent" />
-              <p className="font-semibold text-ink">
-                {entry.fromStatus === null
-                  ? t("created")
-                  : t("transition", { from: statusLabel(entry.fromStatus), to: statusLabel(entry.toStatus) })}
-              </p>
-              <p className="mt-0.5 text-sm text-ink-soft">
-                {t("changedBy", { name: entry.authorName })} ·{" "}
-                <span className="tabular-nums">{t("changedOn", { date: formatDate(entry.createdAt, locale) })}</span>
-              </p>
-              {entry.comment && (
-                <p className="mt-1.5 max-w-3xl text-sm leading-relaxed whitespace-pre-line text-ink">
-                  <span className="font-semibold">{t("comment")}:</span> {entry.comment}
-                </p>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
+      <StatusHistoryList history={history} />
     </section>
+  );
+}
+
+/**
+ * WF-06: every status change with its author, date and comment, newest first. Shared by the status
+ * panel and the v2-18 document page, which gives it its own heading.
+ */
+export async function StatusHistoryList({ history }: { history: readonly StatusHistoryEntry[] }) {
+  const [t, tGlossary, locale] = await Promise.all([getTranslations("workflow"), getTranslations("glossary"), getLocale()]);
+  const statusLabel = (value: DocumentStatus) => tGlossary(`documentStatus.${value}`);
+  const newestFirst = [...history].reverse();
+  if (newestFirst.length === 0) return <p className="mt-3 text-sm text-ink-soft">{t("historyEmpty")}</p>;
+  return (
+    <ol className="mt-3 space-y-4">
+      {newestFirst.map((entry) => (
+        <li key={entry.id} className="relative border-l-2 border-line-strong pl-4 break-inside-avoid">
+          <span aria-hidden="true" className="history-dot absolute top-1.5 -left-[5px] size-2 rounded-full bg-accent" />
+          <p className="font-semibold text-ink">
+            {entry.fromStatus === null
+              ? t("created")
+              : t("transition", { from: statusLabel(entry.fromStatus), to: statusLabel(entry.toStatus) })}
+          </p>
+          <p className="mt-0.5 text-sm text-ink-soft">
+            {t("changedBy", { name: entry.authorName })} ·{" "}
+            <span className="tabular-nums">{t("changedOn", { date: formatDate(entry.createdAt, locale as Locale) })}</span>
+          </p>
+          {entry.comment && (
+            <p className="mt-1.5 max-w-3xl text-sm leading-relaxed whitespace-pre-line text-ink">
+              <span className="font-semibold">{t("comment")}:</span> {entry.comment}
+            </p>
+          )}
+        </li>
+      ))}
+    </ol>
   );
 }

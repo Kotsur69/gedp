@@ -128,18 +128,28 @@ function RowAction({ member, t }: { member: TeamMember; t: Translate }) {
   const isValidation = member.canValidate && member.document.status === "DO_WALIDACJI";
   const label = isValidation ? t("team.validateDocument") : t("team.openDocument");
   return (
-    <Link
-      href={`${TEAM_PATH}/${member.document.id}`}
-      aria-label={`${label}: ${member.name}`}
-      className={`group inline-flex min-h-11 items-center gap-1.5 rounded-xl px-4 text-sm font-semibold whitespace-nowrap transition-[opacity,color,border-color] duration-200 motion-reduce:transition-none ${FOCUS_RING} ${
-        isValidation
-          ? "bg-(image:--am-gradient) text-on-brand hover:opacity-90"
-          : "border border-line-strong bg-surface text-ink hover:border-accent/60 hover:text-accent"
-      }`}
-    >
-      {label}
-      <ChevronRightIcon className="size-4 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none" />
-    </Link>
+    <div className="flex flex-col items-end gap-1">
+      <Link
+        href={`${TEAM_PATH}/${member.document.id}`}
+        aria-label={`${label}: ${member.name}`}
+        className={`group inline-flex min-h-11 items-center gap-1.5 rounded-xl px-4 text-sm font-semibold whitespace-nowrap transition-[opacity,color,border-color] duration-200 motion-reduce:transition-none ${FOCUS_RING} ${
+          isValidation
+            ? "bg-(image:--am-gradient) text-on-brand hover:opacity-90"
+            : "border border-line-strong bg-surface text-ink hover:border-accent/60 hover:text-accent"
+        }`}
+      >
+        {label}
+        <ChevronRightIcon className="size-4 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none" />
+      </Link>
+      {/* v2-18: the whole document on one page, for reading and printing. */}
+      <Link
+        href={`/document/${member.document.id}`}
+        aria-label={`${t("team.viewDocument")}: ${member.name}`}
+        className={`inline-flex min-h-11 items-center rounded-lg px-1 text-sm font-semibold text-accent underline-offset-4 hover:underline ${FOCUS_RING}`}
+      >
+        {t("team.viewDocument")}
+      </Link>
+    </div>
   );
 }
 

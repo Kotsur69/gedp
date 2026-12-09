@@ -243,3 +243,88 @@ body {
     );
   }
 }
+
+/*
+ * v2-18 "Document print": the document page on A4 through the browser's print dialog ("Save as
+ * PDF" in Chrome and Edge), no PDF library. Every rule is scoped to a page that holds the document
+ * sheet (`:has(.document-sheet)`), so printing any other screen is unchanged. On paper: no app
+ * header or footer (the top panel, the print button and the chevrons carry `print:hidden`), page
+ * breaks from `print:break-before-page` on the sections, white paper and black text with no glass,
+ * shadows or tinted chips - the sheet reads the same in black and white (every status and state is
+ * written out, the tones only repeat it) and from the dark theme - while the brand header (logo +
+ * gradient rule) keeps its colours. Closed <details> are shown too, for a print laid out before
+ * print-button.tsx's `beforeprint` handler has opened them.
+ */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 12mm 16mm;
+  }
+
+  /* 12px root: every rem-based size shrinks to an A4-friendly scale (16px text -> 12px). */
+  html:has(.document-sheet) {
+    font-size: 12px;
+  }
+
+  html:has(.document-sheet),
+  body:has(.document-sheet) {
+    background: var(--am-white) !important;
+  }
+
+  body:has(.document-sheet) :is(.app-header, .app-footer) {
+    display: none;
+  }
+
+  #main:has(.document-sheet) {
+    max-width: none;
+    padding: 0;
+  }
+
+  .document-sheet * {
+    color: var(--am-black) !important;
+    background: transparent !important;
+    border-color: color-mix(in srgb, var(--am-black) 30%, transparent) !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    text-shadow: none !important;
+  }
+
+  /* Status history timeline dots: solid black instead of the accent fill. */
+  .document-sheet .history-dot {
+    background: var(--am-black) !important;
+  }
+
+  .document-print-brand {
+    /* The dark theme turns the wordmark white; on paper it is always the light-theme grey. */
+    --color-logo-wordmark: var(--am-logo-grey);
+    margin-bottom: 2mm;
+  }
+
+  .document-print-brand > [aria-hidden="true"] {
+    background: var(--am-gradient) !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .document-section {
+    border: none !important;
+    border-radius: 0;
+  }
+
+  .document-section > summary {
+    min-height: 0;
+    padding: 0 0 2mm;
+    border-bottom: 1.5px solid var(--am-black) !important;
+    border-radius: 0;
+    break-after: avoid;
+  }
+
+  .document-section > div {
+    border: none !important;
+    padding: 4mm 0 0;
+  }
+
+  .document-sheet details::details-content {
+    content-visibility: visible !important;
+  }
+}

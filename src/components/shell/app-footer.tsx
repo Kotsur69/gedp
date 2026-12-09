@@ -13,7 +13,7 @@ export async function AppFooter() {
   if (!version || !releasedOn) throw new Error("APP_VERSION / APP_RELEASE_DATE are not set (next.config.ts env)");
 
   return (
-    <footer className="border-t border-line">
+    <footer className="app-footer border-t border-line">
       <p className="mx-auto max-w-6xl px-4 py-6 text-center text-xs text-ink-soft tabular-nums sm:px-6">
         {t("version", { version, date: formatDate(new Date(`${releasedOn}${RELEASE_DATE_TIME}`), locale) })}
       </p>

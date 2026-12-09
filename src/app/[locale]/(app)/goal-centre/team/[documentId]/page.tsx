@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
-import { ChevronLeftIcon, EyeIcon, PencilIcon } from "@/components/shell/icons";
+import { ChevronLeftIcon, DocumentIcon, EyeIcon, PencilIcon } from "@/components/shell/icons";
 import { DocumentStatusPanel } from "@/components/workflow/document-status-panel";
 import type { Locale } from "@/i18n/config";
 import { requireEmployee } from "@/server/current-employee";
@@ -127,14 +127,24 @@ async function TeamDocument({ params }: Props) {
           {t("team.documentOf", { name: employeeName })}
         </h1>
         {employee.position && <p className="mt-1 text-ink-soft">{employee.position}</p>}
-        <p
-          className={`mt-4 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm font-semibold ${
-            canValidate ? "border-accent/50 text-accent" : "border-line-strong text-ink-soft"
-          }`}
-        >
-          {canValidate ? <PencilIcon className="size-4" /> : <EyeIcon className="size-4" />}
-          {canValidate ? t("team.modeValidate") : t("team.modeReadOnly")}
-        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm font-semibold ${
+              canValidate ? "border-accent/50 text-accent" : "border-line-strong text-ink-soft"
+            }`}
+          >
+            {canValidate ? <PencilIcon className="size-4" /> : <EyeIcon className="size-4" />}
+            {canValidate ? t("team.modeValidate") : t("team.modeReadOnly")}
+          </p>
+          {/* v2-18: the whole document on one page, for reading and printing. */}
+          <Link
+            href={`/document/${documentId}`}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-semibold text-accent underline-offset-4 hover:underline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            <DocumentIcon className="size-4" />
+            {t("team.viewDocument")}
+          </Link>
+        </div>
       </Panel>
 
       <DocumentStatusPanel

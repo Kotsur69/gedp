@@ -37,7 +37,7 @@ export async function AppHeader() {
   ) as Record<TabId, string>;
 
   return (
-    <header className="relative z-20">
+    <header className="app-header relative z-20">
       <div aria-hidden="true" className="h-1 bg-(image:--am-gradient)" />
       <div className="border-b border-line bg-surface/70 shadow-panel backdrop-blur-xl">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">

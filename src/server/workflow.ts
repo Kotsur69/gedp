@@ -615,19 +615,8 @@ export async function loadDocumentWorkflow(
         access.pendingManagerChanges,
       )
     : [];
-  const [rows, sendCheck] = await Promise.all([
-    db.documentStatusHistory.findMany({
-      where: { documentId },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        fromStatus: true,
-        toStatus: true,
-        comment: true,
-        createdAt: true,
-        author: { select: { firstName: true, lastName: true } },
-      },
-    }),
+  const [history, sendCheck] = await Promise.all([
+    loadStatusHistory(db, documentId),
     submitActionOf(actions) !== null
       ? loadClosingDocument(db, documentId, access.cycleId).then((document) => ({
           missing: checkPackageConditions(document).missing,
@@ -648,8 +637,31 @@ export async function loadDocumentWorkflow(
       access.permissions.validate && canValidatorEdit("PERFORMANCE", access.status, isCycleOpen),
     canValidatorEditDevelopmentGoals:
       access.permissions.validate && canValidatorEdit("DEVELOPMENT", access.status, isCycleOpen),
-    history: rows.map(({ author, ...row }) => ({ ...row, authorName: `${author.firstName} ${author.lastName}` })),
+    history,
   };
+}
+
+/**
+ * WF-06: every status change of a document, oldest first, with its author's name. No access check:
+ * callers run requireDocumentPermission first (loadDocumentWorkflow, the v2-18 document page).
+ */
+export async function loadStatusHistory(
+  db: Pick<PrismaClient, "documentStatusHistory">,
+  documentId: number,
+): Promise<StatusHistoryEntry[]> {
+  const rows = await db.documentStatusHistory.findMany({
+    where: { documentId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      fromStatus: true,
+      toStatus: true,
+      comment: true,
+      createdAt: true,
+      author: { select: { firstName: true, lastName: true } },
+    },
+  });
+  return rows.map(({ author, ...row }) => ({ ...row, authorName: `${author.firstName} ${author.lastName}` }));
 }
 
 export interface DocumentToValidate {

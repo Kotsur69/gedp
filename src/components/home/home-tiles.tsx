@@ -48,23 +48,26 @@ export function HomeTiles({
           </Link>
         </li>
         <li>
-          {/* Status only until the document screen exists; then this tile links to it. */}
-          <div className={`${TILE} border-line bg-surface text-ink shadow-panel`}>
+          {/* v2-18: opens the document page of the year chosen in the header; the status stays a small chip. */}
+          <Link
+            href="/document"
+            className={`${TILE} border-line bg-surface text-ink shadow-panel transition-[translate,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-card focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent active:translate-y-0 motion-reduce:transition-none motion-reduce:hover:translate-y-0`}
+          >
             <span
               aria-hidden="true"
               className="flex size-11 items-center justify-center rounded-xl bg-canvas text-accent ring-1 ring-line"
             >
               <DocumentIcon className="size-6" />
             </span>
-            <span className="flex flex-col items-start gap-2">
+            <span className="flex flex-col items-start gap-1.5">
               <span className="text-lg leading-tight font-semibold">{documentLabel}</span>
               <span
-                className={`rounded-lg border px-2.5 py-0.5 text-sm leading-snug font-semibold ${STATUS_TONE[documentStatus ?? "NONE"]}`}
+                className={`rounded-md border px-2 py-px text-xs leading-snug font-semibold ${STATUS_TONE[documentStatus ?? "NONE"]}`}
               >
                 {documentStatusText}
               </span>
             </span>
-          </div>
+          </Link>
         </li>
       </ul>
     </section>
