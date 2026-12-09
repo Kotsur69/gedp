@@ -32,6 +32,7 @@ import {
   lockHrGoalDocument,
   lockOwnGoalDocument,
   lockValidatorGoalDocument,
+  MANAGER_CREATE_AUDIT_ACTION,
   MANAGER_UPDATE_AUDIT_ACTION,
   type LockedGoalDocument,
   type ValidatorLockedGoalDocument,
@@ -349,8 +350,7 @@ export function goalColumns(data: PerformanceGoalData, mode: GoalSaveMode, previ
   };
 }
 
-/** v2-12: audit actions of the validator's goal writes (WF-04 update keeps UPDATE_BY_MANAGER). */
-export const MANAGER_CREATE_AUDIT_ACTION = "CREATE_BY_MANAGER";
+/** v2-12: audit action of the validator's cancel (create and update: goal-document.ts). */
 export const MANAGER_CANCEL_AUDIT_ACTION = "CANCEL_BY_MANAGER";
 
 type LockedDocumentInCycle = { documentId: number; cycleId: number; cycleYear: number; limits: CycleGoalLimits };

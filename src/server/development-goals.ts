@@ -36,6 +36,7 @@ import {
   lockHrGoalDocument,
   lockOwnGoalDocument,
   lockValidatorGoalDocument,
+  MANAGER_CREATE_AUDIT_ACTION,
   MANAGER_UPDATE_AUDIT_ACTION,
   toIsoDate,
   wasDocumentSent,
@@ -43,7 +44,10 @@ import {
   type ValidatorLockedGoalDocument,
 } from "@/server/goal-document";
 import { editScope } from "@/domain/document-status";
+import { enqueueDevelopmentGoalMail } from "@/server/mail/development-goal-mail";
+import type { OutboxDb } from "@/server/mail/outbox";
 import { ForbiddenError, NotFoundError, requireDocumentPermission, type Viewer } from "@/server/permissions";
+import { scheduleFlush, type TransitionOptions } from "@/server/workflow";
 
 // Goal Centre, Part 3: server operations on development goals (G3-01..05, G3-10..16, G3-20, G3-21).
 // Only the fields common to both candidate models (Q-04) - see src/domain/development-goal.ts.
@@ -67,6 +71,10 @@ import { ForbiddenError, NotFoundError, requireDocumentPermission, type Viewer }
 // - WF-04 (updateDevelopmentGoalAsValidator): the validator may change a goal in every status of an
 //   open cycle (O1); the goal keeps its state, gets changedByManager = true and the audit row keeps
 //   the previous and the new values.
+// - v2-16 (createDevelopmentGoalAsValidator): the validator (N+1 or the WF-09 override, so N+2 for
+//   their own N+1 too) adds a goal in every status of an open cycle, under the owner's rules (AUTO,
+//   v2-05 maximum, 50 per document). Applied at once (O1): changedByManager = true, audited as
+//   CREATE_BY_MANAGER, one mail to the employee (mail/development-goal-mail.ts) - no pending change.
 // - HR-07 (correctDevelopmentGoalAsHr): an active HR admin corrects any goal of any document (any
 //   status, any cycle) with a required reason; same content-only path, without the N+1 flag.
 
@@ -292,6 +300,8 @@ export async function loadDevelopmentGoals(
 
 type Tx = Prisma.TransactionClient;
 export type DevelopmentGoalWriter = Pick<PrismaClient, "$transaction">;
+/** v2-16: the validator's create also flushes its mail after the commit. */
+export type ValidatorDevelopmentGoalWriter = DevelopmentGoalWriter & OutboxDb;
 
 async function lockEditableDocument(tx: Tx, viewer: Viewer, documentId: number): Promise<LockedGoalDocument> {
   const document = await lockOwnGoalDocument(tx, viewer, documentId, "DEVELOPMENT");
@@ -400,40 +410,116 @@ function goalColumns(data: DevelopmentGoalData, state: DevelopmentGoalState, pre
   };
 }
 
+interface CreateWriter<D extends DocumentInCycle> {
+  lockDocument: DocumentLocker<D>;
+  auditAction: string;
+  /** v2-16: N+1's goal is "Zmieniony przez N+1" from the start. */
+  marksChangedByManager: boolean;
+}
+
+const OWNER_CREATE: CreateWriter<LockedGoalDocument> = {
+  lockDocument: lockEditableDocument,
+  auditAction: "CREATE",
+  marksChangedByManager: false,
+};
+
+const VALIDATOR_CREATE: CreateWriter<ValidatorLockedGoalDocument> = {
+  lockDocument: lockValidatedDocument,
+  auditAction: MANAGER_CREATE_AUDIT_ACTION,
+  marksChangedByManager: true,
+};
+
+/** Inside a write: lock, the owner's rules (maximum per document, AUTO, v2-05), insert, audit. */
+async function insertGoal<D extends DocumentInCycle>(
+  tx: Tx,
+  viewer: Viewer,
+  input: z.output<typeof createDevelopmentGoalInputSchema>,
+  writer: CreateWriter<D>,
+): Promise<{ document: D; created: SavedDevelopmentGoal }> {
+  const { documentId, mode: request, goal } = input;
+  const document = await writer.lockDocument(tx, viewer, documentId);
+  if ((await tx.developmentGoal.count({ where: { documentId } })) >= MAX_DEVELOPMENT_GOALS_PER_DOCUMENT) {
+    throw new DevelopmentGoalError("TOO_MANY_GOALS");
+  }
+  const context = await contextFor(tx, document);
+  const { mode, draftReason } = await resolveSaveMode(tx, request, goal, context, { documentId, limits: document.limits });
+  const data = parseGoal(mode, goal, context);
+  if (mode === "PLAN") await assertPlanHasRoom(tx, documentId, document.limits);
+  const created = toView(
+    await tx.developmentGoal.create({
+      data: {
+        documentId,
+        ...goalColumns(data, stateFor(mode)),
+        ...(writer.marksChangedByManager ? { changedByManager: true } : {}),
+      },
+      select: goalSelect,
+    }),
+  );
+  await writeAudit(tx, {
+    actorId: viewer.id,
+    entity: "development_goal",
+    entityId: created.id,
+    action: writer.auditAction,
+    after: {
+      ...auditRecord(created),
+      ...(writer.marksChangedByManager ? { changedByManager: created.changedByManager } : {}),
+    },
+  });
+  return { document, created: { ...created, draftReason } };
+}
+
+/** Parses the create envelope and refuses payload errors before any database call. */
+function parseCreateInput(input: unknown): z.output<typeof createDevelopmentGoalInputSchema> {
+  const parsed = parseEnvelope(createDevelopmentGoalInputSchema, input);
+  // Malformed date, end before start, unknown keys: refused here; the cycle's rules follow under the lock.
+  parseGoal(precheckMode(parsed.mode), parsed.goal);
+  return parsed;
+}
+
 /** New goal: "Zapisz i zamknij" (AUTO), or an explicit DRAFT / PLAN. */
 export async function createDevelopmentGoal(
   db: DevelopmentGoalWriter,
   viewer: Viewer,
   input: unknown,
 ): Promise<SavedDevelopmentGoal> {
-  const { documentId, mode: request, goal } = parseEnvelope(createDevelopmentGoalInputSchema, input);
-  // Payload errors (malformed date, end before start, unknown keys) are refused before any database call.
-  parseGoal(precheckMode(request), goal);
+  const parsed = parseCreateInput(input);
+  return db.$transaction(async (tx) => (await insertGoal(tx, viewer, parsed, OWNER_CREATE)).created);
+}
 
-  return db.$transaction(async (tx) => {
-    const document = await lockEditableDocument(tx, viewer, documentId);
-    if ((await tx.developmentGoal.count({ where: { documentId } })) >= MAX_DEVELOPMENT_GOALS_PER_DOCUMENT) {
-      throw new DevelopmentGoalError("TOO_MANY_GOALS");
-    }
-    const context = await contextFor(tx, document);
-    const { mode, draftReason } = await resolveSaveMode(tx, request, goal, context, { documentId, limits: document.limits });
-    const data = parseGoal(mode, goal, context);
-    if (mode === "PLAN") await assertPlanHasRoom(tx, documentId, document.limits);
-    const created = toView(
-      await tx.developmentGoal.create({
-        data: { documentId, ...goalColumns(data, stateFor(mode)) },
-        select: goalSelect,
-      }),
+/**
+ * v2-16: N+1 adds a development goal to a report's plan in any status of an open cycle. Same rules
+ * as the owner's create; applied at once (O1) with "Zmieniony przez N+1", audited with N+1 as the
+ * actor, and one mail to the employee committed with the goal and sent after the commit
+ * (options.schedule: Next's `after` in a request).
+ */
+export async function createDevelopmentGoalAsValidator(
+  db: ValidatorDevelopmentGoalWriter,
+  viewer: Viewer,
+  input: unknown,
+  options: TransitionOptions = {},
+): Promise<SavedDevelopmentGoal> {
+  const parsed = parseCreateInput(input);
+  const { created, notificationIds } = await db.$transaction(async (tx) => {
+    const { document, created } = await insertGoal(tx, viewer, parsed, VALIDATOR_CREATE);
+    // Invariant, only narrows the type: lockValidatedDocument already refused a document without a
+    // status (isEditable is false for it), so this never runs; if it did, the goal rolls back.
+    if (document.status === null) throw new Error(`document ${document.documentId}: validator lock without a status`);
+    const notificationIds = await enqueueDevelopmentGoalMail(
+      tx,
+      {
+        goalId: created.id,
+        employeeId: document.employeeId,
+        actorId: viewer.id,
+        cycleYear: document.cycleYear,
+        status: document.status,
+        isInPlan: created.state === "W_PLANIE",
+      },
+      options.mail,
     );
-    await writeAudit(tx, {
-      actorId: viewer.id,
-      entity: "development_goal",
-      entityId: created.id,
-      action: "CREATE",
-      after: auditRecord(created),
-    });
-    return { ...created, draftReason };
+    return { created, notificationIds };
   });
+  scheduleFlush(db, notificationIds, options);
+  return created;
 }
 
 /**

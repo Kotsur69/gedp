@@ -519,7 +519,10 @@
       "FORBIDDEN": "You are not allowed to do this.",
       "FAILED": "Saving failed. Please try again."
     },
-    "planFull": "This cycle allows at most {max, plural, one {# development goal} other {# development goals}} in the plan, and the plan already holds that many. A new goal will be saved as a draft."
+    "planFull": "This cycle allows at most {max, plural, one {# development goal} other {# development goals}} in the plan, and the plan already holds that many. A new goal will be saved as a draft.",
+    "validatorDraftSaved": "“{name}” was saved as a draft in the employee’s plan – the employee can complete it and add it to the plan.",
+    "validatorDraftMissingFields": "Missing or invalid: {fields}.",
+    "validatorDraftPlanFull": "The employee’s plan already holds as many goals as this cycle allows."
   },
   "workflow": {
     "sendForValidation": "Send for validation",
@@ -651,7 +654,8 @@
     "modeValidate": "Validation mode",
     "modeReadOnly": "Preview – read only",
     "editGoal": "Change goal: {title}",
-    "validatorEditNotice": "As the validator you can add, change and cancel this employee's performance goals and change their development goals. Performance goal changes are collected until you click “Send changes to employee” – the employee does not see them before that. Development goal changes apply at once. A changed goal is marked “Changed by N+1”, and its previous and new values are written to the audit log."
+    "validatorEditNotice": "As the validator you can add, change and cancel this employee's performance goals and add and change their development goals. Performance goal changes are collected until you click “Send changes to employee” – the employee does not see them before that. Development goals you add or change apply at once, and the employee gets an e-mail about a new one. A changed goal is marked “Changed by N+1”, and its previous and new values are written to the audit log.",
+    "validatorEditNoticeDevelopment": "As the validator you can add and change this employee’s development goals – changes apply at once, and the employee gets an e-mail about a new goal. You can change performance goals once the employee sends them for validation. A changed goal is marked “Changed by N+1”, and its previous and new values are written to the audit log."
   },
   "admin": {
     "title": "Administrator panel",
@@ -1683,6 +1687,12 @@
       "body": "{managerName} has assigned you a team goal for GEDP {year}. You will find it in the Goal Centre, marked with the team icon.",
       "sentBackLine": "Your goals have come back to you so the new goal can be included. Send them for validation again once they are ready.",
       "weightLine": "The weights in your plan now add up to {total}%. Change them so they add up to {required}% before you send the plan for validation."
+    },
+    "developmentGoal": {
+      "subject": "GEDP {year}: new development goal from {managerName}",
+      "body": "{managerName} has added a development goal to your GEDP {year}. You will find it in the Goal Centre under Development goals, marked “Changed by N+1”.",
+      "inPlanLine": "It is already in your plan and applies straight away – you do not need to send anything again.",
+      "draftLine": "It is saved as a draft – complete it and add it to your plan."
     }
   },
   "teamGoal": {

@@ -22,6 +22,7 @@ import {
   cancelDevelopmentGoalAction,
   correctDevelopmentGoalAsHrAction,
   createDevelopmentGoalAction,
+  createDevelopmentGoalAsValidatorAction,
   deleteDevelopmentGoalAction,
   updateDevelopmentGoalAction,
   updateDevelopmentGoalAsValidatorAction,
@@ -66,10 +67,10 @@ type DialogProps = {
   wasSent: boolean;
   /**
    * WF-04 "validator" and HR-07 "hr" edit content only (no plan or cancel buttons); "hr" also asks
-   * for the required correction reason.
+   * for the required correction reason. v2-16: "validator" also adds goals (target kind "create").
    */
   editor?: GoalEditor;
-  /** v2-08: the owner's save kept a draft; the list shows why (missing fields or a full plan). */
+  /** v2-08: the owner's (or N+1's new goal's) save kept a draft; the list shows why. */
   onDraftSaved?: (notice: string) => void;
   onClosed: () => void;
 };
@@ -229,14 +230,25 @@ function DialogBody(props: BodyProps) {
     });
   };
 
-  /** v2-08: the "saved as a draft" notice, from the reason the server gave (fresh limits, not the page's). */
+  /**
+   * v2-08: the "saved as a draft" notice, from the reason the server gave (fresh limits, not the
+   * page's). v2-16: N+1 cannot move a goal into the plan, so their notice says the employee can.
+   */
   const draftNoticeText = (name: string, reason: GoalDraftReason<DevelopmentGoalField>): string => {
     const missing = FIELD_ORDER.filter((field) => reason.fields.includes(field));
-    const labels = [...new Set(missing.map((field) => t(`fields.${NOTICE_LABEL[field]}`)))];
-    const parts = [tCentre("savedAsDraft", { name })];
-    if (labels.length > 0) parts.push(tCentre("draftMissingFields", { fields: labels.join(", ") }));
-    if (reason.isPlanFull) parts.push(tCentre("draftPlanFull"));
-    return parts.join(" ");
+    const labels = [...new Set(missing.map((field) => t(`fields.${NOTICE_LABEL[field]}`)))].join(", ");
+    const parts = isValidator
+      ? [
+          t("validatorDraftSaved", { name }),
+          labels ? t("validatorDraftMissingFields", { fields: labels }) : null,
+          reason.isPlanFull ? t("validatorDraftPlanFull") : null,
+        ]
+      : [
+          tCentre("savedAsDraft", { name }),
+          labels ? tCentre("draftMissingFields", { fields: labels }) : null,
+          reason.isPlanFull ? tCentre("draftPlanFull") : null,
+        ];
+    return parts.filter((part): part is string => part !== null).join(" ");
   };
 
   /** The name the notice uses: the competency the payload names (typed or from the catalogue). */
@@ -270,10 +282,12 @@ function DialogBody(props: BodyProps) {
       }
       // WF-04: the validator's save never changes the goal's state, so it sends no mode.
       if (goal && isValidator) return updateDevelopmentGoalAsValidatorAction({ goalId: goal.id, goal: payload });
+      // v2-16: N+1's new goal goes into the plan like the owner's (AUTO), applied at once (O1).
+      if (isValidator) return createDevelopmentGoalAsValidatorAction({ documentId, mode: "AUTO", goal: payload });
       return goal
         ? updateDevelopmentGoalAction({ goalId: goal.id, mode: "AUTO", goal: payload })
         : createDevelopmentGoalAction({ documentId, mode: "AUTO", goal: payload });
-    }, editor === "owner" ? noticeNameOf(payload) : undefined);
+    }, editor === "owner" || (isValidator && !goal) ? noticeNameOf(payload) : undefined);
   };
 
   // Edit starts from the goal as it is now, not as it was when the window opened.

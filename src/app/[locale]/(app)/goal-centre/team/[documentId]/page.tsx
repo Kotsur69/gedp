@@ -29,7 +29,8 @@ import { DevelopmentGoalEditor, PerformanceGoalEditor } from "./validator-goal-e
 // in validation the validator may also change performance and development goals. v2-13: N+1 adds,
 // changes and cancels performance goals in DO_WALIDACJI and ZATWIERDZONY as pending changes, sees
 // them against the employee's version (or, after a re-send, what the employee changed), and sends
-// them with "Wyślij zmiany do pracownika" in the status panel.
+// them with "Wyślij zmiany do pracownika" in the status panel. v2-16 / O1: N+1 adds and changes
+// development goals in every status of an open cycle, applied at once (the employee gets a mail).
 
 type Props = { params: Promise<{ documentId: string }> };
 
@@ -104,6 +105,7 @@ async function TeamDocument({ params }: Props) {
       context={developmentContext}
       changedCount={part3.counters.changedByManager}
       canEdit={canEditDevelopment}
+      canAdd={canEditDevelopment}
       locale={displayLocale}
     />
   );
@@ -149,6 +151,7 @@ async function TeamDocument({ params }: Props) {
           part2={part2.goals}
           part3={part3.goals}
           developmentContext={developmentContext}
+          canEditPerformance={canEditPerformance}
           performanceReview={performanceReview}
           developmentReview={developmentReview}
         />
@@ -168,6 +171,8 @@ type EditingProps = {
   part2: readonly PerformanceGoalView[];
   part3: readonly DevelopmentGoalView[];
   developmentContext: DevelopmentGoalContext;
+  /** False while the package is with the employee: the notice then speaks of development goals only. */
+  canEditPerformance: boolean;
   performanceReview: ReactNode;
   developmentReview: ReactNode;
 };
@@ -175,6 +180,7 @@ type EditingProps = {
 /** WF-04: the two goal parts inside their editors, with the messages the goal windows render. */
 async function ValidatorEditing(props: EditingProps) {
   const { documentId, performanceContext, part2, part3, developmentContext, performanceReview, developmentReview } = props;
+  const notice = props.canEditPerformance ? "validatorEditNotice" : "validatorEditNoticeDevelopment";
   const [messages, t] = await Promise.all([getMessages(), getTranslations("team")]);
   // The client part gets only the messages it renders (goalChanges: the diff on N+1's rows).
   const { performanceGoals, goalChanges, developmentGoals, goalControls, goalCentre, glossary, common, workflow, team } =
@@ -193,7 +199,7 @@ async function ValidatorEditing(props: EditingProps) {
   return (
     <NextIntlClientProvider messages={clientMessages}>
       <p className="rounded-2xl border border-brand-orange/60 bg-notice-surface px-5 py-4 text-sm leading-relaxed font-semibold text-notice">
-        {t("validatorEditNotice")}
+        {t(notice)}
       </p>
       <PerformanceGoalEditor documentId={documentId} goals={part2} context={performanceContext}>
         {performanceReview}

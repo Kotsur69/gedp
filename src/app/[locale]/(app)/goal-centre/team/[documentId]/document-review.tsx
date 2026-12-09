@@ -15,7 +15,7 @@ import { Panel } from "../../goal-centre-ui";
 import { GoalChangeBadge, GoalChangeDetails, PackageDiffBanner } from "../../performance/goal-change";
 import { isUnitCode } from "../../performance/goal-format";
 import { GoalPeriod } from "../../performance/goal-period";
-import { AddPerformanceGoalButton, EditGoalButton } from "./validator-goal-editor";
+import { AddGoalButton, EditGoalButton } from "./validator-goal-editor";
 
 // Summary of the three parts for the validator (WF-03, WF-22). Server-rendered: the validator
 // decides in the status panel. WF-04: while the document is in validation, `canEdit` adds a pencil
@@ -210,7 +210,7 @@ export async function PerformanceGoalsReview({ goals, totalWeight, changedCount,
       )}
       {review?.canAdd && (
         <div className="mt-4">
-          <AddPerformanceGoalButton />
+          <AddGoalButton label={t("performanceGoals.addGoal")} />
         </div>
       )}
     </Panel>
@@ -222,10 +222,19 @@ type DevelopmentProps = {
   context: DevelopmentGoalContext;
   changedCount: number;
   canEdit: boolean;
+  /** v2-16, N+1's page only: "Dodaj cel rozwojowy" (any status of an open cycle, O1). */
+  canAdd?: boolean;
   locale: Locale;
 };
 
-export async function DevelopmentGoalsReview({ goals, context, changedCount, canEdit, locale }: DevelopmentProps) {
+export async function DevelopmentGoalsReview({
+  goals,
+  context,
+  changedCount,
+  canEdit,
+  canAdd = false,
+  locale,
+}: DevelopmentProps) {
   const t = await getTranslations();
   const notSet = t("performanceGoals.notSet");
   return (
@@ -272,6 +281,11 @@ export async function DevelopmentGoalsReview({ goals, context, changedCount, can
             );
           })}
         </ul>
+      )}
+      {canAdd && (
+        <div className="mt-4">
+          <AddGoalButton label={t("developmentGoals.addGoal")} />
+        </div>
       )}
     </Panel>
   );

@@ -1,6 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { after } from "next/server";
 import type { DevelopmentGoalField, DevelopmentGoalInputErrorCode } from "@/domain/development-goal";
 import type { GoalDraftReason } from "@/domain/performance-goal";
 import { requireEmployee } from "@/server/current-employee";
@@ -8,6 +9,7 @@ import { db } from "@/server/db";
 import {
   cancelDevelopmentGoal,
   createDevelopmentGoal,
+  createDevelopmentGoalAsValidator,
   deleteDevelopmentGoal,
   DevelopmentGoalError,
   updateDevelopmentGoal,
@@ -88,10 +90,19 @@ export async function updateDevelopmentGoalAction(input: unknown): Promise<Devel
   return runSave("update", () => updateDevelopmentGoal(db(), viewer, input));
 }
 
-/** WF-04: the validator saves a changed goal while the document is in validation. */
+/** WF-04: the validator saves a changed goal (any status of an open cycle, O1). */
 export async function updateDevelopmentGoalAsValidatorAction(input: unknown): Promise<DevelopmentGoalActionResult> {
   const viewer = await requireEmployee();
   return run("validator update", () => updateDevelopmentGoalAsValidator(db(), viewer, input));
+}
+
+/**
+ * v2-16: "Dodaj cel rozwojowy" on a report's review page (AUTO, applied at once). The mail to the
+ * employee, committed with the goal, is sent by `after` once the response is out.
+ */
+export async function createDevelopmentGoalAsValidatorAction(input: unknown): Promise<DevelopmentGoalActionResult> {
+  const viewer = await requireEmployee();
+  return runSave("validator create", () => createDevelopmentGoalAsValidator(db(), viewer, input, { schedule: after }));
 }
 
 /** HR-07: HR corrects a goal of any document, with a required reason (HR panel). */

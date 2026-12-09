@@ -519,7 +519,10 @@
       "FORBIDDEN": "Nie masz uprawnień do tej operacji.",
       "FAILED": "Nie udało się zapisać. Spróbuj ponownie."
     },
-    "planFull": "Ten cykl pozwala na najwyżej {max, plural, one {# cel rozwojowy} few {# cele rozwojowe} other {# celów rozwojowych}} w planie i plan ma już tyle celów. Nowy cel zapisze się jako szkic."
+    "planFull": "Ten cykl pozwala na najwyżej {max, plural, one {# cel rozwojowy} few {# cele rozwojowe} other {# celów rozwojowych}} w planie i plan ma już tyle celów. Nowy cel zapisze się jako szkic.",
+    "validatorDraftSaved": "„{name}” zapisano jako szkic w planie pracownika – pracownik może go uzupełnić i dodać do planu.",
+    "validatorDraftMissingFields": "Brakujące lub błędne pola: {fields}.",
+    "validatorDraftPlanFull": "Plan pracownika ma już tyle celów, na ile pozwala ten cykl."
   },
   "workflow": {
     "sendForValidation": "Wyślij do walidacji",
@@ -651,7 +654,8 @@
     "modeValidate": "Tryb walidacji",
     "modeReadOnly": "Podgląd – tylko do odczytu",
     "editGoal": "Zmień cel: {title}",
-    "validatorEditNotice": "Jako walidator możesz dodawać, zmieniać i anulować cele wydajnościowe pracownika oraz zmieniać jego cele rozwojowe. Zmiany celów wydajnościowych zbierają się, dopóki nie klikniesz „Wyślij zmiany do pracownika” – do tego czasu pracownik ich nie widzi. Zmiany celów rozwojowych obowiązują od razu. Zmieniony cel dostaje znacznik „Zmieniony przez N+1”, a poprzednia i nowa wartość trafiają do dziennika audytu."
+    "validatorEditNotice": "Jako walidator możesz dodawać, zmieniać i anulować cele wydajnościowe pracownika oraz dodawać i zmieniać jego cele rozwojowe. Zmiany celów wydajnościowych zbierają się, dopóki nie klikniesz „Wyślij zmiany do pracownika” – do tego czasu pracownik ich nie widzi. Dodanie i zmiana celu rozwojowego obowiązują od razu, a pracownik dostaje o nowym celu e-mail. Zmieniony cel dostaje znacznik „Zmieniony przez N+1”, a poprzednia i nowa wartość trafiają do dziennika audytu.",
+    "validatorEditNoticeDevelopment": "Jako walidator możesz dodawać i zmieniać cele rozwojowe pracownika – zmiany obowiązują od razu, a o nowym celu pracownik dostaje e-mail. Cele wydajnościowe zmienisz, gdy pracownik wyśle je do walidacji. Zmieniony cel dostaje znacznik „Zmieniony przez N+1”, a poprzednia i nowa wartość trafiają do dziennika audytu."
   },
   "admin": {
     "title": "Panel administratora",
@@ -1683,6 +1687,12 @@
       "body": "{managerName} przypisuje Ci cel zespołowy na GEDP {year}. Znajdziesz go w Centrum celów, oznaczony ikoną zespołu.",
       "sentBackLine": "Twoje cele wróciły do Ciebie, aby uwzględnić nowy cel. Po zmianach wyślij je ponownie do walidacji.",
       "weightLine": "Suma wag w Twoim planie wynosi teraz {total}%. Zmień wagi tak, aby wynosiła {required}%, zanim wyślesz plan do walidacji."
+    },
+    "developmentGoal": {
+      "subject": "GEDP {year}: nowy cel rozwojowy od {managerName}",
+      "body": "{managerName} dodaje Ci cel rozwojowy na GEDP {year}. Znajdziesz go w Centrum celów, w części Cele rozwojowe, ze znacznikiem „Zmieniony przez N+1”.",
+      "inPlanLine": "Cel jest już w Twoim planie i obowiązuje od razu – nie musisz niczego ponownie wysyłać.",
+      "draftLine": "Cel jest zapisany jako szkic – uzupełnij go i dodaj do planu."
     }
   },
   "teamGoal": {

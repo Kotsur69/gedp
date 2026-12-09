@@ -135,8 +135,10 @@ export async function lockOwnGoalDocument(
   };
 }
 
-/** WF-04 audit action of a goal the validator changed during validation (Parts 2 and 3). */
+/** WF-04 audit action of a goal the validator changed (Parts 2 and 3). */
 export const MANAGER_UPDATE_AUDIT_ACTION = "UPDATE_BY_MANAGER";
+/** v2-12 / v2-16 audit action of a goal the validator added (Parts 2 and 3). */
+export const MANAGER_CREATE_AUDIT_ACTION = "CREATE_BY_MANAGER";
 
 export interface ValidatorLockedGoalDocument {
   documentId: number;

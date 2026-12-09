@@ -11,16 +11,17 @@ import type { DevelopmentGoalItem } from "../../development/goal-format";
 import type { PerformanceGoalItem } from "../../performance/goal-format";
 import { PerformanceGoalDialog, type DialogTarget } from "../../performance/performance-goal-dialog";
 
-// WF-04 / v2-13: N+1 changes the employee's goals. The review rows stay server-rendered; each gets
-// an edit button that opens the Part 2 / Part 3 goal window in validator mode, and Part 2 also gets
-// "Dodaj cel wydajnościowy" (v2-13). In the window N+1 changes content and may cancel a goal
-// ("Anuluj cel"); a goal's state never changes otherwise. Performance goal changes stay pending
-// until "Wyślij zmiany do pracownika" (status panel). The server re-checks every rule on save.
+// WF-04 / v2-13 / v2-16: N+1 changes the employee's goals. The review rows stay server-rendered;
+// each gets an edit button that opens the Part 2 / Part 3 goal window in validator mode, and each
+// part gets its add button ("Dodaj cel wydajnościowy" v2-13, "Dodaj cel rozwojowy" v2-16). In the
+// window N+1 changes content and may cancel a performance goal ("Anuluj cel"); a goal's state never
+// changes otherwise. Performance goal changes stay pending until "Wyślij zmiany do pracownika"
+// (status panel); development goal changes apply at once (O1). The server re-checks every rule.
 // HR-07 reuses the same editors with editor="hr" (HR panel): the windows then also ask for a reason
 // and offer no add or cancel.
 
 // `canChange` is true because the page renders an editor only when the workflow says the validator
-// may edit; `wasSent` is true because the validator only ever sees a document that was sent.
+// may edit. `wasSent` only decides "Anuluj cel" vs delete, which content-only editors never offer.
 
 /** Opens the goal window of the nearest editor: a new goal or an existing one in edit mode. */
 type OpenGoal = (target: { kind: "create" } | { kind: "edit"; goalId: number }) => void;
@@ -41,6 +42,21 @@ const DRAFT_NOTICE_CLASSES = "mt-3 max-w-2xl rounded-xl bg-notice-surface px-4 p
 /** The window closes first and focus returns to its opener; the notice follows, so it is read after it. */
 const DRAFT_NOTICE_DELAY_MS = 150;
 
+/** v2-13 / v2-16: why N+1's new goal stayed a draft, cleared when the next goal window opens. */
+function useDraftNotice() {
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  return {
+    clear: () => setDraftNotice(null),
+    show: (notice: string) => window.setTimeout(() => setDraftNotice(notice), DRAFT_NOTICE_DELAY_MS),
+    // Always rendered, so screen readers announce new text.
+    element: (
+      <p role="status" className={draftNotice ? DRAFT_NOTICE_CLASSES : "sr-only"}>
+        {draftNotice}
+      </p>
+    ),
+  };
+}
+
 export function PerformanceGoalEditor({
   documentId,
   goals,
@@ -49,18 +65,15 @@ export function PerformanceGoalEditor({
   children,
 }: EditorProps<PerformanceGoalItem, PerformanceGoalContext>) {
   const [target, setTarget] = useState<DialogTarget | null>(null);
-  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  const draftNotice = useDraftNotice();
   const open: OpenGoal = (next) => {
-    setDraftNotice(null);
+    draftNotice.clear();
     setTarget(next);
   };
   return (
     <OpenGoalContext value={open}>
       {children}
-      {/* v2-13: why N+1's new goal stayed a draft. Always rendered, so screen readers announce new text. */}
-      <p role="status" className={draftNotice ? DRAFT_NOTICE_CLASSES : "sr-only"}>
-        {draftNotice}
-      </p>
+      {draftNotice.element}
       <PerformanceGoalDialog
         target={target}
         goals={goals}
@@ -69,7 +82,7 @@ export function PerformanceGoalEditor({
         canChange
         wasSent
         editor={editor}
-        onDraftSaved={(notice) => window.setTimeout(() => setDraftNotice(notice), DRAFT_NOTICE_DELAY_MS)}
+        onDraftSaved={draftNotice.show}
         onClosed={() => setTarget(null)}
       />
     </OpenGoalContext>
@@ -84,9 +97,15 @@ export function DevelopmentGoalEditor({
   children,
 }: EditorProps<DevelopmentGoalItem, DevelopmentGoalContext>) {
   const [target, setTarget] = useState<DialogTarget | null>(null);
+  const draftNotice = useDraftNotice();
+  const open: OpenGoal = (next) => {
+    draftNotice.clear();
+    setTarget(next);
+  };
   return (
-    <OpenGoalContext value={setTarget}>
+    <OpenGoalContext value={open}>
       {children}
+      {draftNotice.element}
       <DevelopmentGoalDialog
         target={target}
         goals={goals}
@@ -95,6 +114,7 @@ export function DevelopmentGoalEditor({
         canChange
         wasSent
         editor={editor}
+        onDraftSaved={draftNotice.show}
         onClosed={() => setTarget(null)}
       />
     </OpenGoalContext>
@@ -126,10 +146,12 @@ export function EditGoalButton({ goalId, title }: { goalId: number; title: strin
   );
 }
 
-/** v2-13: "Dodaj cel wydajnościowy" under N+1's Part 2 rows; the new goal is a pending change. */
-export function AddPerformanceGoalButton() {
-  const openGoal = useOpenGoal("AddPerformanceGoalButton");
-  const t = useTranslations("performanceGoals");
+/**
+ * Under N+1's rows of one part; opens a new goal in the nearest editor. v2-13 "Dodaj cel
+ * wydajnościowy" (a pending change), v2-16 "Dodaj cel rozwojowy" (applied at once).
+ */
+export function AddGoalButton({ label }: { label: string }) {
+  const openGoal = useOpenGoal("AddGoalButton");
   return (
     <button
       type="button"
@@ -138,7 +160,7 @@ export function AddPerformanceGoalButton() {
       className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line-strong bg-surface px-4 font-semibold text-ink transition duration-200 hover:border-accent hover:text-accent focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
     >
       <PlusIcon className="size-5" />
-      {t("addGoal")}
+      {label}
     </button>
   );
 }
