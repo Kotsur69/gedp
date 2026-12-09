@@ -120,7 +120,7 @@ describe("[WF-07] each transition queues a mail for the right person", () => {
 
     const [row] = fake.state.outbox;
     expect(row).toMatchObject({ kind: "wf07.approved", recipientEmployeeId: A, toAddress: `p${A}@example.com` });
-    expect(row?.subject).toContain("zatwierdzony");
+    expect(row?.subject).toContain("zatwierdzone");
     expect(row?.subject).toContain("approved");
     expect(row?.bodyText).toContain("https://gedp.example.com/goal-centre");
     expect(row?.bodyText).not.toContain("/goal-centre/team/");
@@ -284,9 +284,9 @@ describe("[WF-07] data minimisation and templates", () => {
       comment: null,
       link: "https://gedp.example.com/goal-centre",
     });
-    expect(subject).toBe("GEDP 2027: Twój dokument został zatwierdzony | GEDP 2027: your document has been approved");
-    expect(text.indexOf("Status dokumentu: Zatwierdzony")).toBeGreaterThan(-1);
-    expect(text.indexOf("Document status: Approved")).toBeGreaterThan(text.indexOf("Status dokumentu: Zatwierdzony"));
+    expect(subject).toBe("GEDP 2027: Twoje cele zostały zatwierdzone | GEDP 2027: your goals have been approved");
+    expect(text.indexOf("Status: Zatwierdzony")).toBeGreaterThan(-1);
+    expect(text.indexOf("Status: Approved")).toBeGreaterThan(text.indexOf("Status: Zatwierdzony"));
     expect(text).not.toContain("2,027");
   });
 

@@ -1563,19 +1563,19 @@
   "mail": {
     "workflow": {
       "toValidate": {
-        "subject": "GEDP {year}: document of {employeeName} is waiting for your validation",
-        "body": "The GEDP {year} document of {employeeName} has been sent to you for validation. Open it to approve it or return it for correction."
+        "subject": "GEDP {year}: goals to validate – {employeeName}",
+        "body": "{employeeName} has sent you their GEDP {year} goals for validation. Open them to approve them or return them for correction."
       },
       "approved": {
-        "subject": "GEDP {year}: your document has been approved",
-        "body": "Your GEDP {year} document has been approved. From now on you can update the progress of your goals."
+        "subject": "GEDP {year}: your goals have been approved",
+        "body": "Your GEDP {year} goals have been approved. From now on you can update their progress."
       },
       "returned": {
-        "subject": "GEDP {year}: your document has been returned for correction",
-        "body": "Your GEDP {year} document has been returned for correction.\n\nComment from your validator:\n{comment}"
+        "subject": "GEDP {year}: your goals have been returned for correction",
+        "body": "Your GEDP {year} goals have been returned for correction.\n\nComment from your validator:\n{comment}"
       },
-      "statusLine": "Document status: {status}",
-      "linkLine": "Open the document: {link}",
+      "statusLine": "Status: {status}",
+      "linkLine": "Open in GEDP: {link}",
       "footer": "This message was sent automatically by {appName}. Please do not reply to it."
     }
   }
