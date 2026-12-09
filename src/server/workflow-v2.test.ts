@@ -120,8 +120,8 @@ describe("[v2-12] SEND_TO_EMPLOYEE - N+1's batched changes go back to the owner"
           },
         }),
       ]);
-      // N4 (the owner's mail) is card v2-14: nothing is queued yet.
-      expect(fake.state.outbox).toEqual([]);
+      // N4 (v2-14): one mail to the owner; its content is tested in mail/workflow-mail-v2.test.ts.
+      expect(fake.state.outbox.map((row) => [row.kind, row.recipientEmployeeId])).toEqual([["wf07.changedByManager", A]]);
     },
   );
 

@@ -19,8 +19,9 @@ import { composeWorkflowMail, enqueueWorkflowMail, type WorkflowMailWriter } fro
 
 // WF-07 against the in-memory workflow fake: who gets which mail, that the mail is queued in the
 // status transaction (v2-10 outbox) and rolls back with it, that its send is scheduled only after
-// the commit, and that it carries no goal content. Claiming and sending the queued rows run real
-// SQL and are tested against Postgres in tests/unit/notification-outbox.test.ts.
+// the commit, and that it carries no goal content. The plan v2 events (re-send, N4 counts, N6 HR
+// revert; card v2-14) are in workflow-mail-v2.test.ts. Claiming and sending the queued rows run
+// real SQL and are tested against Postgres in tests/unit/notification-outbox.test.ts.
 
 const APP = { GEDP_APP_URL: "https://gedp.example.com" };
 const GOAL_TITLE = "Cut scrap rate on line 4 by 12%";
@@ -280,8 +281,10 @@ describe("[WF-07] data minimisation and templates", () => {
       kind: "approved",
       employeeName: "Anna Nowak",
       cycleYear: 2027,
+      fromStatus: "DO_WALIDACJI",
       status: "ZATWIERDZONY",
       comment: null,
+      changes: null,
       link: "https://gedp.example.com/goal-centre",
     });
     expect(subject).toBe("GEDP 2027: Twoje cele zostały zatwierdzone | GEDP 2027: your goals have been approved");
@@ -295,8 +298,10 @@ describe("[WF-07] data minimisation and templates", () => {
       kind: "toValidate",
       employeeName: "Eve\r\nBcc: x@example.com‮gnp.exe",
       cycleYear: 2027,
+      fromStatus: "SZKIC",
       status: "DO_WALIDACJI",
       comment: null,
+      changes: null,
       link: "https://gedp.example.com/goal-centre/team/10",
     });
     expect(subject).not.toMatch(/[\r\n‮]/);
@@ -312,7 +317,18 @@ describe("[WF-07] data minimisation and templates", () => {
   });
 
   it("a status without a WF-07 mail (back to draft) queues nothing and touches no table", async () => {
-    const event = { documentId: DOC_A, historyId: 1, employeeId: A, to: "SZKIC" as const, cycleYear: 2027, comment: null };
+    const event = {
+      documentId: DOC_A,
+      historyId: 1,
+      employeeId: A,
+      actorId: A,
+      cause: "ACTION" as const,
+      from: "ZWROCONY" as const,
+      to: "SZKIC" as const,
+      cycleYear: 2027,
+      comment: null,
+      changes: null,
+    };
     const untouched = {} as WorkflowMailWriter;
     expect(await enqueueWorkflowMail(untouched, event, { env: APP })).toEqual([]);
   });

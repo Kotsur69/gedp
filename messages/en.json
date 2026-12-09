@@ -1638,13 +1638,39 @@
         "subject": "GEDP {year}: goals to validate – {employeeName}",
         "body": "{employeeName} has sent you their GEDP {year} goals for validation. Open them to approve them or return them for correction."
       },
+      "resubmitted": {
+        "subject": "GEDP {year}: goals re-sent for validation – {employeeName}",
+        "body": "{employeeName} has re-sent you their GEDP {year} goals for validation, after the changes their validator sent back. Open them to approve them or return them for correction."
+      },
       "approved": {
         "subject": "GEDP {year}: your goals have been approved",
         "body": "Your GEDP {year} goals have been approved. From now on you can update their progress."
       },
       "returned": {
         "subject": "GEDP {year}: your goals have been returned for correction",
-        "body": "Your GEDP {year} goals have been returned for correction.\n\nComment from your validator:\n{comment}"
+        "body": "Your GEDP {year} goals have been returned for correction."
+      },
+      "changedByManager": {
+        "subject": "GEDP {year}: your validator has changed your goals",
+        "body": "Your validator has changed your GEDP {year} goals and sent them back to you. Review the changes and send the goals for validation again."
+      },
+      "revertedOwner": {
+        "subject": "GEDP {year}: HR has reverted the status of your goals",
+        "body": "HR has reverted the status of your GEDP {year} goals. Previous status: {fromStatus}."
+      },
+      "revertedValidator": {
+        "subject": "GEDP {year}: HR has reverted the status of goals – {employeeName}",
+        "body": "HR has reverted the status of the GEDP {year} goals of {employeeName}, whose goals you validate. Previous status: {fromStatus}."
+      },
+      "validatorComment": "Comment from your validator:\n{comment}",
+      "hrReason": "Reason given by HR:\n{comment}",
+      "changesLine": "Changes to your performance goals: {list}.",
+      "noChangesLine": "Your performance goals do not differ from your last version.",
+      "changeCount": {
+        "changed": "{count, plural, one {# goal changed} other {# goals changed}}",
+        "added": "{count} new",
+        "cancelled": "{count} cancelled",
+        "removed": "{count} removed"
       },
       "statusLine": "Status: {status}",
       "linkLine": "Open in GEDP: {link}",

@@ -9,6 +9,10 @@ vi.mock("@/server/db", () => ({ db: () => fakeDb }));
 const refresh = vi.fn();
 vi.mock("next/cache", () => ({ refresh }));
 
+// v2-14: the N6 mails queued with the revert are flushed by Next's `after`, once the response is out.
+const after = vi.fn();
+vi.mock("next/server", () => ({ after }));
+
 const revertDocumentStatus = vi.fn();
 vi.mock("@/server/workflow", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/workflow")>()),
@@ -36,9 +40,9 @@ describe("[WF-08] revertDocumentStatusAction", () => {
     expect(revertDocumentStatus).not.toHaveBeenCalled();
   });
 
-  it("passes the session viewer (never the payload) and refreshes the list", async () => {
+  it("passes the session viewer (never the payload) and after() as the mail scheduler, and refreshes the list", async () => {
     expect(await revertDocumentStatusAction(INPUT)).toEqual({ ok: true });
-    expect(revertDocumentStatus).toHaveBeenCalledWith(fakeDb, HR, INPUT);
+    expect(revertDocumentStatus).toHaveBeenCalledWith(fakeDb, HR, INPUT, { schedule: after });
     expect(refresh).toHaveBeenCalledOnce();
   });
 

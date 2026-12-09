@@ -1638,13 +1638,39 @@
         "subject": "GEDP {year}: cele do walidacji – {employeeName}",
         "body": "{employeeName} przesyła Ci swoje cele na GEDP {year} do walidacji. Otwórz je, aby je zatwierdzić albo zwrócić do poprawy."
       },
+      "resubmitted": {
+        "subject": "GEDP {year}: cele ponownie do walidacji – {employeeName}",
+        "body": "{employeeName} ponownie przesyła Ci cele na GEDP {year} do walidacji, po zmianach odesłanych przez walidatora. Otwórz je, aby je zatwierdzić albo zwrócić do poprawy."
+      },
       "approved": {
         "subject": "GEDP {year}: Twoje cele zostały zatwierdzone",
         "body": "Twoje cele na GEDP {year} zostały zatwierdzone. Od teraz możesz aktualizować ich postęp."
       },
       "returned": {
         "subject": "GEDP {year}: Twoje cele wróciły do poprawy",
-        "body": "Twoje cele na GEDP {year} zostały zwrócone do poprawy.\n\nKomentarz walidatora:\n{comment}"
+        "body": "Twoje cele na GEDP {year} zostały zwrócone do poprawy."
+      },
+      "changedByManager": {
+        "subject": "GEDP {year}: walidator zmienił Twoje cele",
+        "body": "Walidator zmienił Twoje cele na GEDP {year} i odesłał je do Ciebie. Przejrzyj zmiany i wyślij cele ponownie do walidacji."
+      },
+      "revertedOwner": {
+        "subject": "GEDP {year}: HR cofnął status Twoich celów",
+        "body": "Dział HR cofnął status Twoich celów na GEDP {year}. Poprzedni status: {fromStatus}."
+      },
+      "revertedValidator": {
+        "subject": "GEDP {year}: HR cofnął status celów – {employeeName}",
+        "body": "Dział HR cofnął status celów na GEDP {year} osoby, której cele walidujesz: {employeeName}. Poprzedni status: {fromStatus}."
+      },
+      "validatorComment": "Komentarz walidatora:\n{comment}",
+      "hrReason": "Powód podany przez HR:\n{comment}",
+      "changesLine": "Zmiany w celach wydajnościowych: {list}.",
+      "noChangesLine": "Treść celów wydajnościowych nie różni się od Twojej ostatniej wersji.",
+      "changeCount": {
+        "changed": "{count, plural, one {# cel zmieniony} few {# cele zmienione} many {# celów zmienionych} other {# celu zmienionego}}",
+        "added": "{count, plural, one {# nowy} few {# nowe} many {# nowych} other {# nowego}}",
+        "cancelled": "{count, plural, one {# anulowany} few {# anulowane} many {# anulowanych} other {# anulowanego}}",
+        "removed": "{count, plural, one {# usunięty} few {# usunięte} many {# usuniętych} other {# usuniętego}}"
       },
       "statusLine": "Status: {status}",
       "linkLine": "Otwórz w GEDP: {link}",

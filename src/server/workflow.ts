@@ -31,7 +31,7 @@ import {
   type UnfinishedDrafts,
 } from "@/domain/closing-conditions";
 import { writeAudit } from "@/server/audit";
-import { writeRevision } from "@/server/document-revisions";
+import { buildPackageSnapshot, summarizeChangesForOwner, writeRevision } from "@/server/document-revisions";
 import { flushNotifications, type DispatchOptions, type OutboxDb } from "@/server/mail/outbox";
 import { enqueueWorkflowMail, type WorkflowMailOptions } from "@/server/mail/workflow-mail";
 import {
@@ -57,7 +57,7 @@ import {
 //   with them) -> package conditions (send / close: WF-C4 only, O1) -> status update that
 //   re-asserts the "from" status, the pending mark and the actor in its WHERE and clears the mark
 //   -> document_status_history row -> document_revision snapshot (v2-12) -> audit row -> WF-07
-//   mail rows in the notification outbox (v2-10).
+//   mail rows in the notification outbox (v2-10; N1-N4 of plan v2, card v2-14).
 // Who validates is decided by the permission module (live N+1 or validatorOverride, canValidate),
 // never by gedp_document.validatorId, which only records who last validated. The same module says
 // whether the owner HAS a validator (hasValidator): SEND needs one, CLOSE (WF-09) needs none, and
@@ -248,8 +248,6 @@ function pendingWhere(rule: PendingChangesRule): Prisma.GedpDocumentWhereInput {
 /**
  * Status changes that queue no WF-07 mail. CLOSE (WF-09): the owner approved their own plan, so an
  * "approved" mail to them says nothing new, and there is no validator to tell.
- * SEND_TO_EMPLOYEE (v2-12) has no mail yet either: its target status has no WF-07 kind, so
- * enqueueWorkflowMail queues nothing until the N4 mail of card v2-14.
  */
 const SILENT_ACTIONS: ReadonlySet<WorkflowAction> = new Set<WorkflowAction>(["CLOSE"]);
 
@@ -268,6 +266,12 @@ export type ScheduleTask = (task: () => Promise<unknown>) => void;
 const runDetached: ScheduleTask = (task) => {
   void task();
 };
+
+/** Sends the mail rows a committed status change queued, after the response (never throws). */
+function scheduleFlush(db: OutboxDb, notificationIds: readonly bigint[], options: TransitionOptions): void {
+  if (notificationIds.length === 0) return;
+  (options.schedule ?? runDetached)(() => flushNotifications(db, notificationIds, options.dispatch));
+}
 
 export interface TransitionOptions {
   mail?: WorkflowMailOptions;
@@ -292,9 +296,7 @@ export async function transitionDocument(
   options: TransitionOptions = {},
 ): Promise<TransitionResult> {
   const { result, notificationIds } = await commitTransition(db, viewer, input, options.mail);
-  if (notificationIds.length > 0) {
-    (options.schedule ?? runDetached)(() => flushNotifications(db, notificationIds, options.dispatch));
-  }
+  scheduleFlush(db, notificationIds, options);
   return result;
 }
 
@@ -351,11 +353,15 @@ async function commitTransition(db: WorkflowWriter, viewer: Viewer, input: unkno
       data: { documentId, fromStatus: transition.from, toStatus: transition.to, authorId: viewer.id, comment },
       select: { id: true, createdAt: true },
     });
-    const revision = await writeRevision(tx, {
-      documentId,
-      kind: REVISION_KIND_OF_ACTION[action],
-      authorId: viewer.id,
-    });
+    const snapshot = await buildPackageSnapshot(tx, documentId);
+    const revision = await writeRevision(
+      tx,
+      { documentId, kind: REVISION_KIND_OF_ACTION[action], authorId: viewer.id },
+      snapshot,
+    );
+    // N4 / N3: SEND_TO_EMPLOYEE and a RETURN with pending changes hand N+1's changes to the owner.
+    const changes =
+      isValidatorAction && locked.hasPendingChanges ? await summarizeChangesForOwner(tx, documentId, snapshot) : null;
     await writeAudit(tx, {
       actorId: viewer.id,
       entity: "gedp_document",
@@ -385,9 +391,13 @@ async function commitTransition(db: WorkflowWriter, viewer: Viewer, input: unkno
             documentId,
             historyId: entry.id,
             employeeId: access.employeeId,
+            actorId: viewer.id,
+            cause: "ACTION",
+            from: transition.from,
             to: transition.to,
             cycleYear: locked.cycleYear,
             comment,
+            changes,
           },
           mail,
         );
@@ -415,13 +425,19 @@ export const revertInputSchema = z
  * "Cofnij status" (WF-08): HR moves a document back to an earlier status with a required reason.
  * HR only, re-checked against the live row inside the transaction. Same transaction shape as
  * transitionDocument: lock -> HR -> visibility -> status still `from` -> cycle open -> update that
- * re-asserts `from` -> history row (reason as its comment) -> audit row. Goals are not touched, and
+ * re-asserts `from` -> history row (reason as its comment) -> audit row -> N6 mail rows to the owner
+ * and their validators (v2-14), sent after the commit like the WF-07 ones. Goals are not touched, and
  * validatorId keeps recording who last validated. No revision: the package itself does not change.
  * v2-12 (D2): N+1's unsent changes stay pending on the way back to DO_WALIDACJI (N+1 still may not
  * approve them); in a status the owner edits, the owner sees them anyway and the mark is cleared.
  * [ZAŁ] Only in an open cycle, like every other status change (a closed year stays as it was).
  */
-export async function revertDocumentStatus(db: WorkflowWriter, viewer: Viewer, input: unknown): Promise<TransitionResult> {
+export async function revertDocumentStatus(
+  db: WorkflowWriter & OutboxDb,
+  viewer: Viewer,
+  input: unknown,
+  options: TransitionOptions = {},
+): Promise<TransitionResult> {
   // Refused before reading the payload or the database: the session already says this is not HR.
   if (!viewer.isHrAdmin) throw new ForbiddenError("edit", "status revert: HR only");
   const { documentId, from, to, reason } = parseWorkflowInput(revertInputSchema, input);
@@ -429,7 +445,7 @@ export async function revertDocumentStatus(db: WorkflowWriter, viewer: Viewer, i
   // The widest table first (no database needed); the owner's validator is checked under the lock.
   if (!isRevertAllowed(from, to, true)) throw new WorkflowError("ILLEGAL_TRANSITION");
 
-  return db.$transaction(async (tx) => {
+  const { result, notificationIds } = await db.$transaction(async (tx) => {
     const locked = await lockDocument(tx, documentId);
     await requireActiveHrAdmin(tx, viewer);
     const access = await requireDocumentPermission(tx, viewer, documentId, "view");
@@ -459,8 +475,27 @@ export async function revertDocumentStatus(db: WorkflowWriter, viewer: Viewer, i
       before: { status: from, pendingManagerChanges: locked.hasPendingChanges },
       after: { status: to, reason, historyId: entry.id, pendingManagerChanges: keepsPending && locked.hasPendingChanges },
     });
-    return { documentId, from, to, historyId: entry.id, changedAt: entry.createdAt };
+    const notificationIds = await enqueueWorkflowMail(
+      tx,
+      {
+        documentId,
+        historyId: entry.id,
+        employeeId: access.employeeId,
+        actorId: viewer.id,
+        cause: "HR_REVERT",
+        from,
+        to,
+        cycleYear: locked.cycleYear,
+        comment: reason,
+        changes: null,
+      },
+      options.mail,
+    );
+    const reverted: TransitionResult = { documentId, from, to, historyId: entry.id, changedAt: entry.createdAt };
+    return { result: reverted, notificationIds };
   });
+  scheduleFlush(db, notificationIds, options);
+  return result;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { after } from "next/server";
 import { requireEmployee } from "@/server/current-employee";
 import { db } from "@/server/db";
 import { isAccessError } from "@/server/permissions";
@@ -8,7 +9,8 @@ import { revertDocumentStatus, WorkflowError, type WorkflowErrorCode } from "@/s
 
 // Server Action of "Cofnij status" (WF-08). The payload is untrusted: workflow.ts parses it with
 // zod and re-checks HR against the live row inside the write transaction. The viewer always comes
-// from the session, never from the payload.
+// from the session, never from the payload. The N6 mails committed with the revert are sent by
+// `after`, once the response is out (src/server/mail/outbox.ts; the cron retries a failed send).
 
 export type RevertActionErrorCode = WorkflowErrorCode | "FORBIDDEN" | "FAILED";
 export type RevertActionResult = { ok: true } | { ok: false; code: RevertActionErrorCode };
@@ -40,7 +42,7 @@ export async function revertDocumentStatusAction(input: unknown): Promise<Revert
   const viewer = await requireEmployee();
   if (!viewer.isHrAdmin) return { ok: false, code: "FORBIDDEN" };
   try {
-    await revertDocumentStatus(db(), viewer, input);
+    await revertDocumentStatus(db(), viewer, input, { schedule: after });
   } catch (error: unknown) {
     return failure(error);
   }

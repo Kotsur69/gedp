@@ -5,6 +5,8 @@ import {
   OWNER_VERSION_KINDS,
   PACKAGE_SNAPSHOT_VERSION,
   parsePackageSnapshot,
+  summarizeDiff,
+  type DiffSummary,
   type PackageGoalSnapshot,
   type PackageSnapshot,
   type RevisionKind,
@@ -136,6 +138,25 @@ export async function requireOwnerVersion(db: RevisionReader, documentId: number
   const version = await latestRevision(db, documentId, OWNER_VERSION_KINDS);
   if (!version) throw new Error(`D5: document ${documentId} has pending N+1 changes but no SENT or APPROVED revision`);
   return version.snapshot;
+}
+
+/**
+ * N4 (v2-14): counts of what N+1 hands the owner with `current` (the package as it is handed back),
+ * against the owner's version - the same base the owner's diff screen uses (diffChoice OWNER).
+ * Null when there is no owner's version (a document sent before revisions existed): like that
+ * screen, the mail then shows no counts rather than counting every goal as new.
+ */
+export async function summarizeChangesForOwner(
+  db: RevisionReader,
+  documentId: number,
+  current: PackageSnapshot,
+): Promise<DiffSummary | null> {
+  const base = await latestRevision(db, documentId, OWNER_VERSION_KINDS);
+  if (!base) {
+    console.warn(`[revisions] document ${documentId}: N+1 changes handed back without an owner's version, no counts`);
+    return null;
+  }
+  return summarizeDiff(diffPackage(base.snapshot.performanceGoals, current.performanceGoals));
 }
 
 /** Point 7 of v2-12: was this goal in any APPROVED revision? Then it is never hard-deleted. */
