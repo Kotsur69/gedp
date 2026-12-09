@@ -4,13 +4,17 @@ import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import type { CycleStatus, DocumentStatus, GroupGoalType } from "@/generated/prisma/enums";
 import { editScope, isDocumentStatus } from "@/domain/document-status";
 import {
+  HR_ACKNOWLEDGE_AUDIT_ACTION,
   HR_CORRECTION_AUDIT_ACTION,
-  parseHrCorrectionReason,
+  HR_UNACKNOWLEDGE_AUDIT_ACTION,
   type HrCorrectionReasonErrorCode,
 } from "@/domain/hr-correction";
 import { writeAudit } from "@/server/audit";
-import { lockHrGoalDocument } from "@/server/goal-document";
+import { lockHrGoalDocument, type HrLockedGoalDocument } from "@/server/goal-document";
+import { flushHrCorrection, notifyHrCorrection, startHrCorrection } from "@/server/hr-correction";
+import type { OutboxDb } from "@/server/mail/outbox";
 import { ForbiddenError, requireDocumentPermission, type Viewer } from "@/server/permissions";
+import type { TransitionOptions } from "@/server/workflow";
 
 // Goal Centre, Part 1: the three Group goals (G1-01..12, WF-23).
 //
@@ -29,7 +33,11 @@ import { ForbiddenError, requireDocumentPermission, type Viewer } from "@/server
 //
 // HR-07 (correctBhpCommitmentAsHr): an active HR admin corrects the text of a BHP commitment the
 // employee has already saved, in any status and cycle, with a required reason kept in the audit
-// row. HR never creates a commitment or an acknowledgement on someone's behalf.
+// row. HR never writes a commitment on someone's behalf.
+// v2-17 (setGroupGoalAcknowledgementAsHr): HR sets or removes the acknowledgement of Leadership /
+// Company values, in any status and cycle, with a required reason - e.g. an employee who confirmed
+// on paper, or a confirmation made by mistake. Both HR writers also queue the N7 mail
+// (src/server/hr-correction.ts); a save that changes nothing writes nothing.
 
 export const BHP_COMMITMENT_MAX_LENGTH = 1000;
 
@@ -56,6 +64,11 @@ export const bhpCommitmentInputSchema = z
 /** HR-07: the reason is checked separately (parseHrCorrectionReason) so its own codes reach the form. */
 export const hrBhpCorrectionInputSchema = z
   .object({ documentId: dbIdSchema, templateId: dbIdSchema, commitment: bhpCommitmentSchema, reason: z.unknown() })
+  .strict();
+
+/** v2-17: `acknowledged` true sets the acknowledgement, false removes it. */
+export const hrAcknowledgementInputSchema = z
+  .object({ documentId: dbIdSchema, templateId: dbIdSchema, acknowledged: z.boolean(), reason: z.unknown() })
   .strict();
 
 export type GroupGoalErrorCode =
@@ -253,6 +266,8 @@ export async function loadGroupGoals(
 
 type Tx = Prisma.TransactionClient;
 export type GroupGoalWriter = Pick<PrismaClient, "$transaction">;
+/** HR writers also flush their N7 mail after the commit. */
+export type HrGroupGoalWriter = GroupGoalWriter & OutboxDb;
 
 interface LockedDocumentRow {
   documentStatus: string;
@@ -381,21 +396,16 @@ export async function saveBhpCommitment(
  * previous and the new text and the reason.
  */
 export async function correctBhpCommitmentAsHr(
-  db: GroupGoalWriter,
+  db: HrGroupGoalWriter,
   viewer: Viewer,
   input: unknown,
+  options: TransitionOptions = {},
 ): Promise<AcknowledgedGoal> {
   const { documentId, templateId, commitment, reason } = parseInput(hrBhpCorrectionInputSchema, input);
-  const parsedReason = parseHrCorrectionReason(reason);
-  if (!parsedReason.ok) throw new GroupGoalError(parsedReason.code);
+  const save = startHrCorrection(reason, (code) => new GroupGoalError(code));
 
-  return db.$transaction(async (tx) => {
-    const document = await lockHrGoalDocument(tx, viewer, documentId);
-    const template = await tx.groupGoalTemplate.findUnique({
-      where: { id: templateId },
-      select: { id: true, type: true, cycleId: true },
-    });
-    if (!template || template.cycleId !== document.cycleId) throw new GroupGoalError("TEMPLATE_NOT_FOUND");
+  const corrected = await db.$transaction(async (tx) => {
+    const { document, template } = await lockHrTemplate(tx, viewer, documentId, templateId);
     if (template.type !== "BHP") throw new GroupGoalError("WRONG_GOAL_TYPE");
 
     const key = { documentId_templateId: { documentId, templateId } };
@@ -418,8 +428,86 @@ export async function correctBhpCommitmentAsHr(
       entityId: ack.id,
       action: HR_CORRECTION_AUDIT_ACTION,
       before: { documentId, templateId, type: template.type, hsCommitment: before.hsCommitment },
-      after: { documentId, templateId, type: template.type, hsCommitment: ack.hsCommitment, reason: parsedReason.reason },
+      after: { documentId, templateId, type: template.type, hsCommitment: ack.hsCommitment, reason: save.reason },
     });
+    await notifyHrCorrection(tx, viewer, document, save, "GROUP", options);
     return { templateId, acknowledgedAt: ack.acknowledgedAt, commitment: ack.hsCommitment };
   });
+  flushHrCorrection(db, save, options);
+  return corrected;
+}
+
+/** HR lock (live active-HR check, document row) and the template, which must be of the document's cycle. */
+async function lockHrTemplate(
+  tx: Tx,
+  viewer: Viewer,
+  documentId: number,
+  templateId: number,
+): Promise<{ document: HrLockedGoalDocument; template: { id: number; type: GroupGoalType } }> {
+  const document = await lockHrGoalDocument(tx, viewer, documentId);
+  const template = await tx.groupGoalTemplate.findUnique({
+    where: { id: templateId },
+    select: { id: true, type: true, cycleId: true },
+  });
+  if (!template || template.cycleId !== document.cycleId) throw new GroupGoalError("TEMPLATE_NOT_FOUND");
+  return { document, template };
+}
+
+/** v2-17: a Leadership / Company values goal after HR set or removed its acknowledgement. */
+export interface HrAcknowledgement {
+  templateId: number;
+  acknowledgedAt: Date | null;
+}
+
+/**
+ * v2-17: HR sets (`acknowledged: true`, dated now) or removes the acknowledgement of a Leadership or
+ * Company values goal, in any status and cycle, with a required reason. The BHP goal is refused: its
+ * acknowledgement is the employee's own commitment (correctBhpCommitmentAsHr corrects its text).
+ * Already in the requested state: nothing is written.
+ */
+export async function setGroupGoalAcknowledgementAsHr(
+  db: HrGroupGoalWriter,
+  viewer: Viewer,
+  input: unknown,
+  options: TransitionOptions = {},
+): Promise<HrAcknowledgement> {
+  const { documentId, templateId, acknowledged, reason } = parseInput(hrAcknowledgementInputSchema, input);
+  const save = startHrCorrection(reason, (code) => new GroupGoalError(code));
+
+  const result = await db.$transaction(async (tx): Promise<HrAcknowledgement> => {
+    const { document, template } = await lockHrTemplate(tx, viewer, documentId, templateId);
+    if (template.type === "BHP") throw new GroupGoalError("WRONG_GOAL_TYPE");
+    const key = { documentId_templateId: { documentId, templateId } };
+    const before = await tx.groupGoalAck.findUnique({ where: key, select: { id: true, acknowledgedAt: true } });
+    if ((before !== null) === acknowledged) return { templateId, acknowledgedAt: before?.acknowledgedAt ?? null };
+
+    const audit = { documentId, templateId, type: template.type };
+    let acknowledgedAt: Date | null = null;
+    if (before) {
+      await tx.groupGoalAck.delete({ where: key });
+      await writeAudit(tx, {
+        actorId: viewer.id,
+        entity: "group_goal_ack",
+        entityId: before.id,
+        action: HR_UNACKNOWLEDGE_AUDIT_ACTION,
+        before: { ...audit, acknowledgedAt: before.acknowledgedAt },
+        after: { ...audit, acknowledgedAt: null, reason: save.reason },
+      });
+    } else {
+      const ack = await tx.groupGoalAck.create({ data: { documentId, templateId }, select: { id: true, acknowledgedAt: true } });
+      await writeAudit(tx, {
+        actorId: viewer.id,
+        entity: "group_goal_ack",
+        entityId: ack.id,
+        action: HR_ACKNOWLEDGE_AUDIT_ACTION,
+        before: { ...audit, acknowledgedAt: null },
+        after: { ...audit, acknowledgedAt: ack.acknowledgedAt, reason: save.reason },
+      });
+      acknowledgedAt = ack.acknowledgedAt;
+    }
+    await notifyHrCorrection(tx, viewer, document, save, "GROUP", options);
+    return { templateId, acknowledgedAt };
+  });
+  flushHrCorrection(db, save, options);
+  return result;
 }

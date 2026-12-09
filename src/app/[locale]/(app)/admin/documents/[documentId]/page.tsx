@@ -10,6 +10,7 @@ import type { Locale } from "@/i18n/config";
 import { requireEmployee } from "@/server/current-employee";
 import { db } from "@/server/db";
 import { loadDevelopmentGoalContext, loadDevelopmentGoals } from "@/server/development-goals";
+import { wasDocumentSent } from "@/server/goal-document";
 import { BHP_COMMITMENT_MAX_LENGTH, loadGroupGoals } from "@/server/group-goals";
 import { loadGoalFormContext, loadPerformanceGoals } from "@/server/performance-goals";
 import { isAccessError, requireActiveHrAdmin, requireDocumentPermission } from "@/server/permissions";
@@ -18,11 +19,14 @@ import { Panel } from "../../../goal-centre/goal-centre-ui";
 import { DevelopmentGoalsReview, GroupGoalsReview, PerformanceGoalsReview } from "../../../goal-centre/team/[documentId]/document-review";
 import { DevelopmentGoalEditor, PerformanceGoalEditor } from "../../../goal-centre/team/[documentId]/validator-goal-editor";
 import { StatusBadge } from "../revert-status-dialog";
+import { AckCorrection } from "./ack-correction";
 import { BhpCorrection } from "./bhp-correction";
 
-// HR panel, one document (HR-07): any employee's document of any cycle, every part, with HR
-// correction in every status. Each goal opens its Part 2 / Part 3 window in HR mode (content only
-// plus the required reason); the BHP commitment has its own correction window. The status does
+// HR panel, one document (HR-07 / v2-17): any employee's document of any cycle, every part, with HR
+// correction in every status. Each goal opens its Part 2 / Part 3 window in HR mode (every field
+// plus the required reason, cancel or delete from the form), each part can get a new goal, the BHP
+// commitment has its own correction window and Leadership / Company values an acknowledgement
+// button. The weight total is shown as a warning only: HR saves do not check it. The status does
 // not change here ("Cofnij status" is on the list). HR only: anyone else gets the 403 page
 // ([locale]/forbidden.tsx); a missing document is 404. Every Server Action re-checks HR on the
 // live row.
@@ -48,18 +52,23 @@ function parseDocumentId(raw: string): number | null {
   return /^[1-9]\d{0,8}$/.test(raw) ? Number(raw) : null;
 }
 
-/** HR check against the live row, then the document; an invisible or missing one is 404. */
+/**
+ * HR check against the live row, then the document; an invisible or missing one is 404. v2-17: an
+ * HR admin's own document is 403 here - their goals go through their N+1 (the writers refuse too).
+ */
 async function guard(documentId: number) {
   const viewer = await requireEmployee();
   if (!viewer.isHrAdmin) forbidden();
+  let ownerId: number;
   try {
     await requireActiveHrAdmin(db(), viewer);
-    await requireDocumentPermission(db(), viewer, documentId, "view");
+    ownerId = (await requireDocumentPermission(db(), viewer, documentId, "view")).employeeId;
   } catch (error: unknown) {
     if (!isAccessError(error)) throw error;
     if (error.code === "FORBIDDEN") forbidden();
     notFound();
   }
+  if (ownerId === viewer.id) forbidden();
   return viewer;
 }
 
@@ -86,10 +95,15 @@ async function HrDocument({ params }: Props) {
   ]);
   // Types the goals already use stay selectable even if HR has deactivated them.
   const usedTypeIds = part2.goals.flatMap((goal) => (goal.targetTypeId === null ? [] : [goal.targetTypeId]));
-  const [performanceContext, messages] = await Promise.all([
+  const [performanceContext, messages, wasSent, approvedRevisions] = await Promise.all([
     loadGoalFormContext(db(), cycle.year, usedTypeIds),
     getMessages(),
+    wasDocumentSent(db(), documentId),
+    db().documentRevision.count({ where: { documentId, kind: "APPROVED" } }),
   ]);
+  // v2-17: HR's delete cancels a goal once the document was sent - and a performance goal once the
+  // document was ever approved (a self-close is never sent): the windows offer the action that runs.
+  const isPerformanceSent = wasSent || approvedRevisions > 0;
   const displayLocale = locale as Locale;
   const employeeName = `${employee.firstName} ${employee.lastName}`;
   const facts = [employee.amei, employee.department, employee.position].filter(Boolean).join(" · ");
@@ -151,21 +165,43 @@ async function HrDocument({ params }: Props) {
               maxLength={BHP_COMMITMENT_MAX_LENGTH}
             />
           )}
+          acknowledgementAction={(goal) => (
+            <AckCorrection
+              documentId={documentId}
+              templateId={goal.templateId}
+              goalName={t(`glossary.groupGoalTypes.${goal.type}`)}
+              isAcknowledged={goal.acknowledgedAt !== null}
+            />
+          )}
         />
-        <PerformanceGoalEditor documentId={documentId} goals={part2.goals} context={performanceContext} editor="hr">
+        <PerformanceGoalEditor
+          documentId={documentId}
+          goals={part2.goals}
+          context={performanceContext}
+          editor="hr"
+          wasSent={isPerformanceSent}
+        >
           <PerformanceGoalsReview
             goals={part2.goals}
             totalWeight={part2.counters.totalWeightInPlan}
             changedCount={part2.counters.changedByManager}
             canEdit
+            hr={{ canAdd: true }}
           />
         </PerformanceGoalEditor>
-        <DevelopmentGoalEditor documentId={documentId} goals={part3.goals} context={developmentContext} editor="hr">
+        <DevelopmentGoalEditor
+          documentId={documentId}
+          goals={part3.goals}
+          context={developmentContext}
+          editor="hr"
+          wasSent={wasSent}
+        >
           <DevelopmentGoalsReview
             goals={part3.goals}
             context={developmentContext}
             changedCount={part3.counters.changedByManager}
             canEdit
+            canAdd
             locale={displayLocale}
           />
         </DevelopmentGoalEditor>

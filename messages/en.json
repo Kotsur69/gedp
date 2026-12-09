@@ -1415,6 +1415,13 @@
         "UPDATE_BHP_COMMITMENT": "H&S commitment changed",
         "UPDATE_BY_HR": "Corrected by HR",
         "UPDATE_BY_MANAGER": "Changed by N+1",
+        "CREATE_BY_HR": "Added by HR",
+        "CANCEL_BY_HR": "Cancelled by HR",
+        "DELETE_BY_HR": "Deleted by HR",
+        "ACKNOWLEDGE_BY_HR": "Acknowledged by HR",
+        "UNACKNOWLEDGE_BY_HR": "Acknowledgement removed by HR",
+        "CREATE_BY_MANAGER": "Added by N+1",
+        "CANCEL_BY_MANAGER": "Cancelled by N+1",
         "HR_UPDATE": "Data changed by HR",
         "EXPORT": "Export",
         "EXPORT_EMPLOYEE": "Employee data export (GDPR)",
@@ -1615,7 +1622,7 @@
   },
   "hrCorrection": {
     "modeBadge": "HR correction mode",
-    "notice": "As HR you can correct goals in every part of the document, whatever its status and cycle. Every correction needs a reason - the reason and the previous and new values go to the audit log. The document status does not change.",
+    "notice": "As HR you can add, correct, cancel and delete goals in every part of the document and set Group goal acknowledgements, whatever the document status and cycle. Every correction needs a reason - the reason and the previous and new values go to the audit log, and the employee and their manager get an e-mail. The document status does not change.",
     "reasonLabel": "Reason for the correction",
     "reasonHint": "Goes to the audit log together with the previous and the new value. {count} / {max} characters",
     "required": "(required)",
@@ -1636,7 +1643,16 @@
       "FORBIDDEN": "You are not allowed to do this.",
       "FAILED": "Saving failed. Please try again.",
       "INVALID_INPUT": "The correction could not be saved. Refresh the page and try again."
-    }
+    },
+    "weightWarning": "Weight total of the goals in the plan: {weight}% (100% required). An HR correction does not check the total - the employee must complete it before sending the goals for validation.",
+    "setAcknowledgement": "Mark as acknowledged",
+    "removeAcknowledgement": "Remove acknowledgement",
+    "ackSetTitle": "HR acknowledgement of a goal",
+    "ackRemoveTitle": "Remove a goal acknowledgement",
+    "ackSetText": "The goal “{goal}” will be marked as acknowledged with today’s date.",
+    "ackRemoveText": "The acknowledgement of the goal “{goal}” will be removed - the goal goes back to not acknowledged.",
+    "confirmSet": "Acknowledge",
+    "confirmRemove": "Remove acknowledgement"
   },
   "mail": {
     "workflow": {
@@ -1693,6 +1709,17 @@
       "body": "{managerName} has added a development goal to your GEDP {year}. You will find it in the Goal Centre under Development goals, marked “Changed by N+1”.",
       "inPlanLine": "It is already in your plan and applies straight away – you do not need to send anything again.",
       "draftLine": "It is saved as a draft – complete it and add it to your plan."
+    },
+    "hrCorrection": {
+      "owner": {
+        "subject": "GEDP {year}: HR has corrected your goals",
+        "body": "HR has corrected your GEDP {year} goals. The status of your document has not changed. You will find the corrected goals in the Goal Centre."
+      },
+      "manager": {
+        "subject": "GEDP {year}: HR has corrected the goals of {employeeName}",
+        "body": "HR has corrected the GEDP {year} goals of your report {employeeName}. The status of the document has not changed."
+      },
+      "partLine": "Corrected part: {part}."
     }
   },
   "teamGoal": {

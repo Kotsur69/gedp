@@ -1,6 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { after } from "next/server";
 import type { GoalDraftReason, GoalField, GoalInputErrorCode } from "@/domain/performance-goal";
 import { requireEmployee } from "@/server/current-employee";
 import { db } from "@/server/db";
@@ -14,10 +15,15 @@ import {
   PerformanceGoalError,
   updatePerformanceGoal,
   updatePerformanceGoalAsValidator,
-  correctPerformanceGoalAsHr,
   type PerformanceGoalErrorCode,
   type SavedPerformanceGoal,
 } from "@/server/performance-goals";
+import {
+  cancelPerformanceGoalAsHr,
+  correctPerformanceGoalAsHr,
+  createPerformanceGoalAsHr,
+  deletePerformanceGoalAsHr,
+} from "@/server/performance-goal-hr";
 import { isAccessError } from "@/server/permissions";
 
 // Server Actions of Goal Centre Part 2. The payload is untrusted: performance-goals.ts validates it
@@ -112,7 +118,25 @@ export async function cancelPerformanceGoalAsValidatorAction(input: unknown): Pr
 /** HR-07: HR corrects a goal of any document, with a required reason (HR panel). */
 export async function correctPerformanceGoalAsHrAction(input: unknown): Promise<PerformanceGoalActionResult> {
   const viewer = await requireEmployee();
-  return run("hr correction", () => correctPerformanceGoalAsHr(db(), viewer, input));
+  return run("hr correction", () => correctPerformanceGoalAsHr(db(), viewer, input, { schedule: after }));
+}
+
+/** v2-17: HR adds a goal to any document (AUTO like the owner), with a required reason. */
+export async function createPerformanceGoalAsHrAction(input: unknown): Promise<PerformanceGoalActionResult> {
+  const viewer = await requireEmployee();
+  return runSave("hr create", () => createPerformanceGoalAsHr(db(), viewer, input, { schedule: after }));
+}
+
+/** v2-17: HR cancels a goal of any document, with a required reason. */
+export async function cancelPerformanceGoalAsHrAction(input: unknown): Promise<PerformanceGoalActionResult> {
+  const viewer = await requireEmployee();
+  return run("hr cancel", () => cancelPerformanceGoalAsHr(db(), viewer, input, { schedule: after }));
+}
+
+/** v2-17: HR deletes a goal of a never-sent document (otherwise it is cancelled), with a required reason. */
+export async function deletePerformanceGoalAsHrAction(input: unknown): Promise<PerformanceGoalActionResult> {
+  const viewer = await requireEmployee();
+  return run("hr delete", () => deletePerformanceGoalAsHr(db(), viewer, input, { schedule: after }));
 }
 
 /** Card trash icon - before the document is sent (G2-25). */

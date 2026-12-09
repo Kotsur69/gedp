@@ -16,16 +16,26 @@ import {
   HR_CORRECTION_REASON_MAX_LENGTH,
   parseHrCorrectionReason,
 } from "@/domain/hr-correction";
-import { correctDevelopmentGoalAsHr, DevelopmentGoalError } from "./development-goals";
-import { correctBhpCommitmentAsHr, GroupGoalError } from "./group-goals";
-import { correctPerformanceGoalAsHr, PerformanceGoalError } from "./performance-goals";
-import { ForbiddenError, NotFoundError } from "./permissions";
+import { correctDevelopmentGoalAsHr as correctDevelopment } from "./development-goal-hr";
+import { DevelopmentGoalError } from "./development-goals";
+import { correctBhpCommitmentAsHr as correctBhp, GroupGoalError } from "./group-goals";
+import { correctPerformanceGoalAsHr as correctPerformance } from "./performance-goal-hr";
+import { PerformanceGoalError } from "./performance-goals";
+import { ForbiddenError, NotFoundError, type Viewer } from "./permissions";
+import type { TransitionOptions } from "./workflow";
 
 // HR-07: HR corrects any document - every part, any status, any cycle - and every correction
 // needs a reason that lands in the audit row with the before / after values. Against the
 // in-memory fake client (tests/setup/workflow-fake-db.ts).
 
 const REASON = "Typo reported by the employee on 3 March";
+
+// v2-17: every HR save also queues the N7 mail; the rows stay queued here (no flush).
+const OPTIONS: TransitionOptions = { mail: { env: { GEDP_APP_URL: "https://gedp.example.com" } }, schedule: () => undefined };
+type Db = Parameters<typeof correctPerformance>[0];
+const correctPerformanceGoalAsHr = (db: Db, actor: Viewer, input: unknown) => correctPerformance(db, actor, input, OPTIONS);
+const correctDevelopmentGoalAsHr = (db: Db, actor: Viewer, input: unknown) => correctDevelopment(db, actor, input, OPTIONS);
+const correctBhpCommitmentAsHr = (db: Db, actor: Viewer, input: unknown) => correctBhp(db, actor, input, OPTIONS);
 const STATUSES: readonly DocumentStatusValue[] = ["SZKIC", "DO_WALIDACJI", "ZWROCONY", "ZATWIERDZONY"];
 
 const PLAN_PERFORMANCE_GOAL = {

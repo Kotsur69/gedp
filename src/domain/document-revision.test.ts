@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyHrCorrections,
   diffChoice,
   diffPackage,
   HANDED_BACK_KINDS,
@@ -193,5 +194,57 @@ describe("diffChoice (which diff a viewer is shown, v2-13)", () => {
   it("N+2 and HR (viewers who neither own nor validate) get no diff", () => {
     expect(statusesWhere(viewer)).toEqual([]);
     expect(statusesWhere({ ...viewer, hasPendingChanges: true })).toEqual([]);
+  });
+});
+
+describe("applyHrCorrections (v2-17: HR's later corrections laid over a base)", () => {
+  it("applies only the plan fields HR changed, so a change by someone else still shows in a diff", () => {
+    // Base: approved. Since then N+1 changed the title (pending), and HR corrected the weight.
+    const base = [goal(1), goal(2)];
+    const current = [goal(1, { title: "N+1 title", weight: 40 }), goal(2)];
+    const corrected = applyHrCorrections(base, [
+      { goalId: 1, before: goal(1, { title: "N+1 title" }), after: goal(1, { title: "N+1 title", weight: 40 }) },
+    ]);
+    expect(corrected[0]).toMatchObject({ title: "Goal 1", weight: 40 });
+    expect(diffPackage(corrected, current)).toEqual([
+      { goalId: 1, kind: "CHANGED", changes: [{ field: "title", before: "Goal 1", after: "N+1 title" }] },
+      { goalId: 2, kind: "UNCHANGED", changes: [] },
+    ]);
+  });
+
+  it("leaves a field the base did not hold as HR found it: nobody agreed HR's value over a pending one", () => {
+    // Approved weight 50; N+1 set 15 (unsent); HR corrected 15 -> 20.
+    const corrected = applyHrCorrections([goal(1)], [{ goalId: 1, before: goal(1, { weight: 15 }), after: goal(1, { weight: 20 }) }]);
+    expect(corrected[0]?.weight).toBe(50);
+    expect(diffPackage(corrected, [goal(1, { weight: 20 })])[0]).toMatchObject({ kind: "CHANGED" });
+  });
+
+  it("adds a goal HR added, drops one HR deleted, and keeps a cancel as HR's", () => {
+    const base = [goal(1), goal(2), goal(3)];
+    const corrected = applyHrCorrections(base, [
+      { goalId: 4, before: null, after: goal(4) },
+      { goalId: 2, before: goal(2), after: null },
+      { goalId: 3, before: goal(3), after: goal(3, { state: "ANULOWANY" }) },
+    ]);
+    const current = [goal(1), goal(3, { state: "ANULOWANY" }), goal(4)];
+    expect(diffPackage(corrected, current).every((entry) => entry.kind === "UNCHANGED")).toBe(true);
+    expect(base.map((g) => g.state)).toEqual(["W_PLANIE", "W_PLANIE", "W_PLANIE"]);
+  });
+
+  it("ignores a correction of a goal the base does not have, and the type code follows its id", () => {
+    const corrected = applyHrCorrections(
+      [goal(1)],
+      [
+        { goalId: 9, before: goal(9), after: goal(9, { title: "x" }) },
+        { goalId: 1, before: goal(1), after: goal(1, { targetTypeId: 3, targetTypeCode: "PROCENT" }) },
+      ],
+    );
+    expect(corrected).toEqual([goal(1, { targetTypeId: 3, targetTypeCode: "PROCENT" })]);
+  });
+
+  it("parses an HR_CORRECTION snapshot and refuses a correction without either side", () => {
+    const snapshot = { version: 1, performanceGoals: [goal(1)], correction: { goalId: 1, before: null, after: goal(1) } };
+    expect(parsePackageSnapshot(snapshot).correction?.goalId).toBe(1);
+    expect(() => parsePackageSnapshot({ ...snapshot, correction: { goalId: 1, before: null, after: null } })).toThrow();
   });
 });

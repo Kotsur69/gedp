@@ -24,11 +24,14 @@ import type { GoalDraftReason, GoalField, GoalSaveMode, PerformanceGoalContext }
 import { StateBadges } from "../development/goal-summary";
 import {
   cancelPerformanceGoalAction,
+  cancelPerformanceGoalAsHrAction,
   cancelPerformanceGoalAsValidatorAction,
   correctPerformanceGoalAsHrAction,
   createPerformanceGoalAction,
+  createPerformanceGoalAsHrAction,
   createPerformanceGoalAsValidatorAction,
   deletePerformanceGoalAction,
+  deletePerformanceGoalAsHrAction,
   updatePerformanceGoalAction,
   updatePerformanceGoalAsValidatorAction,
   type PerformanceGoalActionErrorCode,
@@ -45,6 +48,8 @@ import { useGoalForm } from "./use-goal-form";
 // discard confirmations inside the window. Display and input only: the server checks every rule
 // again and refreshes the page after a change. v2-13: the validator (N+1) also adds goals and cancels
 // them from the edit view ("Anuluj cel" in the footer); both are pending changes until N+1 sends them.
+// v2-17: HR does the same in any status (cancel once the document was sent, delete before), and every
+// HR save, cancel or delete carries the required reason, asked in the form and in the confirmation.
 
 export type DialogTarget = { kind: "create" } | { kind: "view" | "edit" | "confirmDelete"; goalId: number };
 type Mode = "view" | "edit" | "confirmDelete" | "confirmCancel" | "confirmDiscard";
@@ -68,8 +73,8 @@ type DialogProps = {
   canChange: boolean;
   wasSent: boolean;
   /**
-   * WF-04 "validator" and HR-07 "hr" edit content only (no plan or cancel buttons); "hr" also asks
-   * for the required correction reason.
+   * WF-04 "validator" and HR-07 "hr" edit content only and cancel from the edit view; "hr" also asks
+   * for the required correction reason (v2-17: and deletes before the document was sent).
    */
   editor?: GoalEditor;
   /** v2-08: the owner's save kept a draft; the list shows why (missing fields or a full plan). */
@@ -162,6 +167,8 @@ function DialogBody(props: BodyProps) {
     props;
   const isValidator = editor === "validator";
   const isHr = editor === "hr";
+  // The validator and HR ask to cancel or delete from the edit view, so "Nie" goes back there.
+  const confirmsFromEdit = editor !== "owner";
   const t = useTranslations("performanceGoals");
   const tCentre = useTranslations("goalCentre");
   const tCommon = useTranslations("common");
@@ -191,9 +198,9 @@ function DialogBody(props: BodyProps) {
         setMode("edit");
         return true;
       }
-      if (mode === "confirmCancel") {
-        focusRequestRef.current = isValidator ? fieldId(FIELD_ORDER[0]) : TITLE_ID;
-        setMode(isValidator ? "edit" : "view");
+      if (mode === "confirmCancel" || (mode === "confirmDelete" && confirmsFromEdit)) {
+        focusRequestRef.current = confirmsFromEdit ? fieldId(FIELD_ORDER[0]) : TITLE_ID;
+        setMode(confirmsFromEdit ? "edit" : "view");
         return true;
       }
       if (!isDirty) return false;
@@ -204,7 +211,7 @@ function DialogBody(props: BodyProps) {
     return () => {
       cancelRequestRef.current = null;
     };
-  }, [isDirty, mode, cancelRequestRef, isValidator]);
+  }, [isDirty, mode, cancelRequestRef, confirmsFromEdit]);
 
   const switchMode = (next: Mode, focusId: string) => {
     focusRequestRef.current = focusId;
@@ -269,9 +276,12 @@ function DialogBody(props: BodyProps) {
     }
     const payload = form.payload;
     run(() => {
-      // HR-07: content only, like WF-04, with the required reason.
-      if (goal && parsedReason?.ok) {
-        return correctPerformanceGoalAsHrAction({ goalId: goal.id, goal: payload, reason: parsedReason.reason });
+      // HR-07 / v2-17: a correction or a new goal (AUTO like the owner), with the required reason.
+      if (parsedReason?.ok) {
+        const reason = parsedReason.reason;
+        return goal
+          ? correctPerformanceGoalAsHrAction({ goalId: goal.id, goal: payload, reason })
+          : createPerformanceGoalAsHrAction({ documentId, mode: "AUTO", goal: payload, reason });
       }
       // WF-04: the validator's save never changes the goal's state, so it sends no mode.
       if (goal && isValidator) return updatePerformanceGoalAsValidatorAction({ goalId: goal.id, goal: payload });
@@ -280,7 +290,7 @@ function DialogBody(props: BodyProps) {
       return goal
         ? updatePerformanceGoalAction({ goalId: goal.id, mode: "AUTO", goal: payload })
         : createPerformanceGoalAction({ documentId, mode: "AUTO", goal: payload });
-    }, editor === "owner" || (isValidator && !goal) ? payload.title?.trim() || t("newGoal") : undefined);
+    }, editor === "owner" || !goal ? payload.title?.trim() || t("newGoal") : undefined);
   };
 
   /** "Zamknij": with unsaved changes it asks first (G2-20). */
@@ -298,6 +308,7 @@ function DialogBody(props: BodyProps) {
 
   const handleConfirm = () => {
     if (!goal || isPending) return;
+    if (isHr) return confirmAsHr(goal.id);
     run(() => {
       if (mode === "confirmDelete") return deletePerformanceGoalAction({ goalId: goal.id });
       return isValidator
@@ -306,12 +317,19 @@ function DialogBody(props: BodyProps) {
     });
   };
 
+  /** v2-17: HR's cancel or delete, with the reason asked in the confirmation. */
+  const confirmAsHr = (goalId: number) => {
+    const parsedReason = parseHrCorrectionReason(reason);
+    setReasonError(parsedReason.ok ? null : parsedReason.code);
+    if (!parsedReason.ok) return document.getElementById(REASON_ID)?.focus();
+    const input = { goalId, reason: parsedReason.reason };
+    run(() => (mode === "confirmDelete" ? deletePerformanceGoalAsHrAction(input) : cancelPerformanceGoalAsHrAction(input)));
+  };
+
   const handleConfirmNo = () => {
     if (isPending) return;
+    if (mode === "confirmDiscard" || confirmsFromEdit) return switchMode("edit", fieldId(FIELD_ORDER[0]));
     if (mode === "confirmDelete") return requestClose();
-    if (mode === "confirmDiscard") return switchMode("edit", fieldId(FIELD_ORDER[0]));
-    // The validator asks to cancel from the edit view, so "Nie" goes back there.
-    if (isValidator) return switchMode("edit", fieldId(FIELD_ORDER[0]));
     switchMode("view", TITLE_ID);
   };
 
@@ -320,7 +338,12 @@ function DialogBody(props: BodyProps) {
   // The validator and HR only change content: their saves keep the goal's state, and the view mode
   // has no "Anuluj cel" for them. v2-13: the validator cancels from the edit view instead.
   const isContentOnly = editor !== "owner";
-  const mayValidatorCancel = isValidator && mayChange && goal !== null;
+  const mayCancelInEdit = confirmsFromEdit && mayChange && goal !== null;
+  // v2-17: HR deletes a goal of a document that was never sent (the server cancels it otherwise).
+  const editViewConfirm: Mode = isHr && !wasSent ? "confirmDelete" : "confirmCancel";
+  const reasonField = (
+    <CorrectionReasonField id={REASON_ID} value={reason} onChange={setReason} error={reasonError} isPending={isPending} />
+  );
   const confirmText = {
     confirmDelete: tCentre("deleteConfirm"),
     confirmCancel: tCentre("cancelConfirm"),
@@ -359,21 +382,14 @@ function DialogBody(props: BodyProps) {
             isPending={isPending}
           />
         )}
-        {mode === "edit" && isHr && (
-          <CorrectionReasonField
-            id={REASON_ID}
-            value={reason}
-            onChange={setReason}
-            error={reasonError}
-            isPending={isPending}
-          />
-        )}
+        {mode === "edit" && isHr && reasonField}
         {mode !== "edit" && goal && <PerformanceGoalSummary goal={goal} context={context} />}
         {mode !== "view" && mode !== "edit" && (
           <p role="alert" className="mt-6 rounded-xl bg-notice-surface px-4 py-3 text-sm font-semibold text-notice">
             {confirmText[mode]}
           </p>
         )}
+        {isHr && (mode === "confirmCancel" || mode === "confirmDelete") && reasonField}
         {actionError && (
           <p id={ERROR_ID} role="alert" tabIndex={-1} className="mt-4 text-sm font-semibold text-danger focus:outline-none">
             {isValidator && actionError === "NOT_EDITABLE"
@@ -399,10 +415,10 @@ function DialogBody(props: BodyProps) {
         )}
         {mode === "edit" && (
           <>
-            {mayValidatorCancel && (
+            {mayCancelInEdit && (
               <div className="mr-auto">
-                <GoalActionButton variant="danger" onClick={() => switchMode("confirmCancel", CONFIRM_NO_ID)} isBusy={isPending}>
-                  {tCentre("cancelGoal")}
+                <GoalActionButton variant="danger" onClick={() => switchMode(editViewConfirm, CONFIRM_NO_ID)} isBusy={isPending}>
+                  {editViewConfirm === "confirmDelete" ? tCentre("deleteGoal") : tCentre("cancelGoal")}
                 </GoalActionButton>
               </div>
             )}

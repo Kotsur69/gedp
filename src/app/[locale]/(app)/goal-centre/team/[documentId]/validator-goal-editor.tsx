@@ -17,11 +17,11 @@ import { PerformanceGoalDialog, type DialogTarget } from "../../performance/perf
 // window N+1 changes content and may cancel a performance goal ("Anuluj cel"); a goal's state never
 // changes otherwise. Performance goal changes stay pending until "Wyślij zmiany do pracownika"
 // (status panel); development goal changes apply at once (O1). The server re-checks every rule.
-// HR-07 reuses the same editors with editor="hr" (HR panel): the windows then also ask for a reason
-// and offer no add or cancel.
+// HR-07 / v2-17 reuse the same editors with editor="hr" (HR panel): HR adds, corrects, cancels and
+// deletes in any status, and every window also asks for the correction reason.
 
 // `canChange` is true because the page renders an editor only when the workflow says the validator
-// may edit. `wasSent` only decides "Anuluj cel" vs delete, which content-only editors never offer.
+// may edit (HR: always). `wasSent` decides HR's "Anuluj cel" vs "Usuń cel"; N+1 only ever cancels.
 
 /** Opens the goal window of the nearest editor: a new goal or an existing one in edit mode. */
 type OpenGoal = (target: { kind: "create" } | { kind: "edit"; goalId: number }) => void;
@@ -34,6 +34,8 @@ type EditorProps<Goal, Context> = {
   context: Context;
   /** "validator" (WF-04, default) or "hr" (HR-07: the windows also ask for the correction reason). */
   editor?: Exclude<GoalEditor, "owner">;
+  /** v2-17, HR: the document has been sent (cancel), else a goal is deleted. */
+  wasSent?: boolean;
   children: ReactNode;
 };
 
@@ -62,6 +64,7 @@ export function PerformanceGoalEditor({
   goals,
   context,
   editor = "validator",
+  wasSent = true,
   children,
 }: EditorProps<PerformanceGoalItem, PerformanceGoalContext>) {
   const [target, setTarget] = useState<DialogTarget | null>(null);
@@ -80,7 +83,7 @@ export function PerformanceGoalEditor({
         context={context}
         documentId={documentId}
         canChange
-        wasSent
+        wasSent={wasSent}
         editor={editor}
         onDraftSaved={draftNotice.show}
         onClosed={() => setTarget(null)}
@@ -94,6 +97,7 @@ export function DevelopmentGoalEditor({
   goals,
   context,
   editor = "validator",
+  wasSent = true,
   children,
 }: EditorProps<DevelopmentGoalItem, DevelopmentGoalContext>) {
   const [target, setTarget] = useState<DialogTarget | null>(null);
@@ -112,7 +116,7 @@ export function DevelopmentGoalEditor({
         context={context}
         documentId={documentId}
         canChange
-        wasSent
+        wasSent={wasSent}
         editor={editor}
         onDraftSaved={draftNotice.show}
         onClosed={() => setTarget(null)}

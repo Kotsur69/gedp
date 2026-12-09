@@ -258,8 +258,9 @@ export function createFakeDb(initial: State, options: FakeOptions = {}) {
   const findDocuments = (where: unknown) => state.documents.filter((doc) => matches(doc, where, documentRelations));
   const findAck = ({ documentId_templateId: key }: AckKey) =>
     state.acks.find((a) => a.documentId === key.documentId && a.templateId === key.templateId);
+  // Reads return copies, like a real query result: a later update must not change what was read.
   const goalTable = <G extends Row>(rows: () => G[]) => ({
-    findMany: async ({ where }: { where: unknown }) => rows().filter((g) => matches(g, where)),
+    findMany: async ({ where }: { where: unknown }) => rows().filter((g) => matches(g, where)).map((g) => ({ ...g })),
     // Column defaults of the real tables; the select is ignored (callers read what they wrote).
     create: async ({ data }: { data: Row }) => {
       const goal = { progress: 0, changedByManager: false, ...data, id: nextId++ } as unknown as G;
@@ -271,14 +272,20 @@ export function createFakeDb(initial: State, options: FakeOptions = {}) {
       if (index < 0) throw new Error(`fake db: no goal ${where.id}`);
       return rows().splice(index, 1)[0];
     },
-    findFirst: async ({ where }: { where: unknown }) => rows().find((g) => matches(g, where)) ?? null,
-    findUnique: async ({ where }: { where: unknown }) => rows().find((g) => matches(g, where)) ?? null,
+    findFirst: async ({ where }: { where: unknown }) => {
+      const goal = rows().find((g) => matches(g, where));
+      return goal ? { ...goal } : null;
+    },
+    findUnique: async ({ where }: { where: unknown }) => {
+      const goal = rows().find((g) => matches(g, where));
+      return goal ? { ...goal } : null;
+    },
     count: async ({ where }: { where: unknown }) => rows().filter((g) => matches(g, where)).length,
     update: async ({ where, data }: { where: { id: number }; data: Row }) => {
       const goal = rows().find((g) => g.id === where.id);
       if (!goal) throw new Error(`fake db: no goal ${where.id}`);
       Object.assign(goal, data);
-      return goal;
+      return { ...goal };
     },
   });
 
@@ -291,6 +298,7 @@ export function createFakeDb(initial: State, options: FakeOptions = {}) {
       return [
         {
           documentStatus: doc.status,
+          employeeId: doc.employeeId,
           cycleStatus: status,
           cycleId: id,
           cycleYear: year,
@@ -369,6 +377,19 @@ export function createFakeDb(initial: State, options: FakeOptions = {}) {
         const ack = findAck(where);
         if (!ack) throw new Error(`fake db: no ack ${JSON.stringify(where)}`);
         Object.assign(ack, data);
+        return ack;
+      },
+      // v2-17: HR sets or removes a Leadership / Company values acknowledgement.
+      create: async ({ data }: { data: { documentId: number; templateId: number } }) => {
+        if (findAck({ documentId_templateId: data })) throw new Error(`fake db: duplicate ack ${JSON.stringify(data)}`);
+        const ack = { ...data, id: nextId++, hsCommitment: null, acknowledgedAt: new Date(Date.UTC(2027, 2, 1)) };
+        state.acks.push(ack);
+        return { ...ack };
+      },
+      delete: async ({ where }: { where: AckKey }) => {
+        const ack = findAck(where);
+        if (!ack) throw new Error(`fake db: no ack ${JSON.stringify(where)}`);
+        state.acks = state.acks.filter((a) => a !== ack);
         return ack;
       },
     },

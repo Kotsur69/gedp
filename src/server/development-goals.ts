@@ -25,15 +25,10 @@ import {
   type GoalDraftReason,
   type GoalSaveRequest,
 } from "@/domain/performance-goal";
-import {
-  HR_CORRECTION_AUDIT_ACTION,
-  parseHrCorrectionReason,
-  type HrCorrectionReasonErrorCode,
-} from "@/domain/hr-correction";
+import type { HrCorrectionReasonErrorCode } from "@/domain/hr-correction";
 import { writeAudit } from "@/server/audit";
 import {
   fromIsoDate,
-  lockHrGoalDocument,
   lockOwnGoalDocument,
   lockValidatorGoalDocument,
   MANAGER_CREATE_AUDIT_ACTION,
@@ -75,8 +70,9 @@ import { scheduleFlush, type TransitionOptions } from "@/server/workflow";
 //   their own N+1 too) adds a goal in every status of an open cycle, under the owner's rules (AUTO,
 //   v2-05 maximum, 50 per document). Applied at once (O1): changedByManager = true, audited as
 //   CREATE_BY_MANAGER, one mail to the employee (mail/development-goal-mail.ts) - no pending change.
-// - HR-07 (correctDevelopmentGoalAsHr): an active HR admin corrects any goal of any document (any
-//   status, any cycle) with a required reason; same content-only path, without the N+1 flag.
+// - HR-07 / v2-17 (development-goal-hr.ts): an active HR admin adds, corrects, cancels or deletes any
+//   goal of any document (any status, any cycle) with a required reason, through the writers
+//   exported here (insertGoal, updateGoalContent, lockGoal) and their afterChange hook.
 
 const MAX_INT4 = 2_147_483_647;
 /** [ZAŁ] Upper bound per document (Q-03); counts cancelled goals too. Same as Part 2. */
@@ -93,10 +89,6 @@ export const updateDevelopmentGoalInputSchema = z
 export const developmentGoalIdInputSchema = z.object({ goalId: dbIdSchema }).strict();
 /** WF-04: no save mode - the validator changes a goal's content, never its state. */
 export const validatorUpdateDevelopmentGoalInputSchema = z.object({ goalId: dbIdSchema, goal: z.unknown() }).strict();
-/** HR-07: content only, like WF-04, plus the required reason (checked by parseHrCorrectionReason). */
-export const hrCorrectDevelopmentGoalInputSchema = z
-  .object({ goalId: dbIdSchema, goal: z.unknown(), reason: z.unknown() })
-  .strict();
 
 /** Rule violations that are not about the payload. */
 export type DevelopmentGoalStateErrorCode =
@@ -148,7 +140,7 @@ export function developmentGoalHttpStatus(error: unknown): number {
   return HTTP_SERVER_ERROR;
 }
 
-function parseEnvelope<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
+export function parseEnvelope<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) throw new DevelopmentGoalError("INVALID_INPUT");
   return parsed.data;
@@ -172,7 +164,7 @@ export interface DevelopmentGoalView extends DevelopmentGoalData {
   changedByManager: boolean;
 }
 
-const goalSelect = {
+export const goalSelect = {
   id: true,
   documentId: true,
   competencyId: true,
@@ -187,9 +179,9 @@ const goalSelect = {
   changedByManager: true,
 } satisfies Prisma.DevelopmentGoalSelect;
 
-type GoalRow = Prisma.DevelopmentGoalGetPayload<{ select: typeof goalSelect }>;
+export type GoalRow = Prisma.DevelopmentGoalGetPayload<{ select: typeof goalSelect }>;
 
-function toView(row: GoalRow): DevelopmentGoalView {
+export function toView(row: GoalRow): DevelopmentGoalView {
   return {
     ...row,
     startDate: toIsoDate(row.startDate),
@@ -213,7 +205,7 @@ function snapshot(goal: DevelopmentGoalData & { state: DevelopmentGoalState }) {
   };
 }
 
-const auditRecord = (goal: DevelopmentGoalView) => ({ documentId: goal.documentId, ...snapshot(goal) });
+export const auditRecord = (goal: DevelopmentGoalView) => ({ documentId: goal.documentId, ...snapshot(goal) });
 const stateFor = (mode: GoalSaveMode): DevelopmentGoalState => (mode === "PLAN" ? "W_PLANIE" : "SZKIC");
 
 // ---------------------------------------------------------------------------
@@ -298,7 +290,7 @@ export async function loadDevelopmentGoals(
 // Writing
 // ---------------------------------------------------------------------------
 
-type Tx = Prisma.TransactionClient;
+export type Tx = Prisma.TransactionClient;
 export type DevelopmentGoalWriter = Pick<PrismaClient, "$transaction">;
 /** v2-16: the validator's create also flushes its mail after the commit. */
 export type ValidatorDevelopmentGoalWriter = DevelopmentGoalWriter & OutboxDb;
@@ -316,13 +308,13 @@ async function lockValidatedDocument(tx: Tx, viewer: Viewer, documentId: number)
   return document;
 }
 
-type DocumentLocker<D> = (tx: Tx, viewer: Viewer, documentId: number) => Promise<D>;
+export type DocumentLocker<D> = (tx: Tx, viewer: Viewer, documentId: number) => Promise<D>;
 
 /**
  * Locks the goal's document (owner or WF-04 validator locker), then re-reads the goal under that
  * lock (missing = not found).
  */
-async function lockGoal<D>(
+export async function lockGoal<D>(
   tx: Tx,
   viewer: Viewer,
   goalId: number,
@@ -342,7 +334,7 @@ async function lockGoal<D>(
 
 const lockEditableGoal = (tx: Tx, viewer: Viewer, goalId: number) => lockGoal(tx, viewer, goalId, lockEditableDocument);
 
-type DocumentInCycle = Pick<LockedGoalDocument, "cycleId" | "cycleYear" | "limits">;
+export type DocumentInCycle = Pick<LockedGoalDocument, "cycleId" | "cycleYear" | "limits">;
 
 /** Inside a write: the catalogue of the document's cycle and the limits read with the lock. */
 async function contextFor(tx: Tx, document: DocumentInCycle): Promise<DevelopmentGoalContext> {
@@ -410,11 +402,13 @@ function goalColumns(data: DevelopmentGoalData, state: DevelopmentGoalState, pre
   };
 }
 
-interface CreateWriter<D extends DocumentInCycle> {
+export interface CreateWriter<D extends DocumentInCycle> {
   lockDocument: DocumentLocker<D>;
   auditAction: string;
   /** v2-16: N+1's goal is "Zmieniony przez N+1" from the start. */
   marksChangedByManager: boolean;
+  /** HR-07 / v2-17: added to the audit row's `after` (the reason). */
+  auditAfter?: Readonly<Record<string, unknown>>;
 }
 
 const OWNER_CREATE: CreateWriter<LockedGoalDocument> = {
@@ -430,7 +424,7 @@ const VALIDATOR_CREATE: CreateWriter<ValidatorLockedGoalDocument> = {
 };
 
 /** Inside a write: lock, the owner's rules (maximum per document, AUTO, v2-05), insert, audit. */
-async function insertGoal<D extends DocumentInCycle>(
+export async function insertGoal<D extends DocumentInCycle>(
   tx: Tx,
   viewer: Viewer,
   input: z.output<typeof createDevelopmentGoalInputSchema>,
@@ -463,13 +457,14 @@ async function insertGoal<D extends DocumentInCycle>(
     after: {
       ...auditRecord(created),
       ...(writer.marksChangedByManager ? { changedByManager: created.changedByManager } : {}),
+      ...writer.auditAfter,
     },
   });
   return { document, created: { ...created, draftReason } };
 }
 
 /** Parses the create envelope and refuses payload errors before any database call. */
-function parseCreateInput(input: unknown): z.output<typeof createDevelopmentGoalInputSchema> {
+export function parseCreateInput(input: unknown): z.output<typeof createDevelopmentGoalInputSchema> {
   const parsed = parseEnvelope(createDevelopmentGoalInputSchema, input);
   // Malformed date, end before start, unknown keys: refused here; the cycle's rules follow under the lock.
   parseGoal(precheckMode(parsed.mode), parsed.goal);
@@ -588,43 +583,24 @@ export async function updateDevelopmentGoalAsValidator(
   });
 }
 
-/**
- * HR-07: HR corrects a goal of any document, whatever its status or cycle, with a required reason.
- * Content only, like WF-04; "Zmieniony przez N+1" is left as it is. The audit row keeps
- * before / after and the reason.
- */
-export async function correctDevelopmentGoalAsHr(
-  db: DevelopmentGoalWriter,
-  viewer: Viewer,
-  input: unknown,
-): Promise<DevelopmentGoalView> {
-  const { goalId, goal, reason } = parseEnvelope(hrCorrectDevelopmentGoalInputSchema, input);
-  const parsedReason = parseHrCorrectionReason(reason);
-  if (!parsedReason.ok) throw new DevelopmentGoalError(parsedReason.code);
-  return updateGoalContent(db, viewer, goalId, goal, {
-    lockDocument: lockHrGoalDocument,
-    auditAction: HR_CORRECTION_AUDIT_ACTION,
-    marksChangedByManager: false,
-    reason: parsedReason.reason,
-  });
-}
-
-interface ContentEditor {
-  lockDocument: DocumentLocker<DocumentInCycle>;
+export interface ContentEditor<D extends DocumentInCycle> {
+  lockDocument: DocumentLocker<D>;
   auditAction: string;
   /** WF-04 sets "Zmieniony przez N+1"; HR-07 leaves the flag as it is. */
   marksChangedByManager: boolean;
   /** HR-07: stored in the audit row's `after`. */
   reason?: string;
+  /** v2-17: under the lock, only when the goal really changes, after its audit row (HR: the N7 mail). */
+  afterChange?: (tx: Tx, document: D) => Promise<void>;
 }
 
 /** Content-only full replace shared by WF-04 and HR-07: the goal's state never changes. */
-async function updateGoalContent(
+export async function updateGoalContent<D extends DocumentInCycle>(
   db: DevelopmentGoalWriter,
   viewer: Viewer,
   goalId: number,
   goal: unknown,
-  editor: ContentEditor,
+  editor: ContentEditor<D>,
 ): Promise<DevelopmentGoalView> {
   // The lenient mode refuses malformed payloads before any database call; PLAN rules follow below.
   parseGoal("DRAFT", goal);
@@ -661,6 +637,7 @@ async function updateGoalContent(
         ...(editor.reason === undefined ? {} : { reason: editor.reason }),
       },
     });
+    await editor.afterChange?.(tx, document);
     return updated;
   });
 }

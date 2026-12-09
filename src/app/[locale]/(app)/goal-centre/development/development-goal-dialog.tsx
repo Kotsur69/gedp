@@ -20,10 +20,13 @@ import type { GoalDraftReason } from "@/domain/performance-goal";
 import type { Locale } from "@/i18n/config";
 import {
   cancelDevelopmentGoalAction,
+  cancelDevelopmentGoalAsHrAction,
   correctDevelopmentGoalAsHrAction,
   createDevelopmentGoalAction,
+  createDevelopmentGoalAsHrAction,
   createDevelopmentGoalAsValidatorAction,
   deleteDevelopmentGoalAction,
+  deleteDevelopmentGoalAsHrAction,
   updateDevelopmentGoalAction,
   updateDevelopmentGoalAsValidatorAction,
   type DevelopmentGoalActionErrorCode,
@@ -177,9 +180,15 @@ function DialogBody(props: BodyProps) {
     focusRequestRef.current = null;
   });
 
-  // Escape with unsaved edits asks inside the window (goalCentre.unsavedChanges).
+  // Escape with unsaved edits asks inside the window (goalCentre.unsavedChanges); v2-17: on HR's
+  // cancel / delete confirmation it goes back to the form.
   useEffect(() => {
     cancelRequestRef.current = () => {
+      if (isHr && (mode === "confirmCancel" || mode === "confirmDelete")) {
+        focusRequestRef.current = fieldId(FIELD_ORDER[0]);
+        setMode("edit");
+        return true;
+      }
       if (!isDirty) return false;
       focusRequestRef.current = CONFIRM_NO_ID;
       setMode("confirmDiscard");
@@ -188,7 +197,7 @@ function DialogBody(props: BodyProps) {
     return () => {
       cancelRequestRef.current = null;
     };
-  }, [isDirty, cancelRequestRef]);
+  }, [isDirty, isHr, mode, cancelRequestRef]);
 
   const switchMode = (next: Mode, focusId: string) => {
     focusRequestRef.current = focusId;
@@ -276,9 +285,12 @@ function DialogBody(props: BodyProps) {
       return;
     }
     run(() => {
-      // HR-07: content only, like WF-04, with the required reason.
-      if (goal && parsedReason?.ok) {
-        return correctDevelopmentGoalAsHrAction({ goalId: goal.id, goal: payload, reason: parsedReason.reason });
+      // HR-07 / v2-17: a correction or a new goal (AUTO like the owner), with the required reason.
+      if (parsedReason?.ok) {
+        const reason = parsedReason.reason;
+        return goal
+          ? correctDevelopmentGoalAsHrAction({ goalId: goal.id, goal: payload, reason })
+          : createDevelopmentGoalAsHrAction({ documentId, mode: "AUTO", goal: payload, reason });
       }
       // WF-04: the validator's save never changes the goal's state, so it sends no mode.
       if (goal && isValidator) return updateDevelopmentGoalAsValidatorAction({ goalId: goal.id, goal: payload });
@@ -287,7 +299,7 @@ function DialogBody(props: BodyProps) {
       return goal
         ? updateDevelopmentGoalAction({ goalId: goal.id, mode: "AUTO", goal: payload })
         : createDevelopmentGoalAction({ documentId, mode: "AUTO", goal: payload });
-    }, editor === "owner" || (isValidator && !goal) ? noticeNameOf(payload) : undefined);
+    }, editor === "owner" || !goal ? noticeNameOf(payload) : undefined);
   };
 
   // Edit starts from the goal as it is now, not as it was when the window opened.
@@ -307,8 +319,18 @@ function DialogBody(props: BodyProps) {
     switchMode("view", TITLE_ID);
   };
 
+  /** v2-17: HR's cancel or delete, with the reason asked in the confirmation. */
+  const confirmAsHr = (goalId: number) => {
+    const parsedReason = parseHrCorrectionReason(reason);
+    setReasonError(parsedReason.ok ? null : parsedReason.code);
+    if (!parsedReason.ok) return document.getElementById(REASON_ID)?.focus();
+    const input = { goalId, reason: parsedReason.reason };
+    run(() => (mode === "confirmDelete" ? deleteDevelopmentGoalAsHrAction(input) : cancelDevelopmentGoalAsHrAction(input)));
+  };
+
   const handleConfirm = () => {
     if (!goal || isPending) return;
+    if (isHr) return confirmAsHr(goal.id);
     run(() =>
       mode === "confirmDelete"
         ? deleteDevelopmentGoalAction({ goalId: goal.id })
@@ -318,8 +340,9 @@ function DialogBody(props: BodyProps) {
 
   const handleConfirmNo = () => {
     if (isPending) return;
+    // HR asks to cancel or delete from the edit view, so "Nie" goes back there.
+    if (mode === "confirmDiscard" || isHr) return switchMode("edit", fieldId(FIELD_ORDER[0]));
     if (mode === "confirmDelete") return requestClose();
-    if (mode === "confirmDiscard") return switchMode("edit", fieldId(FIELD_ORDER[0]));
     switchMode("view", TITLE_ID);
   };
 
@@ -330,6 +353,12 @@ function DialogBody(props: BodyProps) {
   const mayChange = canChange && documentId !== null && goal?.state !== "ANULOWANY";
   // The validator and HR only change content: no "Anuluj cel", and their saves keep the goal's state.
   const isContentOnly = editor !== "owner";
+  // v2-17: HR cancels or (before the document was sent) deletes from the edit view.
+  const mayHrRemove = isHr && mayChange && goal !== null;
+  const hrRemoveMode: Mode = wasSent ? "confirmCancel" : "confirmDelete";
+  const reasonField = (
+    <CorrectionReasonField id={REASON_ID} value={reason} onChange={setReason} error={reasonError} isPending={isPending} />
+  );
   const confirmText = {
     confirmDelete: tCentre("deleteConfirm"),
     confirmCancel: tCentre("cancelConfirm"),
@@ -360,17 +389,10 @@ function DialogBody(props: BodyProps) {
             isPending={isPending}
           />
         )}
-        {mode === "edit" && isHr && (
-          <CorrectionReasonField
-            id={REASON_ID}
-            value={reason}
-            onChange={setReason}
-            error={reasonError}
-            isPending={isPending}
-          />
-        )}
+        {mode === "edit" && isHr && reasonField}
         {mode !== "edit" && goal && <GoalSummary goal={goal} competency={competency} area={area} locale={locale} />}
         {mode !== "view" && mode !== "edit" && <Confirmation>{confirmText[mode]}</Confirmation>}
+        {isHr && (mode === "confirmCancel" || mode === "confirmDelete") && reasonField}
         {actionError && (
           <p id={ERROR_ID} role="alert" tabIndex={-1} className="mt-4 text-sm font-semibold text-danger focus:outline-none">
             {isValidator && actionError === "NOT_EDITABLE"
@@ -396,6 +418,13 @@ function DialogBody(props: BodyProps) {
         )}
         {mode === "edit" && (
           <>
+            {mayHrRemove && (
+              <div className="mr-auto">
+                <ActionButton variant="danger" onClick={() => switchMode(hrRemoveMode, CONFIRM_NO_ID)} isBusy={isPending}>
+                  {hrRemoveMode === "confirmDelete" ? tCentre("deleteGoal") : tCentre("cancelGoal")}
+                </ActionButton>
+              </div>
+            )}
             <ActionButton variant="secondary" onClick={handleCancelEdit} isBusy={isPending}>
               {tCommon("cancel")}
             </ActionButton>

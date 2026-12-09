@@ -9,7 +9,6 @@ import { HIERARCHY_TX_OPTIONS, rebuildHierarchy } from "./hierarchy";
 import {
   cancelPerformanceGoal,
   cancelPerformanceGoalAsValidator,
-  correctPerformanceGoalAsHr,
   createPerformanceGoal,
   createPerformanceGoalAsValidator,
   deletePerformanceGoal,
@@ -17,6 +16,7 @@ import {
   updatePerformanceGoal,
   updatePerformanceGoalAsValidator,
 } from "./performance-goals";
+import { correctPerformanceGoalAsHr } from "./performance-goal-hr";
 import { ForbiddenError, NotFoundError, type Viewer } from "./permissions";
 import { revertDocumentStatus, transitionDocument, type TransitionOptions } from "./workflow";
 
@@ -298,25 +298,34 @@ describe.skipIf(!hasTestDb)("workflow v2 - database", () => {
     expect((await revisions(documentId)).map((row) => row.kind)).toEqual(["SENT", "APPROVED"]);
   });
 
-  it("[D5] after an HR correction of an approved document the owner keeps seeing the corrected version", async () => {
+  it("[D5][v2-17] an HR correction of an approved document is its own revision; the approval stays as approved", async () => {
     const { documentId, alpha, beta } = await approvedDocument();
-    await correctPerformanceGoalAsHr(db, as("HR"), {
-      goalId: beta,
-      goal: goal("Beta (HR typo fix)", 40),
-      reason: "Typo in the title",
-    });
+    await correctPerformanceGoalAsHr(
+      db,
+      as("HR"),
+      { goalId: beta, goal: goal("Beta (HR typo fix)", 40), reason: "Typo in the title" },
+      OPTIONS,
+    );
     await updatePerformanceGoalAsValidator(db, as("M1"), { goalId: alpha, goal: goal("Alpha (N+1)", 60) });
 
+    // No baseline is invented on N+1's first edit: the approval plus HR's correction is the owner's version.
     const rows = await revisions(documentId);
     expect(rows.map((row) => [row.version, row.kind, row.authorId])).toEqual([
       [1, "SENT", id("A")],
       [2, "APPROVED", id("M1")],
-      [3, "APPROVED", id("M1")],
+      [3, "HR_CORRECTION", id("HR")],
     ]);
-    expect(titleOf(rows[2]!.snapshot, beta)).toBe("Beta (HR typo fix)");
-    expect(titleOf(rows[2]!.snapshot, alpha)).toBe("Alpha");
+    expect(titleOf(rows[1]!.snapshot, beta)).toBe("Beta");
+    expect(parsePackageSnapshot(rows[2]!.snapshot).correction).toMatchObject({
+      goalId: beta,
+      before: { title: "Beta" },
+      after: { title: "Beta (HR typo fix)" },
+    });
     const owner = await loadPerformanceGoals(db, as("A"), documentId, "OTWARTY");
     expect(owner.goals.map((g) => g.title)).toEqual(["Alpha", "Beta (HR typo fix)"]);
+    // N+1's pending diff shows N+1's own change only, never HR's.
+    const diff = await loadPackageDiff(db, as("M1"), documentId);
+    expect(diff?.goals.map((change) => [change.goalId, change.kind])).toEqual([[alpha, "CHANGED"]]);
   });
 
   it("[D5] a goal N+1 added and has not sent is 'not found' for every owner write, like another document's goal", async () => {

@@ -25,6 +25,8 @@ import { AddGoalButton, EditGoalButton } from "./validator-goal-editor";
 // v2-13 (N+1 only, `review`): the diff banner and a New / Changed / Cancelled badge with "old -> new"
 // per goal, "Dodaj cel wydajnościowy" while N+1 may edit, and the live weight total with a hint when
 // it is not 100% (O2: N+1 may send changes at any total; the employee must reach 100% to re-send).
+// v2-17 (HR panel, `hr`): the add buttons, the weight total as a warning, and an acknowledgement
+// button on Leadership / Company values.
 
 const ROW = "rounded-2xl border border-line bg-surface p-4 sm:p-5";
 
@@ -79,9 +81,11 @@ type GroupProps = {
   locale: Locale;
   /** HR-07: the correction button of a saved BHP commitment (HR panel only). */
   commitmentAction?: (goal: GroupGoalView & { commitment: string }) => ReactNode;
+  /** v2-17: HR's set / remove acknowledgement button of Leadership / Company values (HR panel only). */
+  acknowledgementAction?: (goal: GroupGoalView) => ReactNode;
 };
 
-export async function GroupGoalsReview({ goals, locale, commitmentAction }: GroupProps) {
+export async function GroupGoalsReview({ goals, locale, commitmentAction, acknowledgementAction }: GroupProps) {
   const t = await getTranslations();
   return (
     <Panel labelledBy="review-part1">
@@ -107,6 +111,7 @@ export async function GroupGoalsReview({ goals, locale, commitmentAction }: Grou
                   />
                   {commitmentAction && goal.type === "BHP" && goal.commitment !== null &&
                     commitmentAction({ ...goal, commitment: goal.commitment })}
+                  {acknowledgementAction && goal.type !== "BHP" && acknowledgementAction(goal)}
                 </RowBadges>
               </div>
               {goal.commitment && (
@@ -136,13 +141,16 @@ type PerformanceProps = {
     /** N+1 may add goals (DO_WALIDACJI / ZATWIERDZONY): the add button and the weight hint. */
     canAdd: boolean;
   };
+  /** v2-17, HR panel only: "Dodaj cel wydajnościowy" and the weight total as a warning when it is not 100%. */
+  hr?: { canAdd: true };
 };
 
 /** The full plan: the weight total the employee must reach before re-sending (WF-C4). */
 const FULL_WEIGHT = 100;
 
-export async function PerformanceGoalsReview({ goals, totalWeight, changedCount, canEdit, review }: PerformanceProps) {
+export async function PerformanceGoalsReview({ goals, totalWeight, changedCount, canEdit, review, hr }: PerformanceProps) {
   const t = await getTranslations();
+  const canAdd = review?.canAdd === true || hr?.canAdd === true;
   const notSet = t("performanceGoals.notSet");
   const diff = review?.diff ?? null;
   const changeOf = new Map<number, ChangedGoal>((diff?.goals ?? []).map((change) => [change.goalId, change]));
@@ -162,6 +170,11 @@ export async function PerformanceGoalsReview({ goals, totalWeight, changedCount,
       {review?.canAdd && totalWeight !== FULL_WEIGHT && (
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-ink-soft">
           {t("goalChanges.weightHint", { weight: totalWeight })}
+        </p>
+      )}
+      {hr && totalWeight !== FULL_WEIGHT && (
+        <p role="status" className="mt-3 max-w-3xl rounded-xl bg-notice-surface px-4 py-3 text-sm font-semibold text-notice">
+          {t("hrCorrection.weightWarning", { weight: totalWeight })}
         </p>
       )}
       {diff && <PackageDiffBanner {...diff} />}
@@ -208,7 +221,7 @@ export async function PerformanceGoalsReview({ goals, totalWeight, changedCount,
           })}
         </ul>
       )}
-      {review?.canAdd && (
+      {canAdd && (
         <div className="mt-4">
           <AddGoalButton label={t("performanceGoals.addGoal")} />
         </div>

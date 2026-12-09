@@ -1415,6 +1415,13 @@
         "UPDATE_BHP_COMMITMENT": "Zmiana zobowiązania BHP",
         "UPDATE_BY_HR": "Korekta przez HR",
         "UPDATE_BY_MANAGER": "Zmiana przez N+1",
+        "CREATE_BY_HR": "Dodanie przez HR",
+        "CANCEL_BY_HR": "Anulowanie przez HR",
+        "DELETE_BY_HR": "Usunięcie przez HR",
+        "ACKNOWLEDGE_BY_HR": "Potwierdzenie przez HR",
+        "UNACKNOWLEDGE_BY_HR": "Cofnięcie potwierdzenia przez HR",
+        "CREATE_BY_MANAGER": "Dodanie przez N+1",
+        "CANCEL_BY_MANAGER": "Anulowanie przez N+1",
         "HR_UPDATE": "Zmiana danych przez HR",
         "EXPORT": "Eksport",
         "EXPORT_EMPLOYEE": "Eksport danych pracownika (RODO)",
@@ -1615,7 +1622,7 @@
   },
   "hrCorrection": {
     "modeBadge": "Tryb korekty HR",
-    "notice": "Jako HR możesz poprawić cele w każdej części dokumentu, bez względu na jego status i cykl. Każda korekta wymaga powodu - powód oraz poprzednia i nowa wartość trafiają do dziennika audytu. Status dokumentu się nie zmienia.",
+    "notice": "Jako HR możesz dodawać, poprawiać, anulować i usuwać cele w każdej części dokumentu oraz ustawiać potwierdzenia celów Grupy, bez względu na status dokumentu i cykl. Każda korekta wymaga powodu - powód oraz poprzednia i nowa wartość trafiają do dziennika audytu, a pracownik i jego przełożony dostają e-mail. Status dokumentu się nie zmienia.",
     "reasonLabel": "Powód korekty",
     "reasonHint": "Trafi do dziennika audytu razem z poprzednią i nową wartością. {count} / {max} znaków",
     "required": "(pole obowiązkowe)",
@@ -1636,7 +1643,16 @@
       "FORBIDDEN": "Nie masz uprawnień do tej operacji.",
       "FAILED": "Nie udało się zapisać. Spróbuj ponownie.",
       "INVALID_INPUT": "Nie udało się zapisać korekty. Odśwież stronę i spróbuj ponownie."
-    }
+    },
+    "weightWarning": "Suma wag celów w planie: {weight}% (wymagane 100%). Zapis korekty HR nie sprawdza sumy wag - pracownik musi ją uzupełnić przed wysłaniem do walidacji.",
+    "setAcknowledgement": "Oznacz jako potwierdzony",
+    "removeAcknowledgement": "Cofnij potwierdzenie",
+    "ackSetTitle": "Potwierdzenie celu przez HR",
+    "ackRemoveTitle": "Cofnięcie potwierdzenia celu",
+    "ackSetText": "Cel „{goal}” zostanie oznaczony jako potwierdzony z dzisiejszą datą.",
+    "ackRemoveText": "Potwierdzenie celu „{goal}” zostanie usunięte - cel wróci do stanu niepotwierdzonego.",
+    "confirmSet": "Potwierdź",
+    "confirmRemove": "Cofnij potwierdzenie"
   },
   "mail": {
     "workflow": {
@@ -1693,6 +1709,17 @@
       "body": "{managerName} dodaje Ci cel rozwojowy na GEDP {year}. Znajdziesz go w Centrum celów, w części Cele rozwojowe, ze znacznikiem „Zmieniony przez N+1”.",
       "inPlanLine": "Cel jest już w Twoim planie i obowiązuje od razu – nie musisz niczego ponownie wysyłać.",
       "draftLine": "Cel jest zapisany jako szkic – uzupełnij go i dodaj do planu."
+    },
+    "hrCorrection": {
+      "owner": {
+        "subject": "GEDP {year}: dział HR poprawił Twoje cele",
+        "body": "Dział HR poprawił Twoje cele na GEDP {year}. Status dokumentu się nie zmienił. Poprawione cele znajdziesz w Centrum celów."
+      },
+      "manager": {
+        "subject": "GEDP {year}: dział HR poprawił cele – {employeeName}",
+        "body": "Dział HR poprawił cele Twojego pracownika {employeeName} na GEDP {year}. Status dokumentu się nie zmienił."
+      },
+      "partLine": "Poprawiona część: {part}."
     }
   },
   "teamGoal": {

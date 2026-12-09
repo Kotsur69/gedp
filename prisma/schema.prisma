@@ -57,6 +57,8 @@ enum RevisionKind {
   SENT_TO_EMPLOYEE
   RETURNED
   APPROVED
+  // v2-17: HR corrected a performance goal (any status); carries the corrected goal's before / after.
+  HR_CORRECTION
 }
 
 // v2-10: delivery state of a row in notification_outbox.

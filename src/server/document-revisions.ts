@@ -1,12 +1,14 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import {
+  applyHrCorrections,
   diffPackage,
   OWNER_VERSION_KINDS,
   PACKAGE_SNAPSHOT_VERSION,
   parsePackageSnapshot,
   summarizeDiff,
   type DiffSummary,
+  type HrGoalCorrection,
   type PackageGoalSnapshot,
   type PackageSnapshot,
   type RevisionKind,
@@ -28,6 +30,8 @@ import { toIsoDate } from "@/server/goal-document";
 //   (performance-goal-view.ts loadPerformanceGoals), and the owner's progress updates keep going to
 //   the live rows (goal-progress.ts), so none is lost when N+1 sends.
 //   Simpler than a staging table: one source of truth, and N+1, N+2 and HR read the rows as they are.
+// - writeHrCorrectionRevision (v2-17) runs inside every HR correction of a performance goal; every
+//   base latestRevision returns has the HR corrections written after it applied (applyHrCorrections).
 
 type RevisionReader = Pick<Prisma.TransactionClient, "documentRevision">;
 type SnapshotReader = Pick<Prisma.TransactionClient, "performanceGoal">;
@@ -52,7 +56,8 @@ const packageGoalSelect = {
 
 type PackageGoalRow = Prisma.PerformanceGoalGetPayload<{ select: typeof packageGoalSelect }>;
 
-function toPackageGoal(row: PackageGoalRow): PackageGoalSnapshot {
+/** v2-17: also built from a goal writer's row (performance-goal-view.ts goalSelect is a superset). */
+export function toPackageGoal(row: PackageGoalRow): PackageGoalSnapshot {
   return {
     id: row.id,
     title: row.title,
@@ -115,7 +120,27 @@ export interface RevisionRecord {
   snapshot: PackageSnapshot;
 }
 
-/** The newest revision of one of `kinds`, its snapshot validated; null when there is none. */
+/** The HR corrections written after revision `afterVersion`, oldest first (v2-17). */
+async function hrCorrectionsAfter(db: RevisionReader, documentId: number, afterVersion: number): Promise<HrGoalCorrection[]> {
+  // A handful of rows per document: filtered and ordered here rather than in the query.
+  const rows = await db.documentRevision.findMany({
+    where: { documentId, kind: "HR_CORRECTION" },
+    select: { version: true, snapshot: true },
+  });
+  return rows
+    .filter((row) => row.version > afterVersion)
+    .sort((a, b) => a.version - b.version)
+    .flatMap((row) => {
+      const { correction } = parsePackageSnapshot(row.snapshot);
+      return correction ? [correction] : [];
+    });
+}
+
+/**
+ * The newest revision of one of `kinds`, its snapshot validated; null when there is none. v2-17: with
+ * the HR corrections written after it applied to its goals, so every reader compares against what the
+ * parties agreed as HR has corrected it - never against something HR has since overruled.
+ */
 export async function latestRevision(
   db: RevisionReader,
   documentId: number,
@@ -126,7 +151,27 @@ export async function latestRevision(
     orderBy: { version: "desc" },
     select: { id: true, version: true, kind: true, authorId: true, createdAt: true, snapshot: true },
   });
-  return row ? { ...row, snapshot: parsePackageSnapshot(row.snapshot) } : null;
+  if (!row) return null;
+  const snapshot = parsePackageSnapshot(row.snapshot);
+  const corrections = await hrCorrectionsAfter(db, documentId, row.version);
+  if (corrections.length === 0) return { ...row, snapshot };
+  return { ...row, snapshot: { ...snapshot, performanceGoals: applyHrCorrections(snapshot.performanceGoals, corrections) } };
+}
+
+/**
+ * v2-17: appends an HR_CORRECTION revision - the package after HR's change plus the corrected goal's
+ * before / after. Inside the correction's transaction, which holds the document row FOR UPDATE.
+ */
+export async function writeHrCorrectionRevision(
+  tx: RevisionWriter,
+  input: { documentId: number; authorId: number; correction: HrGoalCorrection },
+): Promise<void> {
+  const live = await buildPackageSnapshot(tx, input.documentId);
+  await writeRevision(
+    tx,
+    { documentId: input.documentId, kind: "HR_CORRECTION", authorId: input.authorId },
+    { ...live, correction: input.correction },
+  );
 }
 
 /**
@@ -182,9 +227,10 @@ const BASELINE: Partial<Record<DocumentStatusValue, { kind: RevisionKind; histor
 /**
  * Call under the document lock before N+1 changes a performance goal (D2, D5). Until this first
  * change the owner sees the live rows, so those rows are the version D5 must keep showing. The
- * newest SENT / APPROVED revision is that version unless the rows changed since without a status
- * change - a document sent or approved before v2-12 or imported (no revision at all), or an HR
- * correction (HR-07) or a goals import after the send / approval. Then the live rows are stored as a
+ * newest SENT / APPROVED revision (v2-17: with the later HR corrections laid over it) is that version
+ * unless the rows changed since without a status change - a document sent or approved before v2-12
+ * or imported (no revision at all), an HR correction made before v2-17, or a goals import after the
+ * send / approval. Then the live rows are stored as a
  * new baseline (SENT in validation, APPROVED on an approved document), credited to whoever moved the
  * document into its status (status history), else the owner (a goals import writes no history).
  * Compared field by field (diffPackage): progress is left out, the owner moves it all year. Then the

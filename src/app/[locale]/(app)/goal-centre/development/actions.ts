@@ -14,10 +14,15 @@ import {
   DevelopmentGoalError,
   updateDevelopmentGoal,
   updateDevelopmentGoalAsValidator,
-  correctDevelopmentGoalAsHr,
   type DevelopmentGoalErrorCode,
   type SavedDevelopmentGoal,
 } from "@/server/development-goals";
+import {
+  cancelDevelopmentGoalAsHr,
+  correctDevelopmentGoalAsHr,
+  createDevelopmentGoalAsHr,
+  deleteDevelopmentGoalAsHr,
+} from "@/server/development-goal-hr";
 import { isAccessError } from "@/server/permissions";
 
 // Server Actions of Goal Centre Part 3. The payload is untrusted: development-goals.ts validates it
@@ -108,7 +113,25 @@ export async function createDevelopmentGoalAsValidatorAction(input: unknown): Pr
 /** HR-07: HR corrects a goal of any document, with a required reason (HR panel). */
 export async function correctDevelopmentGoalAsHrAction(input: unknown): Promise<DevelopmentGoalActionResult> {
   const viewer = await requireEmployee();
-  return run("hr correction", () => correctDevelopmentGoalAsHr(db(), viewer, input));
+  return run("hr correction", () => correctDevelopmentGoalAsHr(db(), viewer, input, { schedule: after }));
+}
+
+/** v2-17: HR adds a goal to any document (AUTO like the owner), with a required reason. */
+export async function createDevelopmentGoalAsHrAction(input: unknown): Promise<DevelopmentGoalActionResult> {
+  const viewer = await requireEmployee();
+  return runSave("hr create", () => createDevelopmentGoalAsHr(db(), viewer, input, { schedule: after }));
+}
+
+/** v2-17: HR cancels a goal of any document, with a required reason. */
+export async function cancelDevelopmentGoalAsHrAction(input: unknown): Promise<DevelopmentGoalActionResult> {
+  const viewer = await requireEmployee();
+  return run("hr cancel", () => cancelDevelopmentGoalAsHr(db(), viewer, input, { schedule: after }));
+}
+
+/** v2-17: HR deletes a goal of a never-sent document (otherwise it is cancelled), with a required reason. */
+export async function deleteDevelopmentGoalAsHrAction(input: unknown): Promise<DevelopmentGoalActionResult> {
+  const viewer = await requireEmployee();
+  return run("hr delete", () => deleteDevelopmentGoalAsHr(db(), viewer, input, { schedule: after }));
 }
 
 /** Card trash icon - before the document is sent. */

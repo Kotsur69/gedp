@@ -11,10 +11,14 @@ import type { PerformanceGoalState } from "@/domain/performance-goal";
 // - D5: while N+1 has unsent changes, the owner is shown the newest SENT / APPROVED revision
 //   (v2-13: in validation too, not only on an approved document).
 // - A goal in any APPROVED revision is never hard-deleted; deleting it cancels it.
+// - v2-17: an HR correction of a performance goal (any status) appends an HR_CORRECTION revision with
+//   that goal's before / after. Every base read (latestRevision) gets the later HR corrections laid
+//   over it (applyHrCorrections), so no diff shows HR's change as the owner's or N+1's, and the SENT /
+//   APPROVED revision itself stays exactly what was sent or approved.
 // The snapshot is JSONB: Postgres returns its keys in its own order, so snapshots are parsed with
 // the schema below and compared field by field (diffPackage), never as serialized JSON.
 
-export const REVISION_KINDS = ["SENT", "SENT_TO_EMPLOYEE", "RETURNED", "APPROVED"] as const;
+export const REVISION_KINDS = ["SENT", "SENT_TO_EMPLOYEE", "RETURNED", "APPROVED", "HR_CORRECTION"] as const;
 export type RevisionKind = (typeof REVISION_KINDS)[number];
 
 /**
@@ -69,12 +73,26 @@ const packageGoalSchema = z
   })
   .strict();
 
+/**
+ * v2-17, HR_CORRECTION revisions only: the one goal HR changed - before null when HR added it,
+ * after null when HR deleted it. An optional key, so the layout (and its version) stays the same.
+ */
+const hrCorrectionSchema = z
+  .object({ goalId: dbId, before: packageGoalSchema.nullable(), after: packageGoalSchema.nullable() })
+  .strict()
+  .refine((correction) => correction.before !== null || correction.after !== null);
+
 const packageSnapshotSchema = z
-  .object({ version: z.literal(PACKAGE_SNAPSHOT_VERSION), performanceGoals: z.array(packageGoalSchema) })
+  .object({
+    version: z.literal(PACKAGE_SNAPSHOT_VERSION),
+    performanceGoals: z.array(packageGoalSchema),
+    correction: hrCorrectionSchema.optional(),
+  })
   .strict();
 
 export type PackageGoalSnapshot = z.infer<typeof packageGoalSchema>;
 export type PackageSnapshot = z.infer<typeof packageSnapshotSchema>;
+export type HrGoalCorrection = z.infer<typeof hrCorrectionSchema>;
 
 /** Validates a snapshot read from the database (a boundary): a malformed one fails loudly. */
 export function parsePackageSnapshot(value: unknown): PackageSnapshot {
@@ -84,6 +102,42 @@ export function parsePackageSnapshot(value: unknown): PackageSnapshot {
     throw new Error(`Malformed document_revision snapshot at ${where}`);
   }
   return parsed.data;
+}
+
+// ---------------------------------------------------------------------------
+// HR corrections laid over a base (v2-17)
+// ---------------------------------------------------------------------------
+
+/**
+ * HR's field changes on a goal of the base: only the plan fields HR changed, and only where the base
+ * still held the value HR changed. A field someone else had already changed (e.g. N+1's unsent
+ * change HR then corrected again) keeps its base value, so the diff still shows that it differs.
+ */
+function correctGoal(goal: PackageGoalSnapshot, before: PackageGoalSnapshot, after: PackageGoalSnapshot): PackageGoalSnapshot {
+  const corrected: PackageGoalSnapshot = { ...goal };
+  for (const field of DIFF_FIELDS) {
+    if (before[field] !== after[field] && goal[field] === before[field]) Object.assign(corrected, { [field]: after[field] });
+  }
+  // The code only labels the type id; it follows the id.
+  return corrected.targetTypeId === after.targetTypeId ? { ...corrected, targetTypeCode: after.targetTypeCode } : corrected;
+}
+
+/**
+ * The base goals with HR's later corrections applied, oldest first. Field by field: a field someone
+ * else changed since the base, and HR did not touch, keeps its base value, so that change still shows
+ * in a diff. A goal HR added joins the base; a goal HR deleted leaves it; a correction of a goal that
+ * is not in the base (added after it, e.g. by N+1) changes nothing - the goal is new to the diff anyway.
+ */
+export function applyHrCorrections(
+  base: readonly PackageGoalSnapshot[],
+  corrections: readonly HrGoalCorrection[],
+): PackageGoalSnapshot[] {
+  return corrections.reduce<PackageGoalSnapshot[]>((goals, { goalId, before, after }) => {
+    const isInBase = goals.some((goal) => goal.id === goalId);
+    if (after === null) return goals.filter((goal) => goal.id !== goalId);
+    if (before === null) return isInBase ? goals : [...goals, after];
+    return goals.map((goal) => (goal.id === goalId ? correctGoal(goal, before, after) : goal));
+  }, [...base]);
 }
 
 // ---------------------------------------------------------------------------

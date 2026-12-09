@@ -50,6 +50,7 @@ export interface LockedGoalDocument {
 
 interface LockedDocumentRow extends CycleGoalLimits {
   documentStatus: string;
+  employeeId: number;
   cycleStatus: string;
   cycleId: number;
   cycleYear: number;
@@ -79,7 +80,7 @@ export async function wasDocumentSent(
 async function lockDocumentRow(tx: Tx, documentId: number): Promise<LockedDocumentRow | undefined> {
   // documentId is a validated int4; $queryRaw binds it as a parameter.
   const [locked] = await tx.$queryRaw<LockedDocumentRow[]>`
-    SELECT d.status::text AS "documentStatus", c.status::text AS "cycleStatus", c.id AS "cycleId", c.year AS "cycleYear",
+    SELECT d.status::text AS "documentStatus", d.employee_id AS "employeeId", c.status::text AS "cycleStatus", c.id AS "cycleId", c.year AS "cycleYear",
       c.max_performance_goals AS "maxPerformanceGoals", c.max_development_goals AS "maxDevelopmentGoals",
       c.min_goal_weight AS "minGoalWeight", d.pending_manager_changes AS "hasPendingChanges"
     FROM gedp_document d JOIN cycle c ON c.id = d.cycle_id JOIN employee e ON e.id = d.employee_id
@@ -194,21 +195,40 @@ export async function lockValidatorGoalDocument(
 }
 
 export interface HrLockedGoalDocument {
+  documentId: number;
+  /** The document's owner (v2-17: the N7 mail). */
+  employeeId: number;
   cycleId: number;
   cycleYear: number;
   limits: CycleGoalLimits;
+  /** Under the lock; never changed by a correction (v2-17: named in the N7 mail). */
+  status: DocumentStatusValue;
+  /** v2-17: an HR delete of a goal of a sent document cancels it instead. */
+  wasSent: boolean;
 }
 
 /**
  * HR-07, inside a write transaction: checks that the viewer is still an active HR admin (live row,
  * not the session flag), then locks the document (lockDocumentRow). No status or cycle rule: HR
  * corrects any document, which is why every caller requires a reason and audits it.
+ * v2-17: never their own - a correction bypasses the validator and is kept out of every diff, so
+ * an HR admin's own goals go through their N+1 like everyone else's (another HR admin may correct them).
  */
 export async function lockHrGoalDocument(tx: Tx, viewer: Viewer, documentId: number): Promise<HrLockedGoalDocument> {
   await requireActiveHrAdmin(tx, viewer);
   const locked = await lockDocumentRow(tx, documentId);
-  if (!locked) throw new NotFoundError(`document ${documentId}`);
-  return { cycleId: locked.cycleId, cycleYear: locked.cycleYear, limits: limitsOf(locked) };
+  const status = locked ? statusOf(locked) : null;
+  if (!locked || status === null) throw new NotFoundError(`document ${documentId}`);
+  if (locked.employeeId === viewer.id) throw new ForbiddenError("edit", `document ${documentId}: HR does not correct their own`);
+  return {
+    documentId,
+    employeeId: locked.employeeId,
+    cycleId: locked.cycleId,
+    cycleYear: locked.cycleYear,
+    limits: limitsOf(locked),
+    status,
+    wasSent: await wasDocumentSent(tx, documentId),
+  };
 }
 
 // @db.Date values travel as UTC midnight.

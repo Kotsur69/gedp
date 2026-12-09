@@ -10,12 +10,14 @@ const refresh = vi.fn();
 vi.mock("next/cache", () => ({ refresh }));
 
 const correctBhpCommitmentAsHr = vi.fn();
+const setGroupGoalAcknowledgementAsHr = vi.fn();
 vi.mock("@/server/group-goals", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/group-goals")>()),
   correctBhpCommitmentAsHr,
+  setGroupGoalAcknowledgementAsHr,
 }));
 
-const { correctBhpCommitmentAction } = await import("./actions");
+const { correctBhpCommitmentAction, setGroupGoalAcknowledgementAction } = await import("./actions");
 const { GroupGoalError } = await import("@/server/group-goals");
 const { ForbiddenError } = await import("@/server/permissions");
 
@@ -38,7 +40,8 @@ describe("[HR-07] correctBhpCommitmentAction", () => {
 
   it("passes the session viewer (never the payload) and refreshes the page", async () => {
     expect(await correctBhpCommitmentAction(INPUT)).toEqual({ ok: true });
-    expect(correctBhpCommitmentAsHr).toHaveBeenCalledWith(fakeDb, HR, INPUT);
+    // v2-17: the N7 mail is flushed after the response.
+    expect(correctBhpCommitmentAsHr).toHaveBeenCalledWith(fakeDb, HR, INPUT, { schedule: expect.any(Function) });
     expect(refresh).toHaveBeenCalledOnce();
   });
 
@@ -59,7 +62,35 @@ describe("[HR-07] correctBhpCommitmentAction", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     correctBhpCommitmentAsHr.mockRejectedValueOnce(Object.assign(new Error("secret reason text"), { code: "P2034" }));
     expect(await correctBhpCommitmentAction(INPUT)).toEqual({ ok: false, code: "FAILED" });
-    expect(log).toHaveBeenCalledWith("[admin/documents] BHP correction failed: Error (P2034)");
+    expect(log).toHaveBeenCalledWith("[admin/documents] Group goal correction failed: Error (P2034)");
     log.mockRestore();
+  });
+});
+
+describe("[v2-17] setGroupGoalAcknowledgementAction", () => {
+  const ACK = { documentId: 10, templateId: 100, acknowledged: false, reason: "Confirmed by mistake" };
+
+  beforeEach(() => {
+    setGroupGoalAcknowledgementAsHr.mockReset().mockResolvedValue({ templateId: 100, acknowledgedAt: null });
+  });
+
+  it("refuses a non-HR viewer without touching the database", async () => {
+    requireEmployee.mockResolvedValue(EMPLOYEE);
+    expect(await setGroupGoalAcknowledgementAction(ACK)).toEqual({ ok: false, code: "FORBIDDEN" });
+    expect(setGroupGoalAcknowledgementAsHr).not.toHaveBeenCalled();
+  });
+
+  it("passes the session viewer, schedules the mail after the response and refreshes", async () => {
+    expect(await setGroupGoalAcknowledgementAction(ACK)).toEqual({ ok: true });
+    expect(setGroupGoalAcknowledgementAsHr).toHaveBeenCalledWith(fakeDb, HR, ACK, { schedule: expect.any(Function) });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("returns the reason and type codes, and FORBIDDEN for a demoted HR admin", async () => {
+    setGroupGoalAcknowledgementAsHr.mockRejectedValueOnce(new GroupGoalError("REASON_REQUIRED"));
+    expect(await setGroupGoalAcknowledgementAction(ACK)).toEqual({ ok: false, code: "REASON_REQUIRED" });
+    setGroupGoalAcknowledgementAsHr.mockRejectedValueOnce(new ForbiddenError("edit"));
+    expect(await setGroupGoalAcknowledgementAction(ACK)).toEqual({ ok: false, code: "FORBIDDEN" });
+    expect(refresh).not.toHaveBeenCalled();
   });
 });

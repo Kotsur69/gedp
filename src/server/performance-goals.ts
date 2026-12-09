@@ -21,15 +21,10 @@ import {
   type PerformanceGoalState,
   type TargetTypeOption,
 } from "@/domain/performance-goal";
-import {
-  HR_CORRECTION_AUDIT_ACTION,
-  parseHrCorrectionReason,
-  type HrCorrectionReasonErrorCode,
-} from "@/domain/hr-correction";
+import type { HrCorrectionReasonErrorCode } from "@/domain/hr-correction";
 import { writeAudit } from "@/server/audit";
 import {
   fromIsoDate,
-  lockHrGoalDocument,
   lockOwnGoalDocument,
   lockValidatorGoalDocument,
   MANAGER_CREATE_AUDIT_ACTION,
@@ -80,9 +75,9 @@ import { ForbiddenError, NotFoundError, type Viewer } from "@/server/permissions
 // The flag stays after approve / return, so the employee sees which goals N+1 changed.
 // D5: while a document has pending changes, its owner reads their last SENT / APPROVED revision.
 //
-// HR-07 (correctPerformanceGoalAsHr): an active HR admin corrects the content of any goal of any
-// document (any status, any cycle) with a required reason, kept in the audit row. Same content-only
-// path as WF-04, without the "Zmieniony przez N+1" flag.
+// HR-07 / v2-17 (performance-goal-hr.ts): an active HR admin adds, corrects, cancels or deletes any
+// goal of any document (any status, any cycle) with a required reason, through the writers exported
+// here (createGoal, updateGoalContent, lockGoal, writeCancel) and their afterChange hook.
 
 const MAX_INT4 = 2_147_483_647;
 /** [ZAŁ] Upper bound per document (Q-03 asks HR for the real maximum); counts cancelled goals too. */
@@ -97,10 +92,6 @@ export const updateGoalInputSchema = z.object({ goalId: dbIdSchema, mode: saveMo
 export const goalIdInputSchema = z.object({ goalId: dbIdSchema }).strict();
 /** WF-04: no save mode - the validator changes a goal's content, never its state. */
 export const validatorUpdateGoalInputSchema = z.object({ goalId: dbIdSchema, goal: z.unknown() }).strict();
-/** HR-07: content only, like WF-04, plus the required reason (checked by parseHrCorrectionReason). */
-export const hrCorrectGoalInputSchema = z
-  .object({ goalId: dbIdSchema, goal: z.unknown(), reason: z.unknown() })
-  .strict();
 
 /** Rule violations that are not about the payload. */
 export type GoalStateErrorCode =
@@ -153,7 +144,7 @@ export function performanceGoalHttpStatus(error: unknown): number {
   return HTTP_SERVER_ERROR;
 }
 
-function parseEnvelope<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
+export function parseEnvelope<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) throw new PerformanceGoalError("INVALID_INPUT");
   return parsed.data;
@@ -204,14 +195,14 @@ async function lockValidatedDocument(tx: Tx, viewer: Viewer, documentId: number)
   return document;
 }
 
-type DocumentLocker<D> = (tx: Tx, viewer: Viewer, documentId: number) => Promise<D>;
+export type DocumentLocker<D> = (tx: Tx, viewer: Viewer, documentId: number) => Promise<D>;
 
 /**
  * Locks the goal's document (lockEditableDocument for the owner, lockValidatedDocument for WF-04),
  * then re-reads the goal under that lock. A goal that does not exist is reported exactly like an
  * invisible one: NotFoundError.
  */
-async function lockGoal<D>(
+export async function lockGoal<D>(
   tx: Tx,
   viewer: Viewer,
   goalId: number,
@@ -353,18 +344,30 @@ export function goalColumns(data: PerformanceGoalData, mode: GoalSaveMode, previ
 /** v2-12: audit action of the validator's cancel (create and update: goal-document.ts). */
 export const MANAGER_CANCEL_AUDIT_ACTION = "CANCEL_BY_MANAGER";
 
-type LockedDocumentInCycle = { documentId: number; cycleId: number; cycleYear: number; limits: CycleGoalLimits };
+export type LockedDocumentInCycle = { documentId: number; cycleId: number; cycleYear: number; limits: CycleGoalLimits };
+
+/** v2-17: the goal row before and after a write - null before a create, null after a delete. */
+export interface GoalRowChange {
+  before: GoalRow | null;
+  after: GoalRow | null;
+}
+
+/** v2-17: runs under the lock after the goal and its audit row are written (HR: revision + N7 mail). */
+export type AfterGoalChange<D> = (tx: Tx, document: D, change: GoalRowChange) => Promise<void>;
 
 /** Who writes and what the write does besides the goal: the owner's plain write or N+1's pending change. */
-interface GoalWriter<D extends LockedDocumentInCycle> {
+export interface GoalWriter<D extends LockedDocumentInCycle> {
   lockDocument: DocumentLocker<D>;
   /** Runs under the lock, before the goal changes (N+1: mark the change pending, D2/D5). */
   beforeChange: (tx: Tx, document: D) => Promise<void>;
   /** "Zmieniony przez N+1" on the goal (N+1 only). */
   marksChangedByManager: boolean;
+  /** HR-07 / v2-17: added to the audit row's `after` (the reason). */
+  auditAfter?: Readonly<Record<string, unknown>>;
+  afterChange?: AfterGoalChange<D>;
 }
 
-const noBeforeChange = async (): Promise<void> => {};
+export const noBeforeChange = async (): Promise<void> => {};
 
 /** N+1's audit rows also record the "Zmieniony przez N+1" flag (as WF-04 always did); the owner's do not. */
 const managerFlag = (isManager: boolean, goal: { changedByManager: boolean }) =>
@@ -382,7 +385,7 @@ const VALIDATOR_WRITER: GoalWriter<ValidatorLockedGoalDocument> = {
   marksChangedByManager: true,
 };
 
-async function createGoal<D extends LockedDocumentInCycle>(
+export async function createGoal<D extends LockedDocumentInCycle>(
   db: PerformanceGoalWriter,
   viewer: Viewer,
   input: unknown,
@@ -417,8 +420,9 @@ async function createGoal<D extends LockedDocumentInCycle>(
       entity: "performance_goal",
       entityId: created.id,
       action: auditAction,
-      after: { ...auditRecord(created), ...managerFlag(writer.marksChangedByManager, created) },
+      after: { ...auditRecord(created), ...managerFlag(writer.marksChangedByManager, created), ...writer.auditAfter },
     });
+    await writer.afterChange?.(tx, document, { before: null, after: row });
     return { ...created, draftReason };
   });
 }
@@ -516,30 +520,7 @@ export async function updatePerformanceGoalAsValidator(
   });
 }
 
-/**
- * HR-07: HR corrects a goal of any document, whatever its status or cycle, with a required reason.
- * Content only, like WF-04: the state stays, a goal in the plan is validated like "Dodaj do planu".
- * "Zmieniony przez N+1" is left as it is (HR is not N+1); the audit row keeps before / after and
- * the reason.
- */
-export async function correctPerformanceGoalAsHr(
-  db: PerformanceGoalWriter,
-  viewer: Viewer,
-  input: unknown,
-): Promise<PerformanceGoalView> {
-  const { goalId, goal, reason } = parseEnvelope(hrCorrectGoalInputSchema, input);
-  const parsedReason = parseHrCorrectionReason(reason);
-  if (!parsedReason.ok) throw new PerformanceGoalError(parsedReason.code);
-  return updateGoalContent(db, viewer, goalId, goal, {
-    lockDocument: lockHrGoalDocument,
-    auditAction: HR_CORRECTION_AUDIT_ACTION,
-    marksChangedByManager: false,
-    beforeChange: noBeforeChange,
-    reason: parsedReason.reason,
-  });
-}
-
-interface ContentEditor<D extends { cycleId: number; cycleYear: number; limits: CycleGoalLimits }> {
+export interface ContentEditor<D extends { cycleId: number; cycleYear: number; limits: CycleGoalLimits }> {
   lockDocument: DocumentLocker<D>;
   auditAction: string;
   /** WF-04 sets "Zmieniony przez N+1"; HR-07 leaves the flag as it is. */
@@ -548,10 +529,12 @@ interface ContentEditor<D extends { cycleId: number; cycleYear: number; limits: 
   beforeChange: (tx: Tx, document: D) => Promise<void>;
   /** HR-07: stored in the audit row's `after`. */
   reason?: string;
+  /** v2-17: only when the goal really changes, after its audit row. */
+  afterChange?: AfterGoalChange<D>;
 }
 
 /** Content-only full replace shared by WF-04 and HR-07: the goal's state never changes. */
-async function updateGoalContent<D extends { cycleId: number; cycleYear: number; limits: CycleGoalLimits }>(
+export async function updateGoalContent<D extends { cycleId: number; cycleYear: number; limits: CycleGoalLimits }>(
   db: PerformanceGoalWriter,
   viewer: Viewer,
   goalId: number,
@@ -573,16 +556,15 @@ async function updateGoalContent<D extends { cycleId: number; cycleYear: number;
     if (JSON.stringify(goalSnapshot({ ...data, state: before.state })) === JSON.stringify(goalSnapshot(before))) return before;
 
     await editor.beforeChange(tx, document);
-    const updated = toView(
-      await tx.performanceGoal.update({
-        where: { id: goalId },
-        data: {
-          ...goalColumns(data, saveMode, row.progress),
-          ...(editor.marksChangedByManager ? { changedByManager: true } : {}),
-        },
-        select: goalSelect,
-      }),
-    );
+    const updatedRow = await tx.performanceGoal.update({
+      where: { id: goalId },
+      data: {
+        ...goalColumns(data, saveMode, row.progress),
+        ...(editor.marksChangedByManager ? { changedByManager: true } : {}),
+      },
+      select: goalSelect,
+    });
+    const updated = toView(updatedRow);
     await writeAudit(tx, {
       actorId: viewer.id,
       entity: "performance_goal",
@@ -595,6 +577,7 @@ async function updateGoalContent<D extends { cycleId: number; cycleYear: number;
         ...(editor.reason === undefined ? {} : { reason: editor.reason }),
       },
     });
+    await editor.afterChange?.(tx, document, { before: row, after: updatedRow });
     return updated;
   });
 }
@@ -602,12 +585,12 @@ async function updateGoalContent<D extends { cycleId: number; cycleYear: number;
 /** What a delete did: removed the goal, or (v2-12 point 7) cancelled one that was ever approved. */
 export type DeleteOutcome = { outcome: "DELETED" } | { outcome: "CANCELLED"; goal: PerformanceGoalView };
 
-/** ANULOWANY + audit, shared by the owner's and N+1's cancel and the delete of an approved goal. */
-async function writeCancel(
+/** ANULOWANY + audit, shared by the owner's, N+1's and HR's cancel and the delete of an approved goal. */
+export async function writeCancel(
   tx: Tx,
   viewer: Viewer,
   row: GoalRow,
-  options: { auditAction: string; marksChangedByManager: boolean },
+  options: { auditAction: string; marksChangedByManager: boolean; auditAfter?: Readonly<Record<string, unknown>> },
 ): Promise<PerformanceGoalView> {
   if (row.state === "ANULOWANY") throw new PerformanceGoalError("GOAL_CANCELLED");
   // Taken before the write: the audit must show the goal as it was, whatever the client returns.
@@ -625,7 +608,7 @@ async function writeCancel(
     entityId: row.id,
     action: options.auditAction,
     before: { ...auditRecord(before), ...managerFlag(options.marksChangedByManager, before) },
-    after: { ...auditRecord(cancelled), ...managerFlag(options.marksChangedByManager, cancelled) },
+    after: { ...auditRecord(cancelled), ...managerFlag(options.marksChangedByManager, cancelled), ...options.auditAfter },
   });
   return cancelled;
 }

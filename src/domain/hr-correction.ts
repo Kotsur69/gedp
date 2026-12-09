@@ -1,13 +1,22 @@
 import { z } from "zod";
 
-// HR-07: HR corrects any document (any status, any cycle) and every correction carries a reason,
-// stored in the audit row next to the before / after values. Shared by the server writers and the
-// correction forms, so the browser and the server refuse the same reasons.
+// HR-07 / v2-17: HR corrects any document (any status, any cycle) and every correction carries a
+// reason, stored in the audit row next to the before / after values. Shared by the server writers
+// and the correction forms, so the browser and the server refuse the same reasons.
 
 export const HR_CORRECTION_REASON_MAX_LENGTH = 1000;
 
-/** Audit action of every HR-07 correction; the audit entity says what was corrected. */
+/** Audit action of an HR-07 change of an existing goal or commitment; the audit entity says what. */
 export const HR_CORRECTION_AUDIT_ACTION = "UPDATE_BY_HR";
+/** v2-17: HR added a goal, cancelled one, deleted one, set or removed a Group goal acknowledgement. */
+export const HR_CREATE_AUDIT_ACTION = "CREATE_BY_HR";
+export const HR_CANCEL_AUDIT_ACTION = "CANCEL_BY_HR";
+export const HR_DELETE_AUDIT_ACTION = "DELETE_BY_HR";
+export const HR_ACKNOWLEDGE_AUDIT_ACTION = "ACKNOWLEDGE_BY_HR";
+export const HR_UNACKNOWLEDGE_AUDIT_ACTION = "UNACKNOWLEDGE_BY_HR";
+
+/** v2-17: the part of the document a correction changed (named in the N7 mail). */
+export type HrCorrectionPart = "GROUP" | "PERFORMANCE" | "DEVELOPMENT";
 
 export const HR_CORRECTION_REASON_ERROR_CODES = ["REASON_REQUIRED", "REASON_TOO_LONG"] as const;
 export type HrCorrectionReasonErrorCode = (typeof HR_CORRECTION_REASON_ERROR_CODES)[number];
