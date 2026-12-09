@@ -231,22 +231,26 @@ describe.skipIf(!hasTestDb)("group goals - database", () => {
     expect(groupGoalCounters(view.goals)).toEqual({ drafts: 2, done: 1, changedByManager: 0 });
   });
 
-  it("[G1-11] nothing changes once the document is sent or the cycle is closed", async () => {
+  it("[G1-11, O1] Group goals stay editable after the send (outside the package); a closed cycle freezes them", async () => {
     const documentId = await ownDocument("A");
     await saveBhpCommitment(db, as("A"), { documentId, templateId: templates.bhp, commitment: "Zero" });
-    await db.gedpDocument.update({ where: { id: documentId }, data: { status: "DO_WALIDACJI" } });
+    for (const status of ["DO_WALIDACJI", "ZATWIERDZONY"] as const) {
+      await db.gedpDocument.update({ where: { id: documentId }, data: { status } });
+      await saveBhpCommitment(db, as("A"), { documentId, templateId: templates.bhp, commitment: `Zero (${status})` });
+      expect((await loadGroupGoals(db, as("A"), documentId, "OTWARTY")).canChange).toBe(true);
+    }
+    await acknowledgeGroupGoal(db, as("A"), { documentId, templateId: templates.values });
+    expect(await db.groupGoalAck.count({ where: { documentId } })).toBe(2);
 
+    await db.cycle.update({ where: { id: cycleId }, data: { status: "ZAMKNIETY" } });
+    await expectCode(acknowledgeGroupGoal(db, as("A"), { documentId, templateId: templates.leadership }), "NOT_EDITABLE");
     await expectCode(
       saveBhpCommitment(db, as("A"), { documentId, templateId: templates.bhp, commitment: "Changed" }),
       "NOT_EDITABLE",
     );
-    await expectCode(acknowledgeGroupGoal(db, as("A"), { documentId, templateId: templates.values }), "NOT_EDITABLE");
-    expect((await loadGroupGoals(db, as("A"), documentId, "OTWARTY")).canChange).toBe(false);
-
-    await db.gedpDocument.update({ where: { id: documentId }, data: { status: "SZKIC" } });
-    await db.cycle.update({ where: { id: cycleId }, data: { status: "ZAMKNIETY" } });
-    await expectCode(acknowledgeGroupGoal(db, as("A"), { documentId, templateId: templates.values }), "NOT_EDITABLE");
-    expect((await db.groupGoalAck.findFirstOrThrow({ where: { documentId } })).hsCommitment).toBe("Zero");
+    expect((await loadGroupGoals(db, as("A"), documentId, "ZAMKNIETY")).canChange).toBe(false);
+    const bhp = await db.groupGoalAck.findFirstOrThrow({ where: { documentId, templateId: templates.bhp } });
+    expect(bhp.hsCommitment).toBe("Zero (ZATWIERDZONY)");
   });
 
   it("[ACC-10] a colleague can neither read nor modify the document (404, never 403)", async () => {

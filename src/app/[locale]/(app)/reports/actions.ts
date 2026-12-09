@@ -51,6 +51,7 @@ async function fileLabels(): Promise<ReportFileLabels> {
       SZKIC: tStatus("SZKIC"),
       DO_WALIDACJI: tStatus("DO_WALIDACJI"),
       ZWROCONY: tStatus("ZWROCONY"),
+      ZMIENIONY_PRZEZ_N1: tStatus("ZMIENIONY_PRZEZ_N1"),
       ZATWIERDZONY: tStatus("ZATWIERDZONY"),
     },
     issue: issue as Record<CompletenessIssue, string>,

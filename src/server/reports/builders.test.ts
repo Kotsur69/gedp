@@ -41,7 +41,7 @@ describe("[RPT-01] buildStatusReport", () => {
 
   it("counts people per status, people without a document as NONE", () => {
     const report = buildStatusReport(people, null);
-    expect(report.counts).toEqual({ NONE: 1, SZKIC: 1, DO_WALIDACJI: 2, ZWROCONY: 0, ZATWIERDZONY: 1 });
+    expect(report.counts).toEqual({ NONE: 1, SZKIC: 1, DO_WALIDACJI: 2, ZWROCONY: 0, ZMIENIONY_PRZEZ_N1: 0, ZATWIERDZONY: 1 });
     expect(report.total).toBe(5);
     expect(report.rows).toHaveLength(5);
   });

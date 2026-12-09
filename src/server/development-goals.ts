@@ -42,15 +42,19 @@ import {
   type LockedGoalDocument,
   type ValidatorLockedGoalDocument,
 } from "@/server/goal-document";
-import { EDITABLE_DOCUMENT_STATUSES, goalEditScope } from "@/domain/document-status";
+import { editScope } from "@/domain/document-status";
 import { ForbiddenError, NotFoundError, requireDocumentPermission, type Viewer } from "@/server/permissions";
 
 // Goal Centre, Part 3: server operations on development goals (G3-01..05, G3-10..16, G3-20, G3-21).
 // Only the fields common to both candidate models (Q-04) - see src/domain/development-goal.ts.
 //
 // Same pattern as Part 2 (performance-goals.ts): shared zod schema -> transaction that locks the
-// document row -> permission module (edit + owner only) -> cycle open and document not sent ->
-// write -> audit row in the same transaction.
+// document row -> permission module (edit + owner only) -> cycle open -> write -> audit row in the
+// same transaction.
+//
+// O1 (Mati, 9.12.2026): development goals are OUTSIDE the package the status describes. The owner
+// edits them in every status of an open cycle (no lock after sending or approval), and N+1's changes
+// apply at once - no pending mark, no "Send to employee", no revision.
 //
 // - create / update: DRAFT keeps the goal SZKIC, PLAN validates every field and sets W_PLANIE, and
 //   AUTO (v2-08, the form's single "Zapisz i zamknij") picks PLAN when that would pass, else DRAFT.
@@ -60,9 +64,9 @@ import { ForbiddenError, NotFoundError, requireDocumentPermission, type Viewer }
 // - the catalogue (competency, development area) is read from the document's own cycle inside the
 //   transaction; only active entries are accepted (G3-20). v2-07: the competency may instead be
 //   typed by hand (competencyCustom) - never both, also enforced by a CHECK in the database.
-// - WF-04 (updateDevelopmentGoalAsValidator): as in Part 2, the validator may change a goal while
-//   the document is DO_WALIDACJI; the goal keeps its state, gets changedByManager = true and the
-//   audit row keeps the previous and the new values.
+// - WF-04 (updateDevelopmentGoalAsValidator): the validator may change a goal in every status of an
+//   open cycle (O1); the goal keeps its state, gets changedByManager = true and the audit row keeps
+//   the previous and the new values.
 // - HR-07 (correctDevelopmentGoalAsHr): an active HR admin corrects any goal of any document (any
 //   status, any cycle) with a required reason; same content-only path, without the N+1 flag.
 
@@ -248,7 +252,7 @@ export interface DevelopmentGoalsForDocument {
   status: DocumentStatus;
   /** The viewer may add, edit, delete or cancel goals right now. */
   canChange: boolean;
-  /** WF-05: approved document, open cycle, owner - only the progress of goals in the plan may change. */
+  /** Progress-only editing; never the case since O1 (development goals stay fully editable). */
   canUpdateProgress: boolean;
   /** Sent at least once: goals can be cancelled, no longer deleted. */
   wasSent: boolean;
@@ -269,14 +273,13 @@ export async function loadDevelopmentGoals(
     wasDocumentSent(db, documentId),
   ]);
   const goals = rows.map(toView);
+  const isOwner = access.employeeId === viewer.id;
+  const scope = editScope("DEVELOPMENT", access.status, cycleStatus === "OTWARTY");
   return {
     documentId,
     status: access.status,
-    canChange:
-      access.employeeId === viewer.id &&
-      cycleStatus === "OTWARTY" &&
-      EDITABLE_DOCUMENT_STATUSES.includes(access.status),
-    canUpdateProgress: access.employeeId === viewer.id && goalEditScope(access.status, cycleStatus === "OTWARTY") === "PROGRESS_ONLY",
+    canChange: isOwner && scope === "FULL",
+    canUpdateProgress: isOwner && scope === "PROGRESS_ONLY",
     wasSent,
     goals,
     counters: developmentGoalCounters(goals),
@@ -291,14 +294,14 @@ type Tx = Prisma.TransactionClient;
 export type DevelopmentGoalWriter = Pick<PrismaClient, "$transaction">;
 
 async function lockEditableDocument(tx: Tx, viewer: Viewer, documentId: number): Promise<LockedGoalDocument> {
-  const document = await lockOwnGoalDocument(tx, viewer, documentId);
+  const document = await lockOwnGoalDocument(tx, viewer, documentId, "DEVELOPMENT");
   if (!document.isEditable) throw new DevelopmentGoalError("NOT_EDITABLE");
   return document;
 }
 
-/** WF-04: validator lock + permission (goal-document.ts), then an open cycle and DO_WALIDACJI. */
+/** WF-04: validator lock + permission (goal-document.ts), then an open cycle (any status, O1). */
 async function lockValidatedDocument(tx: Tx, viewer: Viewer, documentId: number): Promise<ValidatorLockedGoalDocument> {
-  const document = await lockValidatorGoalDocument(tx, viewer, documentId);
+  const document = await lockValidatorGoalDocument(tx, viewer, documentId, "DEVELOPMENT");
   if (!document.isEditable) throw new DevelopmentGoalError("NOT_EDITABLE");
   return document;
 }
@@ -482,9 +485,9 @@ export async function updateDevelopmentGoal(
 }
 
 /**
- * WF-04: the validator changes a goal while the document is DO_WALIDACJI (full replace). The state
- * never changes: a goal in the plan is validated like "Dodaj do planu", a draft like "Zapisz i
- * zamknij". Marks the goal "Zmieniony przez N+1" and audits before / after.
+ * WF-04: the validator changes a goal in any status of an open cycle (full replace; O1: applied at
+ * once, nothing pending). The state never changes: a goal in the plan is validated like "Dodaj do
+ * planu", a draft like "Zapisz i zamknij". Marks the goal "Zmieniony przez N+1" and audits before / after.
  */
 export async function updateDevelopmentGoalAsValidator(
   db: DevelopmentGoalWriter,

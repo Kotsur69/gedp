@@ -84,11 +84,11 @@ describe("loadHomeStatistics (unit)", () => {
       documents: {
         organisation: {
           total: 5,
-          counts: { NONE: 1, SZKIC: 1, DO_WALIDACJI: 1, ZWROCONY: 0, ZATWIERDZONY: 2 },
+          counts: { NONE: 1, SZKIC: 1, DO_WALIDACJI: 1, ZWROCONY: 0, ZMIENIONY_PRZEZ_N1: 0, ZATWIERDZONY: 2 },
         },
         directReports: {
           total: 2,
-          counts: { NONE: 1, SZKIC: 0, DO_WALIDACJI: 0, ZWROCONY: 0, ZATWIERDZONY: 1 },
+          counts: { NONE: 1, SZKIC: 0, DO_WALIDACJI: 0, ZWROCONY: 0, ZMIENIONY_PRZEZ_N1: 0, ZATWIERDZONY: 1 },
         },
       },
       goalCentre: {

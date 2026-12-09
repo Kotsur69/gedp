@@ -2,8 +2,10 @@ import "server-only";
 import { z } from "zod";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { moveToYear, parseIsoDate, toIsoDate } from "@/domain/calendar-date";
+import { ownerSeesApprovedVersion } from "@/domain/document-status";
 import { DEFAULT_TARGET_TYPE_CODE } from "@/domain/performance-goal";
 import { writeAudit } from "@/server/audit";
+import { requireApprovedSnapshot } from "@/server/document-revisions";
 import { fromIsoDate, lockOwnGoalDocument, toIsoDate as dbDateToIso } from "@/server/goal-document";
 import {
   auditRecord,
@@ -29,15 +31,64 @@ import type { Viewer } from "@/server/permissions";
 // - due date: same day and month in the new year (29 Feb -> 28 Feb), so it lies inside the cycle.
 // Cancelled goals are not copied. Copying twice creates the goals twice: the window says how many
 // goals will be added before the person confirms.
+// D5 (v2-12): the copy takes the goals the person sees. If last year's document is approved and N+1
+// left unsent changes in it (e.g. the cycle closed meanwhile), that is its last APPROVED revision.
 
 const MAX_INT4 = 2_147_483_647;
 export const copyGoalsInputSchema = z.object({ documentId: z.number().int().min(1).max(MAX_INT4) }).strict();
 
-const previousYearGoals = (employeeId: number, cycleYear: number) =>
-  ({
-    document: { employeeId, cycle: { year: cycleYear - 1 } },
-    state: { not: "ANULOWANY" },
-  }) satisfies Prisma.PerformanceGoalWhereInput;
+/** What a copy takes from one of last year's goals (dates as stored: @db.Date at UTC midnight). */
+interface CopySource {
+  title: string;
+  description: string | null;
+  measures: string | null;
+  startDate: Date | null;
+  dueDate: Date | null;
+  targetTypeCode: string | null;
+  targetValue: string | null;
+  weight: number | null;
+}
+
+type SourceReader = Pick<Prisma.TransactionClient, "gedpDocument" | "performanceGoal" | "documentRevision">;
+
+/** The viewer's not-cancelled goals of the year before `cycleYear`, as the viewer sees them (D5). */
+async function previousYearSources(db: SourceReader, employeeId: number, cycleYear: number): Promise<CopySource[]> {
+  const previous = await db.gedpDocument.findFirst({
+    where: { employeeId, cycle: { year: cycleYear - 1 } },
+    select: { id: true, status: true, pendingManagerChanges: true },
+  });
+  if (!previous) return [];
+  if (ownerSeesApprovedVersion(previous.status, previous.pendingManagerChanges)) {
+    const approved = await requireApprovedSnapshot(db, previous.id);
+    return approved.performanceGoals
+      .filter((goal) => goal.state !== "ANULOWANY")
+      .map((goal) => ({
+        title: goal.title,
+        description: goal.description,
+        measures: goal.measures,
+        startDate: fromIsoDate(goal.startDate),
+        dueDate: fromIsoDate(goal.dueDate),
+        targetTypeCode: goal.targetTypeCode,
+        targetValue: goal.target,
+        weight: goal.weight,
+      }));
+  }
+  const rows = await db.performanceGoal.findMany({
+    where: { documentId: previous.id, state: { not: "ANULOWANY" } },
+    select: goalSelect,
+    orderBy: { id: "asc" },
+  });
+  return rows.map((row) => ({
+    title: row.title,
+    description: row.description,
+    measures: row.measures,
+    startDate: row.startDate,
+    dueDate: row.dueDate,
+    targetTypeCode: row.targetType?.code ?? null,
+    targetValue: row.targetValue,
+    weight: row.weight,
+  }));
+}
 
 export interface CopyableGoals {
   previousYear: number;
@@ -46,12 +97,12 @@ export interface CopyableGoals {
 
 /** How many of the viewer's goals from the year before `cycleYear` a copy would add. */
 export async function countCopyableGoals(
-  db: Pick<PrismaClient, "performanceGoal">,
+  db: Pick<PrismaClient, "gedpDocument" | "performanceGoal" | "documentRevision">,
   viewer: Viewer,
   cycleYear: number,
 ): Promise<CopyableGoals> {
-  const count = await db.performanceGoal.count({ where: previousYearGoals(viewer.id, cycleYear) });
-  return { previousYear: cycleYear - 1, count };
+  const sources = await previousYearSources(db, viewer.id, cycleYear);
+  return { previousYear: cycleYear - 1, count: sources.length };
 }
 
 /**
@@ -75,14 +126,10 @@ export async function copyPerformanceGoalsFromPreviousYear(
   const { documentId } = parsed.data;
 
   return db.$transaction(async (tx) => {
-    const document = await lockOwnGoalDocument(tx, viewer, documentId);
+    const document = await lockOwnGoalDocument(tx, viewer, documentId, "PERFORMANCE");
     if (!document.isEditable) throw new PerformanceGoalError("NOT_EDITABLE");
 
-    const sources = await tx.performanceGoal.findMany({
-      where: previousYearGoals(viewer.id, document.cycleYear),
-      select: goalSelect,
-      orderBy: { id: "asc" },
-    });
+    const sources = await previousYearSources(tx, viewer.id, document.cycleYear);
     if (sources.length === 0) throw new PerformanceGoalError("NOTHING_TO_COPY");
     const existing = await tx.performanceGoal.count({ where: { documentId } });
     if (existing + sources.length > MAX_GOALS_PER_DOCUMENT) throw new PerformanceGoalError("TOO_MANY_GOALS");
@@ -99,7 +146,7 @@ export async function copyPerformanceGoalsFromPreviousYear(
 
     const created: PerformanceGoalView[] = [];
     for (const source of sources) {
-      const ownTypeId = source.targetType ? activeTypeIdByCode.get(source.targetType.code) : undefined;
+      const ownTypeId = source.targetTypeCode === null ? undefined : activeTypeIdByCode.get(source.targetTypeCode);
       const row = await tx.performanceGoal.create({
         data: {
           documentId,

@@ -8,6 +8,7 @@ import {
   CLOSING_CONDITION_COUNT,
   closingProgressBySection,
   closingSectionTotals,
+  checkPackageConditions,
   countUnfinishedDrafts,
   type ClosingCycleConfig,
   type ClosingDocument,
@@ -385,22 +386,55 @@ describe("closingProgressBySection (WF-21 completion in the team view, v2-04)", 
   });
 });
 
+describe("checkPackageConditions (O1, Mati 9.12.2026: the send gate is WF-C4 only)", () => {
+  it("a document with only its performance goals ready may be sent: Group and development goals do not block", () => {
+    const performanceOnly: ClosingDocument = { ...empty, performanceGoals: complete.performanceGoals };
+    expect(checkPackageConditions(performanceOnly)).toEqual({ ok: true, missing: [] });
+    // The same document is still incomplete for the team counters and reports (WF-C1..C3, WF-C5).
+    expect(checkClosingConditions(performanceOnly).ok).toBe(false);
+  });
+
+  it("reports every unmet WF-C4 check, in slide order, and nothing from the other parts", () => {
+    const cycle = { ...DEFAULT_CYCLE, maxPerformanceGoals: 1, minGoalWeight: 45 };
+    expect(checkPackageConditions({ ...empty, cycle, performanceGoals: [{ state: "W_PLANIE", weight: 60 }, { state: "W_PLANIE", weight: 30 }] })).toEqual({
+      ok: false,
+      missing: [
+        { condition: "WF-C4", key: "workflow.conditions.maxPerformanceGoals", params: { max: 1, current: 2 } },
+        { condition: "WF-C4", key: "workflow.conditions.weightSum", params: { required: 100, current: 90 } },
+        { condition: "WF-C4", key: "workflow.conditions.minGoalWeight", params: { min: 45, count: 1 } },
+      ],
+    });
+  });
+
+  it("an empty document misses the performance checks only", () => {
+    expect(checkPackageConditions(empty).missing.map((item) => item.key)).toEqual([
+      "workflow.conditions.minPerformanceGoals",
+      "workflow.conditions.weightSum",
+    ]);
+  });
+
+  it("keeps the cycle guard of checkClosingConditions", () => {
+    expect(() => checkPackageConditions({ ...complete, cycle: { ...DEFAULT_CYCLE, requiredWeightSum: -1 } })).toThrow(RangeError);
+  });
+});
+
 describe("countUnfinishedDrafts", () => {
-  it("counts drafts of Parts 2 and 3; goals in the plan and cancelled goals are not drafts", () => {
+  it("counts drafts of the package only: sending locks performance goals, development goals stay editable (O1)", () => {
     const document: ClosingDocument = {
       ...complete,
       performanceGoals: [...complete.performanceGoals, { state: "SZKIC", weight: null }, { state: "ANULOWANY", weight: 10 }],
       developmentGoals: [{ state: "W_PLANIE" }, { state: "SZKIC" }, { state: "SZKIC" }],
     };
-    expect(countUnfinishedDrafts(document)).toEqual({ performance: 1, development: 2 });
+    expect(countUnfinishedDrafts(document)).toEqual({ performance: 1 });
   });
 
   it("is zero for a document without drafts", () => {
-    expect(countUnfinishedDrafts(complete)).toEqual({ performance: 0, development: 0 });
+    expect(countUnfinishedDrafts(complete)).toEqual({ performance: 0 });
   });
 
   it("drafts never block sending: a complete document with drafts still passes WF-C1..C5", () => {
     const withDraft: ClosingDocument = { ...complete, performanceGoals: [...complete.performanceGoals, { state: "SZKIC", weight: null }] };
     expect(checkClosingConditions(withDraft).ok).toBe(true);
+    expect(checkPackageConditions(withDraft).ok).toBe(true);
   });
 });

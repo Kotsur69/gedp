@@ -90,8 +90,8 @@ describe("transitionDocument - legal transitions write status, history and audit
         entity: "gedp_document",
         entityId: String(DOC_A),
         action: "STATUS_SEND",
-        before: { status: "SZKIC" },
-        after: { status: "DO_WALIDACJI", comment: null, historyId: result.historyId },
+        before: { status: "SZKIC", pendingManagerChanges: false },
+        after: { status: "DO_WALIDACJI", comment: null, historyId: result.historyId, revisionVersion: 1, pendingManagerChanges: false },
       }),
     ]);
   });
@@ -190,10 +190,12 @@ describe("transitionDocument - refusals leave no trace", () => {
     expect(missing).toBeInstanceOf(NotFoundError);
   });
 
-  it("an incomplete document is not sent and the missing conditions travel with the error", async () => {
+  it("an incomplete package is not sent and its missing conditions travel with the error (O1: WF-C4 only)", async () => {
     const initial = seed();
     initial.performanceGoals = initial.performanceGoals.map((g) => (g.id === 201 ? { ...g, state: "ANULOWANY" } : g));
+    // Group goals and development goals are outside the package: they no longer block the send.
     initial.acks = initial.acks.filter((ack) => !(ack.documentId === DOC_A && ack.templateId === 101));
+    initial.developmentGoals = [];
     const fake = createFakeDb(initial);
 
     const error = await expectWorkflowError(
@@ -202,7 +204,6 @@ describe("transitionDocument - refusals leave no trace", () => {
       409,
     );
     expect(error.missing).toEqual([
-      { condition: "WF-C2", key: "workflow.conditions.valuesAcknowledged", params: {} },
       { condition: "WF-C4", key: "workflow.conditions.weightSum", params: { required: 100, current: 60 } },
     ]);
     expect(fake.state.documents[0]?.status).toBe("SZKIC");
@@ -235,8 +236,8 @@ describe("transitionDocument - refusals leave no trace", () => {
   });
 });
 
-describe("edit locks (WF-02, WF-05)", () => {
-  it("in validation and after approval the owner cannot add, delete or acknowledge anything", async () => {
+describe("edit locks (WF-02, WF-05, O1)", () => {
+  it("in validation and after approval the owner cannot add or delete performance goals", async () => {
     for (const status of ["DO_WALIDACJI", "ZATWIERDZONY"] as const) {
       const fake = createFakeDb(seed(status));
       const db = fake.as(viewer(A)) as never;
@@ -244,19 +245,45 @@ describe("edit locks (WF-02, WF-05)", () => {
       const writes = [
         () => createPerformanceGoal(db, viewer(A), { documentId: DOC_A, mode: "DRAFT", goal: { title: "New goal" } }),
         () => deletePerformanceGoal(db, viewer(A), { goalId: 202 }),
-        () =>
-          createDevelopmentGoal(db, viewer(A), {
-            documentId: DOC_A,
-            mode: "DRAFT",
-            goal: { competencyId: 1, actionTitle: "New action" },
-          }),
-        () => acknowledgeGroupGoal(db, viewer(A), { documentId: DOC_A, templateId: 100 }),
       ];
       for (const write of writes) {
         expect(await rejection(write())).toMatchObject({ code: "NOT_EDITABLE" });
       }
       expect(fake.state.audit).toEqual([]);
     }
+  });
+
+  it("[O1] development goals stay editable for the owner in every status of an open cycle", async () => {
+    for (const status of ["DO_WALIDACJI", "ZMIENIONY_PRZEZ_N1", "ZATWIERDZONY"] as const) {
+      const fake = createFakeDb(seed(status));
+      const created = await createDevelopmentGoal(fake.as(viewer(A)), viewer(A), {
+        documentId: DOC_A,
+        mode: "DRAFT",
+        goal: { competencyId: 400, actionTitle: "New action" },
+      });
+      expect(created).toMatchObject({ actionTitle: "New action", state: "SZKIC", changedByManager: false });
+    }
+    const closed = seed("ZATWIERDZONY");
+    closed.cycle.status = "ZAMKNIETY";
+    const refused = await rejection(
+      createDevelopmentGoal(createFakeDb(closed).as(viewer(A)), viewer(A), {
+        documentId: DOC_A,
+        mode: "DRAFT",
+        goal: { competencyId: 400, actionTitle: "New action" },
+      }),
+    );
+    expect(refused).toMatchObject({ code: "NOT_EDITABLE" });
+  });
+
+  it("[O1] the owner acknowledges a Group goal after sending, but never in a closed cycle", async () => {
+    // The fake has no ack insert, so the refusal path is what is checked here; the write itself
+    // is covered against Postgres in group-goals.test.ts.
+    const closed = seed("DO_WALIDACJI");
+    closed.cycle.status = "ZAMKNIETY";
+    const refused = await rejection(
+      acknowledgeGroupGoal(createFakeDb(closed).as(viewer(A)) as never, viewer(A), { documentId: DOC_A, templateId: 100 }),
+    );
+    expect(refused).toMatchObject({ code: "NOT_EDITABLE" });
   });
 
   it("an approved document still takes progress updates on goals in the plan, audited", async () => {
@@ -378,14 +405,20 @@ describe("N+1 changes goals during validation (WF-04)", () => {
     expect(fake.state.audit.map((row) => row.actorId)).toEqual([OV, M1]);
   });
 
-  it("the edit button is offered to the validator only, and only while the document is in validation", async () => {
-    const inValidation = createFakeDb(wf04Seed("DO_WALIDACJI"));
-    const canEdit = async (fake: ReturnType<typeof createFakeDb>, id: number, cycle: "OTWARTY" | "ZAMKNIETY" = "OTWARTY") =>
-      (await loadDocumentWorkflow(fake.as(viewer(id)), viewer(id), DOC_A, cycle)).canValidatorEditGoals;
-    expect(await canEdit(inValidation, M1)).toBe(true);
-    expect(await canEdit(inValidation, M1, "ZAMKNIETY")).toBe(false);
-    for (const id of [A, N2, HR]) expect(await canEdit(inValidation, id)).toBe(false);
-    expect(await canEdit(createFakeDb(wf04Seed("ZWROCONY")), M1)).toBe(false);
+  it("the edit buttons are offered to the validator only: performance goals in validation or approved, development goals always", async () => {
+    type Flags = { performance: boolean; development: boolean };
+    const flags = async (status: DocumentStatusValue, id: number, cycle: "OTWARTY" | "ZAMKNIETY" = "OTWARTY"): Promise<Flags> => {
+      const fake = createFakeDb(wf04Seed(status));
+      const view = await loadDocumentWorkflow(fake.as(viewer(id)), viewer(id), DOC_A, cycle);
+      return { performance: view.canValidatorEditPerformanceGoals, development: view.canValidatorEditDevelopmentGoals };
+    };
+    expect(await flags("DO_WALIDACJI", M1)).toEqual({ performance: true, development: true });
+    expect(await flags("ZATWIERDZONY", M1)).toEqual({ performance: true, development: true });
+    for (const status of ["SZKIC", "ZWROCONY", "ZMIENIONY_PRZEZ_N1"] as const) {
+      expect(await flags(status, M1)).toEqual({ performance: false, development: true });
+    }
+    expect(await flags("DO_WALIDACJI", M1, "ZAMKNIETY")).toEqual({ performance: false, development: false });
+    for (const id of [A, N2, HR]) expect(await flags("DO_WALIDACJI", id)).toEqual({ performance: false, development: false });
   });
 
   it("only the validator: not the owner, N+2, HR or someone who cannot see the document", async () => {
@@ -403,22 +436,30 @@ describe("N+1 changes goals during validation (WF-04)", () => {
     expect(fake.state.audit).toEqual([]);
   });
 
-  it("only during validation and in an open cycle (409 NOT_EDITABLE otherwise)", async () => {
+  it("performance goals only in validation or once approved, and only in an open cycle (409 NOT_EDITABLE otherwise)", async () => {
     const closed = wf04Seed("DO_WALIDACJI");
     closed.cycle.status = "ZAMKNIETY";
-    const cases = [wf04Seed("SZKIC"), wf04Seed("ZWROCONY"), wf04Seed("ZATWIERDZONY"), closed];
+    const cases = [wf04Seed("SZKIC"), wf04Seed("ZWROCONY"), wf04Seed("ZMIENIONY_PRZEZ_N1"), closed];
     for (const initial of cases) {
       const fake = createFakeDb(initial);
       const performance = await rejection(updatePerformanceGoalAsValidator(fake.as(viewer(M1)), viewer(M1), edit));
       expect(performance).toBeInstanceOf(PerformanceGoalError);
       expect(performance).toMatchObject({ code: "NOT_EDITABLE", status: 409 });
-      const development = await rejection(
-        updateDevelopmentGoalAsValidator(fake.as(viewer(M1)), viewer(M1), { goalId: 300, goal: { competencyId: 1, actionTitle: "x" } }),
-      );
-      expect(development).toBeInstanceOf(DevelopmentGoalError);
-      expect(development).toMatchObject({ code: "NOT_EDITABLE", status: 409 });
       expect(fake.state.audit).toEqual([]);
+      expect(fake.state.documents[0]?.pendingManagerChanges).toBe(false);
     }
+  });
+
+  it("[O1] development goals in any status, never in a closed cycle (409 NOT_EDITABLE)", async () => {
+    const closed = wf04Seed("SZKIC");
+    closed.cycle.status = "ZAMKNIETY";
+    const fake = createFakeDb(closed);
+    const development = await rejection(
+      updateDevelopmentGoalAsValidator(fake.as(viewer(M1)), viewer(M1), { goalId: 300, goal: { competencyId: 1, actionTitle: "x" } }),
+    );
+    expect(development).toBeInstanceOf(DevelopmentGoalError);
+    expect(development).toMatchObject({ code: "NOT_EDITABLE", status: 409 });
+    expect(fake.state.audit).toEqual([]);
   });
 
   it("a cancelled goal stays frozen; a state or save mode in the payload is refused", async () => {
@@ -435,27 +476,29 @@ describe("N+1 changes goals during validation (WF-04)", () => {
 });
 
 describe("loadDocumentWorkflow", () => {
-  it("the owner of a draft gets the send button and the missing conditions", async () => {
+  it("the owner of a draft gets the send button and the missing package conditions only (O1)", async () => {
     const initial = seed();
     initial.developmentGoals = [];
+    initial.performanceGoals = initial.performanceGoals.map((g) => (g.id === 201 ? { ...g, weight: 30 } : g));
     const fake = createFakeDb(initial);
     const view = await loadDocumentWorkflow(fake.as(viewer(A)), viewer(A), DOC_A, "OTWARTY");
     expect(view).toMatchObject({ status: "SZKIC", isOwner: true, actions: ["SEND"] });
+    // No development goal is no longer "missing" for the send: only the WF-C4 checks are listed.
     expect(view.missing).toEqual([
-      { condition: "WF-C5", key: "workflow.conditions.minDevelopmentGoals", params: { min: 1, current: 0 } },
+      { condition: "WF-C4", key: "workflow.conditions.weightSum", params: { required: 100, current: 90 } },
     ]);
   });
 
   it("the owner who can send learns how many drafts sending would lock", async () => {
     const fake = createFakeDb(seed());
     const view = await loadDocumentWorkflow(fake.as(viewer(A)), viewer(A), DOC_A, "OTWARTY");
-    expect(view.unfinishedDrafts).toEqual({ performance: 1, development: 0 });
+    expect(view.unfinishedDrafts).toEqual({ performance: 1 });
   });
 
   it("no draft warning for a viewer who cannot send", async () => {
     const fake = createFakeDb(seed("DO_WALIDACJI"));
     const view = await loadDocumentWorkflow(fake.as(viewer(M1)), viewer(M1), DOC_A, "OTWARTY");
-    expect(view.unfinishedDrafts).toEqual({ performance: 0, development: 0 });
+    expect(view.unfinishedDrafts).toEqual({ performance: 0 });
   });
 
   it("the validator gets approve and return; history comes oldest first with the author's name", async () => {

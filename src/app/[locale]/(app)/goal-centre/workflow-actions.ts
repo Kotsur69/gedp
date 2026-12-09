@@ -30,6 +30,9 @@ const STALE_PAGE_CODES: ReadonlySet<WorkflowErrorCode> = new Set([
   // so the other of "Wyślij do walidacji" / "Zamknij dokument" now applies.
   "NO_VALIDATOR",
   "VALIDATION_REQUIRED",
+  // v2-12: N+1's pending changes appeared or went (another tab, or HR): the buttons change.
+  "PENDING_MANAGER_CHANGES",
+  "NO_PENDING_CHANGES",
 ]);
 
 function failure(error: unknown, step: string): WorkflowActionResult {

@@ -1,27 +1,22 @@
 import "server-only";
 import { z } from "zod";
-import { Prisma, type PrismaClient } from "@/generated/prisma/client";
-import type { CycleStatus, DocumentStatus } from "@/generated/prisma/enums";
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import {
   DEFAULT_TARGET_TYPE_CODE,
   GOAL_SAVE_REQUESTS,
   issueFields,
   goalIssues,
   isPlanFull,
-  performanceGoalCounters,
   performanceGoalSchema,
-  progressFromPercent,
   progressToPercent,
   type GoalField,
   type GoalFieldIssue,
   type GoalInputErrorCode,
-  type GoalProgress,
   type GoalSaveMode,
   type GoalDraftReason,
   type GoalSaveRequest,
   type CycleGoalLimits,
   type PerformanceGoalContext,
-  type PerformanceGoalCounters,
   type PerformanceGoalData,
   type PerformanceGoalState,
   type TargetTypeOption,
@@ -38,12 +33,22 @@ import {
   lockOwnGoalDocument,
   lockValidatorGoalDocument,
   MANAGER_UPDATE_AUDIT_ACTION,
-  toIsoDate,
   type LockedGoalDocument,
   type ValidatorLockedGoalDocument,
 } from "@/server/goal-document";
-import { EDITABLE_DOCUMENT_STATUSES, goalEditScope } from "@/domain/document-status";
-import { ForbiddenError, NotFoundError, requireDocumentPermission, type Viewer } from "@/server/permissions";
+import { ownerSeesApprovedVersion } from "@/domain/document-status";
+import { beginPendingChanges, requireApprovedSnapshot, wasGoalEverApproved } from "@/server/document-revisions";
+import {
+  auditRecord,
+  goalSelect,
+  goalSnapshot,
+  targetTypeOptionSelect,
+  targetTypeOrder,
+  toView,
+  type GoalRow,
+  type PerformanceGoalView,
+} from "@/server/performance-goal-view";
+import { ForbiddenError, NotFoundError, type Viewer } from "@/server/permissions";
 
 // Goal Centre, Part 2: server operations on performance goals (G2-10..26).
 //
@@ -57,18 +62,22 @@ import { ForbiddenError, NotFoundError, requireDocumentPermission, type Viewer }
 //   maximum (GOALS_MAX_REACHED). Both read the cycle row the document lock holds FOR SHARE.
 //   AUTO (v2-08, the form's single "Zapisz i zamknij") picks PLAN when that would pass, else DRAFT.
 // - delete: only while the document has never been sent (G2-25). Once sent, N+1 has seen the plan,
-//   so a goal can only be cancelled.
+//   so a goal can only be cancelled. v2-12: a goal that was in any APPROVED revision (e.g. of a
+//   self-closed document HR reverted) is never hard-deleted - deleting it cancels it.
 // - cancel ("Anuluj cel"): only after the document has been sent; the goal stays as ANULOWANY.
 //
 // Who: owner only, like Part 1. HR's general "edit" right does not extend to writing someone's
-// goals. When: cycle OTWARTY and document SZKIC or ZWROCONY - so in practice cancel runs on a
-// returned document. Both are re-asserted inside the transaction with the document row locked FOR UPDATE.
+// goals. When: cycle OTWARTY and the package with the owner (SZKIC, ZWROCONY, ZMIENIONY_PRZEZ_N1).
+// Both are re-asserted inside the transaction with the document row locked FOR UPDATE.
 //
-// WF-04 (updatePerformanceGoalAsValidator): while the document is DO_WALIDACJI, its validator (the
-// permission module's `validate`) may change a goal's content. The goal keeps its state, gets
-// changedByManager = true ("Zmieniony przez N+1", counted in the section and top-bar counters) and
-// the audit row keeps the previous and the new values. The flag stays after approve / return, so
-// the employee sees which goals N+1 changed.
+// WF-04 / v2-12 (the *AsValidator writers): while the document is DO_WALIDACJI or ZATWIERDZONY, its
+// validator (the permission module's `validate`) may add a goal, change a goal's content or cancel
+// a goal. Each such goal gets changedByManager = true ("Zmieniony przez N+1", counted in the section
+// and top-bar counters), the audit row keeps the previous and the new values, and the document is
+// marked as having pending changes (document-revisions.ts beginPendingChanges, D2): N+1 can no longer
+// approve it and sends the changes to the owner instead. O2: N+1's edits need no 100% weight total.
+// The flag stays after approve / return, so the employee sees which goals N+1 changed.
+// D5: while an approved document has pending changes, its owner reads the last APPROVED revision.
 //
 // HR-07 (correctPerformanceGoalAsHr): an active HR admin corrects the content of any goal of any
 // document (any status, any cycle) with a required reason, kept in the audit row. Same content-only
@@ -156,170 +165,21 @@ function parseGoal(mode: GoalSaveMode, goal: unknown, context?: PerformanceGoalC
   throw new PerformanceGoalError(issues[0]?.code ?? "INVALID_INPUT", issues);
 }
 
-// ---------------------------------------------------------------------------
-// Views
-// ---------------------------------------------------------------------------
-
-export interface PerformanceGoalView {
-  id: number;
-  documentId: number;
-  title: string;
-  description: string | null;
-  measures: string | null;
-  /** ISO calendar dates "YYYY-MM-DD": the goal runs from startDate (v2-06) to dueDate. */
-  startDate: string | null;
-  dueDate: string | null;
-  progress: GoalProgress;
-  targetTypeId: number | null;
-  targetTypeCode: string | null;
-  target: string | null;
-  weight: number | null;
-  state: PerformanceGoalState;
-  changedByManager: boolean;
-}
-
-export const goalSelect = {
-  id: true,
-  documentId: true,
-  title: true,
-  description: true,
-  measures: true,
-  startDate: true,
-  dueDate: true,
-  progress: true,
-  targetTypeId: true,
-  targetValue: true,
-  weight: true,
-  state: true,
-  changedByManager: true,
-  targetType: { select: { code: true } },
-} satisfies Prisma.PerformanceGoalSelect;
-
-export type GoalRow = Prisma.PerformanceGoalGetPayload<{ select: typeof goalSelect }>;
-
-export function toView(row: GoalRow): PerformanceGoalView {
-  return {
-    id: row.id,
-    documentId: row.documentId,
-    title: row.title,
-    description: row.description,
-    measures: row.measures,
-    startDate: toIsoDate(row.startDate),
-    dueDate: toIsoDate(row.dueDate),
-    progress: progressFromPercent(row.progress),
-    targetTypeId: row.targetTypeId,
-    targetTypeCode: row.targetType?.code ?? null,
-    target: row.targetValue,
-    weight: row.weight,
-    state: row.state,
-    changedByManager: row.changedByManager,
-  };
-}
-
-interface GoalSnapshot {
-  title: string;
-  description: string | null;
-  measures: string | null;
-  startDate: string | null;
-  dueDate: string | null;
-  progress: GoalProgress;
-  targetTypeId: number | null;
-  target: string | null;
-  weight: number | null;
-  state: PerformanceGoalState;
-}
-
-/** Audited fields. Always built here, so two snapshots have the same key order and compare as JSON. */
-function snapshot(goal: GoalSnapshot): GoalSnapshot {
-  return {
-    title: goal.title,
-    description: goal.description,
-    measures: goal.measures,
-    startDate: goal.startDate,
-    dueDate: goal.dueDate,
-    progress: goal.progress,
-    targetTypeId: goal.targetTypeId,
-    target: goal.target,
-    weight: goal.weight,
-    state: goal.state,
-  };
-}
-
-/** before / after of an audit row: the same shape for every action. */
-export const auditRecord = (goal: PerformanceGoalView) => ({ documentId: goal.documentId, ...snapshot(goal) });
+// The read side (view, row, audited fields, the owner's D5 read path, form context) lives in
+// performance-goal-view.ts; re-exported here so pages and actions keep one import.
+export {
+  auditRecord,
+  goalSelect,
+  loadGoalFormContext,
+  loadPerformanceGoals,
+  toView,
+  type GoalRow,
+  type PerformanceGoalReader,
+  type PerformanceGoalsForDocument,
+  type PerformanceGoalView,
+} from "@/server/performance-goal-view";
 
 const stateFor = (mode: GoalSaveMode): PerformanceGoalState => (mode === "PLAN" ? "W_PLANIE" : "SZKIC");
-
-// ---------------------------------------------------------------------------
-// Reading
-// ---------------------------------------------------------------------------
-
-export type PerformanceGoalReader = Pick<PrismaClient, "performanceGoal" | "employee" | "gedpDocument">;
-
-export interface PerformanceGoalsForDocument {
-  documentId: number;
-  status: DocumentStatus;
-  /** The viewer may add, edit, delete or cancel goals right now. */
-  canChange: boolean;
-  /** WF-05: approved document, open cycle, owner - only the progress of goals in the plan may change. */
-  canUpdateProgress: boolean;
-  goals: PerformanceGoalView[];
-  counters: PerformanceGoalCounters;
-}
-
-/** Performance goals of a document the viewer may see (NotFoundError otherwise). */
-export async function loadPerformanceGoals(
-  db: PerformanceGoalReader,
-  viewer: Viewer,
-  documentId: number,
-  cycleStatus: CycleStatus,
-): Promise<PerformanceGoalsForDocument> {
-  const access = await requireDocumentPermission(db, viewer, documentId, "view");
-  const rows = await db.performanceGoal.findMany({ where: { documentId }, select: goalSelect, orderBy: { id: "asc" } });
-  const goals = rows.map(toView);
-  return {
-    documentId,
-    status: access.status,
-    canChange:
-      access.employeeId === viewer.id &&
-      cycleStatus === "OTWARTY" &&
-      EDITABLE_DOCUMENT_STATUSES.includes(access.status),
-    canUpdateProgress: access.employeeId === viewer.id && goalEditScope(access.status, cycleStatus === "OTWARTY") === "PROGRESS_ONLY",
-    goals,
-    counters: performanceGoalCounters(goals),
-  };
-}
-
-/** HR-05 list order: the order HR set in the cycle panel, ties by creation. */
-const targetTypeOrder: Prisma.TargetTypeOrderByWithRelationInput[] = [{ sortOrder: "asc" }, { id: "asc" }];
-const targetTypeOptionSelect = { id: true, code: true, namePl: true, nameEn: true, isNumeric: true } as const;
-
-/**
- * Form context for a document: cycle year, selectable target types and the v2-05 limits (same data
- * the server uses). Target types belong to a cycle (HR-05); the year is unique, so it names the cycle.
- * `keepTypeIds`: types the document's goals already use, kept even if HR has deactivated them.
- */
-export async function loadGoalFormContext(
-  db: Pick<PrismaClient, "targetType" | "cycle">,
-  cycleYear: number,
-  keepTypeIds: readonly number[] = [],
-): Promise<PerformanceGoalContext> {
-  const [targetTypes, cycle] = await Promise.all([
-    db.targetType.findMany({
-      where: {
-        cycle: { year: cycleYear },
-        OR: [{ isActive: true }, { code: DEFAULT_TARGET_TYPE_CODE }, { id: { in: [...keepTypeIds] } }],
-      },
-      select: targetTypeOptionSelect,
-      orderBy: targetTypeOrder,
-    }),
-    db.cycle.findUniqueOrThrow({
-      where: { year: cycleYear },
-      select: { minGoalWeight: true, maxPerformanceGoals: true },
-    }),
-  ]);
-  return { cycleYear, targetTypes, minGoalWeight: cycle.minGoalWeight, maxGoalsInPlan: cycle.maxPerformanceGoals };
-}
 
 // ---------------------------------------------------------------------------
 // Writing
@@ -328,16 +188,16 @@ export async function loadGoalFormContext(
 type Tx = Prisma.TransactionClient;
 export type PerformanceGoalWriter = Pick<PrismaClient, "$transaction">;
 
-/** Lock + owner check (goal-document.ts), then an open cycle and a not-sent document. */
+/** Lock + owner check (goal-document.ts), then an open cycle and the package with the owner. */
 async function lockEditableDocument(tx: Tx, viewer: Viewer, documentId: number): Promise<LockedGoalDocument> {
-  const document = await lockOwnGoalDocument(tx, viewer, documentId);
+  const document = await lockOwnGoalDocument(tx, viewer, documentId, "PERFORMANCE");
   if (!document.isEditable) throw new PerformanceGoalError("NOT_EDITABLE");
   return document;
 }
 
-/** WF-04: validator lock + permission (goal-document.ts), then an open cycle and DO_WALIDACJI. */
+/** WF-04 / v2-12: validator lock + permission (goal-document.ts), then an open cycle and DO_WALIDACJI or ZATWIERDZONY. */
 async function lockValidatedDocument(tx: Tx, viewer: Viewer, documentId: number): Promise<ValidatorLockedGoalDocument> {
-  const document = await lockValidatorGoalDocument(tx, viewer, documentId);
+  const document = await lockValidatorGoalDocument(tx, viewer, documentId, "PERFORMANCE");
   if (!document.isEditable) throw new PerformanceGoalError("NOT_EDITABLE");
   return document;
 }
@@ -367,7 +227,24 @@ async function lockGoal<D>(
   return { document, row };
 }
 
-const lockEditableGoal = (tx: Tx, viewer: Viewer, goalId: number) => lockGoal(tx, viewer, goalId, lockEditableDocument);
+const lockOwnPackage = (tx: Tx, viewer: Viewer, documentId: number) =>
+  lockOwnGoalDocument(tx, viewer, documentId, "PERFORMANCE");
+
+/**
+ * The owner's goal lock (update, delete, cancel). D5: while N+1 has unsent changes to an approved
+ * document, a goal missing from the approved version does not exist for the owner. It is reported as
+ * not found BEFORE the editability check, so its id cannot be told apart from another document's
+ * goal (a NOT_EDITABLE answer would reveal that N+1 added it).
+ */
+async function lockEditableGoal(tx: Tx, viewer: Viewer, goalId: number): Promise<{ document: LockedGoalDocument; row: GoalRow }> {
+  const { document, row } = await lockGoal(tx, viewer, goalId, lockOwnPackage);
+  if (document.status !== null && ownerSeesApprovedVersion(document.status, document.hasPendingChanges)) {
+    const approved = await requireApprovedSnapshot(tx, document.documentId);
+    if (!approved.performanceGoals.some((goal) => goal.id === goalId)) throw new NotFoundError(`performance goal ${goalId}`);
+  }
+  if (!document.isEditable) throw new PerformanceGoalError("NOT_EDITABLE");
+  return { document, row };
+}
 
 /**
  * Active target types of the document's cycle (HR-05), plus the default "Tekst" and `keepTypeId`
@@ -471,18 +348,52 @@ function goalColumns(data: PerformanceGoalData, mode: GoalSaveMode, previousPerc
   };
 }
 
-/** New goal: "Zapisz i zamknij" (AUTO), or an explicit DRAFT / PLAN. */
-export async function createPerformanceGoal(
+/** v2-12: audit actions of the validator's goal writes (WF-04 update keeps UPDATE_BY_MANAGER). */
+export const MANAGER_CREATE_AUDIT_ACTION = "CREATE_BY_MANAGER";
+export const MANAGER_CANCEL_AUDIT_ACTION = "CANCEL_BY_MANAGER";
+
+type LockedDocumentInCycle = { documentId: number; cycleId: number; cycleYear: number; limits: CycleGoalLimits };
+
+/** Who writes and what the write does besides the goal: the owner's plain write or N+1's pending change. */
+interface GoalWriter<D extends LockedDocumentInCycle> {
+  lockDocument: DocumentLocker<D>;
+  /** Runs under the lock, before the goal changes (N+1: mark the change pending, D2/D5). */
+  beforeChange: (tx: Tx, document: D) => Promise<void>;
+  /** "Zmieniony przez N+1" on the goal (N+1 only). */
+  marksChangedByManager: boolean;
+}
+
+const noBeforeChange = async (): Promise<void> => {};
+
+/** N+1's audit rows also record the "Zmieniony przez N+1" flag (as WF-04 always did); the owner's do not. */
+const managerFlag = (isManager: boolean, goal: { changedByManager: boolean }) =>
+  isManager ? { changedByManager: goal.changedByManager } : {};
+
+const OWNER_WRITER: GoalWriter<LockedGoalDocument> = {
+  lockDocument: lockEditableDocument,
+  beforeChange: noBeforeChange,
+  marksChangedByManager: false,
+};
+
+const VALIDATOR_WRITER: GoalWriter<ValidatorLockedGoalDocument> = {
+  lockDocument: lockValidatedDocument,
+  beforeChange: (tx, document) => beginPendingChanges(tx, document),
+  marksChangedByManager: true,
+};
+
+async function createGoal<D extends LockedDocumentInCycle>(
   db: PerformanceGoalWriter,
   viewer: Viewer,
   input: unknown,
+  writer: GoalWriter<D>,
+  auditAction: string,
 ): Promise<SavedPerformanceGoal> {
   const { documentId, mode: request, goal } = parseEnvelope(createGoalInputSchema, input);
   // Payload errors (weight 0 or 12.5, malformed date...) are refused before any database call.
   parseGoal(precheckMode(request), goal);
 
   return db.$transaction(async (tx) => {
-    const document = await lockEditableDocument(tx, viewer, documentId);
+    const document = await writer.lockDocument(tx, viewer, documentId);
     if ((await tx.performanceGoal.count({ where: { documentId } })) >= MAX_GOALS_PER_DOCUMENT) {
       throw new PerformanceGoalError("TOO_MANY_GOALS");
     }
@@ -490,8 +401,13 @@ export async function createPerformanceGoal(
     const { mode, draftReason } = await resolveSaveMode(tx, request, goal, context, { documentId, limits: document.limits });
     const data = parseWithTypes(mode, goal, context);
     if (mode === "PLAN") await assertPlanHasRoom(tx, documentId, document.limits);
+    await writer.beforeChange(tx, document);
     const row = await tx.performanceGoal.create({
-      data: { documentId, ...goalColumns(data, mode) },
+      data: {
+        documentId,
+        ...goalColumns(data, mode),
+        ...(writer.marksChangedByManager ? { changedByManager: true } : {}),
+      },
       select: goalSelect,
     });
     const created = toView(row);
@@ -499,11 +415,33 @@ export async function createPerformanceGoal(
       actorId: viewer.id,
       entity: "performance_goal",
       entityId: created.id,
-      action: "CREATE",
-      after: auditRecord(created),
+      action: auditAction,
+      after: { ...auditRecord(created), ...managerFlag(writer.marksChangedByManager, created) },
     });
     return { ...created, draftReason };
   });
+}
+
+/** New goal: "Zapisz i zamknij" (AUTO), or an explicit DRAFT / PLAN. */
+export async function createPerformanceGoal(
+  db: PerformanceGoalWriter,
+  viewer: Viewer,
+  input: unknown,
+): Promise<SavedPerformanceGoal> {
+  return createGoal(db, viewer, input, OWNER_WRITER, "CREATE");
+}
+
+/**
+ * v2-12: N+1 adds a goal to a document in DO_WALIDACJI or ZATWIERDZONY. Same rules as the owner's
+ * create (v2-05 maximum and minimum weight, AUTO / DRAFT / PLAN) except the weight total (O2); the
+ * goal is "Zmieniony przez N+1" and the document gets pending changes.
+ */
+export async function createPerformanceGoalAsValidator(
+  db: PerformanceGoalWriter,
+  viewer: Viewer,
+  input: unknown,
+): Promise<SavedPerformanceGoal> {
+  return createGoal(db, viewer, input, VALIDATOR_WRITER, MANAGER_CREATE_AUDIT_ACTION);
 }
 
 /**
@@ -535,7 +473,7 @@ export async function updatePerformanceGoal(
     if (saveMode === "PLAN" && before.state !== "W_PLANIE") await assertPlanHasRoom(tx, row.documentId, document.limits);
     // Unchanged goal: no write and no audit row, so repeated saves cannot grow audit_log.
     const unchanged =
-      JSON.stringify(snapshot({ ...data, state: stateFor(saveMode) })) === JSON.stringify(snapshot(before));
+      JSON.stringify(goalSnapshot({ ...data, state: stateFor(saveMode) })) === JSON.stringify(goalSnapshot(before));
     if (unchanged) return { ...before, draftReason };
 
     const updated = toView(
@@ -558,9 +496,10 @@ export async function updatePerformanceGoal(
 }
 
 /**
- * WF-04: the validator changes a goal while the document is DO_WALIDACJI (full replace, like the
- * owner's form). The state never changes: a goal in the plan is validated like "Dodaj do planu", a
- * draft like "Zapisz i zamknij". Marks the goal "Zmieniony przez N+1" and audits before / after.
+ * WF-04 / v2-12: the validator changes a goal while the document is DO_WALIDACJI or ZATWIERDZONY
+ * (full replace, like the owner's form). The state never changes: a goal in the plan is validated
+ * like "Dodaj do planu", a draft like "Zapisz i zamknij". Marks the goal "Zmieniony przez N+1", the
+ * document as having pending changes, and audits before / after.
  */
 export async function updatePerformanceGoalAsValidator(
   db: PerformanceGoalWriter,
@@ -572,6 +511,7 @@ export async function updatePerformanceGoalAsValidator(
     lockDocument: lockValidatedDocument,
     auditAction: MANAGER_UPDATE_AUDIT_ACTION,
     marksChangedByManager: true,
+    beforeChange: (tx, document) => beginPendingChanges(tx, document),
   });
 }
 
@@ -593,26 +533,29 @@ export async function correctPerformanceGoalAsHr(
     lockDocument: lockHrGoalDocument,
     auditAction: HR_CORRECTION_AUDIT_ACTION,
     marksChangedByManager: false,
+    beforeChange: noBeforeChange,
     reason: parsedReason.reason,
   });
 }
 
-interface ContentEditor {
-  lockDocument: DocumentLocker<{ cycleId: number; cycleYear: number; limits: CycleGoalLimits }>;
+interface ContentEditor<D extends { cycleId: number; cycleYear: number; limits: CycleGoalLimits }> {
+  lockDocument: DocumentLocker<D>;
   auditAction: string;
   /** WF-04 sets "Zmieniony przez N+1"; HR-07 leaves the flag as it is. */
   marksChangedByManager: boolean;
+  /** Under the lock, only when the goal really changes (WF-04: pending changes, v2-12). */
+  beforeChange: (tx: Tx, document: D) => Promise<void>;
   /** HR-07: stored in the audit row's `after`. */
   reason?: string;
 }
 
 /** Content-only full replace shared by WF-04 and HR-07: the goal's state never changes. */
-async function updateGoalContent(
+async function updateGoalContent<D extends { cycleId: number; cycleYear: number; limits: CycleGoalLimits }>(
   db: PerformanceGoalWriter,
   viewer: Viewer,
   goalId: number,
   goal: unknown,
-  editor: ContentEditor,
+  editor: ContentEditor<D>,
 ): Promise<PerformanceGoalView> {
   // The lenient mode refuses malformed payloads before any database call; PLAN rules follow below.
   parseGoal("DRAFT", goal);
@@ -625,9 +568,10 @@ async function updateGoalContent(
     const saveMode: GoalSaveMode = before.state === "W_PLANIE" ? "PLAN" : "DRAFT";
     const targetTypes = await loadTargetTypes(tx, document.cycleId, before.targetTypeId);
     const data = parseWithTypes(saveMode, goal, writeContext(document, targetTypes, before));
-    // Unchanged goal: no write, no flag and no audit row.
-    if (JSON.stringify(snapshot({ ...data, state: before.state })) === JSON.stringify(snapshot(before))) return before;
+    // Unchanged goal: no write, no flag, no pending change and no audit row.
+    if (JSON.stringify(goalSnapshot({ ...data, state: before.state })) === JSON.stringify(goalSnapshot(before))) return before;
 
+    await editor.beforeChange(tx, document);
     const updated = toView(
       await tx.performanceGoal.update({
         where: { id: goalId },
@@ -654,11 +598,50 @@ async function updateGoalContent(
   });
 }
 
-/** Deletes a goal - only while the document has never been sent (G2-25). */
-export async function deletePerformanceGoal(db: PerformanceGoalWriter, viewer: Viewer, input: unknown): Promise<void> {
+/** What a delete did: removed the goal, or (v2-12 point 7) cancelled one that was ever approved. */
+export type DeleteOutcome = { outcome: "DELETED" } | { outcome: "CANCELLED"; goal: PerformanceGoalView };
+
+/** ANULOWANY + audit, shared by the owner's and N+1's cancel and the delete of an approved goal. */
+async function writeCancel(
+  tx: Tx,
+  viewer: Viewer,
+  row: GoalRow,
+  options: { auditAction: string; marksChangedByManager: boolean },
+): Promise<PerformanceGoalView> {
+  if (row.state === "ANULOWANY") throw new PerformanceGoalError("GOAL_CANCELLED");
+  // Taken before the write: the audit must show the goal as it was, whatever the client returns.
+  const before = toView(row);
+  const cancelled = toView(
+    await tx.performanceGoal.update({
+      where: { id: row.id },
+      data: { state: "ANULOWANY", ...(options.marksChangedByManager ? { changedByManager: true } : {}) },
+      select: goalSelect,
+    }),
+  );
+  await writeAudit(tx, {
+    actorId: viewer.id,
+    entity: "performance_goal",
+    entityId: row.id,
+    action: options.auditAction,
+    before: { ...auditRecord(before), ...managerFlag(options.marksChangedByManager, before) },
+    after: { ...auditRecord(cancelled), ...managerFlag(options.marksChangedByManager, cancelled) },
+  });
+  return cancelled;
+}
+
+/**
+ * Deletes a goal - only while the document has never been sent (G2-25). v2-12: a goal that was in
+ * any APPROVED revision is never hard-deleted; the delete cancels it instead (also before a re-send,
+ * e.g. a self-closed document HR reverted, which never went to validation).
+ */
+export async function deletePerformanceGoal(db: PerformanceGoalWriter, viewer: Viewer, input: unknown): Promise<DeleteOutcome> {
   const { goalId } = parseEnvelope(goalIdInputSchema, input);
-  await db.$transaction(async (tx) => {
+  return db.$transaction(async (tx): Promise<DeleteOutcome> => {
     const { document, row } = await lockEditableGoal(tx, viewer, goalId);
+    if (await wasGoalEverApproved(tx, document.documentId, goalId)) {
+      const goal = await writeCancel(tx, viewer, row, { auditAction: "CANCEL", marksChangedByManager: false });
+      return { outcome: "CANCELLED", goal };
+    }
     if (document.wasSent) throw new PerformanceGoalError("DOCUMENT_ALREADY_SENT");
 
     await tx.performanceGoal.delete({ where: { id: goalId } });
@@ -669,6 +652,7 @@ export async function deletePerformanceGoal(db: PerformanceGoalWriter, viewer: V
       action: "DELETE",
       before: auditRecord(toView(row)),
     });
+    return { outcome: "DELETED" };
   });
 }
 
@@ -682,19 +666,25 @@ export async function cancelPerformanceGoal(
   return db.$transaction(async (tx) => {
     const { document, row } = await lockEditableGoal(tx, viewer, goalId);
     if (!document.wasSent) throw new PerformanceGoalError("DOCUMENT_NOT_SENT");
-    if (row.state === "ANULOWANY") throw new PerformanceGoalError("GOAL_CANCELLED");
+    return writeCancel(tx, viewer, row, { auditAction: "CANCEL", marksChangedByManager: false });
+  });
+}
 
-    const cancelled = toView(
-      await tx.performanceGoal.update({ where: { id: goalId }, data: { state: "ANULOWANY" }, select: goalSelect }),
-    );
-    await writeAudit(tx, {
-      actorId: viewer.id,
-      entity: "performance_goal",
-      entityId: goalId,
-      action: "CANCEL",
-      before: auditRecord(toView(row)),
-      after: auditRecord(cancelled),
-    });
-    return cancelled;
+/**
+ * v2-12: N+1 cancels a goal of a document in DO_WALIDACJI or ZATWIERDZONY. Never a hard delete: the
+ * owner has seen the goal (it was sent) or N+1 added it, and either way the cancel is part of the
+ * changes the owner gets. "Zmieniony przez N+1", pending changes, audit.
+ */
+export async function cancelPerformanceGoalAsValidator(
+  db: PerformanceGoalWriter,
+  viewer: Viewer,
+  input: unknown,
+): Promise<PerformanceGoalView> {
+  const { goalId } = parseEnvelope(goalIdInputSchema, input);
+  return db.$transaction(async (tx) => {
+    const { document, row } = await lockGoal(tx, viewer, goalId, lockValidatedDocument);
+    if (row.state === "ANULOWANY") throw new PerformanceGoalError("GOAL_CANCELLED");
+    await beginPendingChanges(tx, document);
+    return writeCancel(tx, viewer, row, { auditAction: MANAGER_CANCEL_AUDIT_ACTION, marksChangedByManager: true });
   });
 }

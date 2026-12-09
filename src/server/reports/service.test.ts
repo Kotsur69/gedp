@@ -61,7 +61,14 @@ const LABELS: ReportFileLabels = {
     goals: "Cele",
     completedShare: "% ukończonych",
   },
-  status: { NONE: "Brak", SZKIC: "Szkic", DO_WALIDACJI: "Do walidacji", ZWROCONY: "Zwrócony", ZATWIERDZONY: "Zatwierdzony" },
+  status: {
+    NONE: "Brak",
+    SZKIC: "Szkic",
+    DO_WALIDACJI: "Do walidacji",
+    ZWROCONY: "Zwrócony",
+    ZMIENIONY_PRZEZ_N1: "Zmieniony przez N+1",
+    ZATWIERDZONY: "Zatwierdzony",
+  },
   issue: {
     groupGoalsNotAcknowledged: "Cele Grupy",
     noSafetyCommitment: "BHP",

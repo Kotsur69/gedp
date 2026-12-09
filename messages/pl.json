@@ -62,6 +62,7 @@
       "SZKIC": "Szkic",
       "DO_WALIDACJI": "Do walidacji",
       "ZWROCONY": "Zwrócony do poprawy",
+      "ZMIENIONY_PRZEZ_N1": "Zmieniony przez N+1",
       "ZATWIERDZONY": "Zatwierdzony"
     },
     "goalState": {
@@ -507,14 +508,13 @@
     "draftsWarning": "Masz niedokończone szkice: {items}. Szkice nie są częścią planu – po wysłaniu dokumentu zostaną zablokowane i nie dodasz ich już do planu ani nie zmienisz. Dokończ je i dodaj do planu albo usuń przed wysłaniem.",
     "draftsWarningClose": "Masz niedokończone szkice: {items}. Szkice nie są częścią planu – po zamknięciu dokumentu zostaną zablokowane i nie dodasz ich już do planu ani nie zmienisz. Dokończ je i dodaj do planu albo usuń przed zamknięciem.",
     "draftsPerformance": "{count, plural, one {# cel wydajnościowy} few {# cele wydajnościowe} many {# celów wydajnościowych} other {# celu wydajnościowego}}",
-    "draftsDevelopment": "{count, plural, one {# cel rozwojowy} few {# cele rozwojowe} many {# celów rozwojowych} other {# celu rozwojowego}}",
     "confirmSendWithDrafts": "Wysłać dokument z niedokończonymi szkicami? Szkiców nie będzie można potem zmienić.",
     "confirmCloseWithDrafts": "Zamknąć dokument z niedokończonymi szkicami? Szkiców nie będzie można potem zmienić.",
     "sendAnyway": "Wyślij mimo to",
     "closeAnyway": "Zamknij mimo to",
     "sentNotice": "Dokument czeka na walidację przełożonego. Do czasu decyzji cele są tylko do podglądu.",
     "sentNoticeNoValidator": "Dokument czeka na walidację, ale nie masz już przełożonego ani walidatora zastępczego, więc nikt go nie zatwierdzi. Poproś HR o cofnięcie statusu - potem zamkniesz dokument samodzielnie.",
-    "approvedNotice": "Dokument jest zatwierdzony. W ciągu roku możesz aktualizować tylko postęp celów.",
+    "approvedNotice": "Dokument jest zatwierdzony. W ciągu roku możesz aktualizować postęp celów wydajnościowych; cele rozwojowe i Cele Grupy możesz nadal zmieniać.",
     "returnedNotice": "Przełożony zwrócił dokument do poprawy. Popraw cele i wyślij dokument ponownie.",
     "returnedNoticeClose": "Dokument został zwrócony do poprawy. Popraw cele i zamknij dokument ponownie.",
     "returnedComment": "Komentarz przełożonego: {comment}",
@@ -530,6 +530,7 @@
       "SEND": "Dokument wysłany do walidacji.",
       "APPROVE": "Dokument zatwierdzony.",
       "RETURN": "Dokument zwrócony do poprawy.",
+      "SEND_TO_EMPLOYEE": "Zmiany wysłane do pracownika.",
       "CLOSE": "Dokument zamknięty.",
       "progress": "Zapisano postęp."
     },
@@ -547,7 +548,9 @@
       "REASON_REQUIRED": "Podaj powód cofnięcia statusu.",
       "STATUS_CHANGED": "Status dokumentu zmienił się w międzyczasie. Lista pokazuje teraz aktualny stan.",
       "NO_VALIDATOR": "Ten dokument nie ma walidatora (brak przełożonego i walidatora zastępczego), więc nie może czekać na walidację – właściciel zamyka go samodzielnie. Strona pokazuje teraz aktualny stan.",
-      "VALIDATION_REQUIRED": "Ten dokument ma walidatora, więc trzeba go wysłać do walidacji. Strona pokazuje teraz aktualny stan."
+      "VALIDATION_REQUIRED": "Ten dokument ma walidatora, więc trzeba go wysłać do walidacji. Strona pokazuje teraz aktualny stan.",
+      "PENDING_MANAGER_CHANGES": "Cele zostały zmienione, a zmiany nie trafiły jeszcze do pracownika. Wyślij je pracownikowi – zatwierdzić można dopiero cele, które pracownik wyśle ponownie. Strona pokazuje teraz aktualny stan.",
+      "NO_PENDING_CHANGES": "Nie ma zmian do wysłania pracownikowi. Strona pokazuje teraz aktualny stan."
     }
   },
   "team": {

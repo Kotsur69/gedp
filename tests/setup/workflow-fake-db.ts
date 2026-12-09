@@ -37,7 +37,15 @@ export interface State {
     maxDevelopmentGoals: number | null;
     minGoalWeight: number;
   };
-  documents: { id: number; employeeId: number; cycleId: number; status: DocumentStatusValue; validatorId: number | null }[];
+  documents: {
+    id: number;
+    employeeId: number;
+    cycleId: number;
+    status: DocumentStatusValue;
+    validatorId: number | null;
+    /** v2-12: N+1 changed performance goals not yet sent to the owner. */
+    pendingManagerChanges: boolean;
+  }[];
   templates: { id: number; cycleId: number; type: string }[];
   acks: { id: number; documentId: number; templateId: number; hsCommitment: string | null; acknowledgedAt: Date }[];
   performanceGoals: {
@@ -54,6 +62,8 @@ export interface State {
   competencies: CatalogEntry[];
   developmentAreas: CatalogEntry[];
   history: { id: number; documentId: number; fromStatus: string | null; toStatus: string; authorId: number; comment: string | null; createdAt: Date }[];
+  /** document_revision rows (v2-12), appended inside the transaction like the real table. */
+  revisions: RevisionRow[];
   audit: Row[];
   /** notification_outbox rows (v2-10), written inside the transaction like the real table. */
   outbox: OutboxRow[];
@@ -68,6 +78,16 @@ export interface OutboxRow {
   bodyText: string;
   dedupeKey: string | null;
   status: "PENDING" | "SENT" | "FAILED";
+}
+
+export interface RevisionRow {
+  id: number;
+  documentId: number;
+  version: number;
+  kind: string;
+  authorId: number;
+  snapshot: unknown;
+  createdAt: Date;
 }
 
 export type CatalogEntry = {
@@ -126,8 +146,8 @@ export function seed(statusA: DocumentStatusValue = "SZKIC", statusB: DocumentSt
       minGoalWeight: 0,
     },
     documents: [
-      { id: DOC_A, employeeId: A, cycleId: 1, status: statusA, validatorId: null },
-      { id: DOC_B, employeeId: B, cycleId: 1, status: statusB, validatorId: null },
+      { id: DOC_A, employeeId: A, cycleId: 1, status: statusA, validatorId: null, pendingManagerChanges: false },
+      { id: DOC_B, employeeId: B, cycleId: 1, status: statusB, validatorId: null, pendingManagerChanges: false },
     ],
     templates: [
       { id: 100, cycleId: 1, type: "PRZYWODZTWO" },
@@ -159,6 +179,7 @@ export function seed(statusA: DocumentStatusValue = "SZKIC", statusB: DocumentSt
     competencies: [{ id: 400, cycleId: 1, namePl: "Samodzielność", nameEn: "Independence", isActive: true }],
     developmentAreas: [{ id: 410, cycleId: 1, namePl: "Projekty", nameEn: "Projects", isActive: true }],
     history: [],
+    revisions: [],
     audit: [],
     outbox: [],
   };
@@ -172,13 +193,34 @@ function unsupported(what: string, value: unknown): never {
   throw new Error(`fake db: unsupported ${what}: ${JSON.stringify(value)}`);
 }
 
-/** Field equality plus `{ not }`; anything else is unsupported. */
+/** Field equality plus `{ not }` and `{ in }`; anything else is unsupported. */
 function fieldMatches(actual: unknown, condition: unknown): boolean {
   if (condition !== null && typeof condition === "object") {
     if (Object.keys(condition).length === 1 && "not" in condition) return actual !== condition.not;
+    if (Object.keys(condition).length === 1 && "in" in condition && Array.isArray(condition.in)) {
+      return condition.in.includes(actual);
+    }
     return unsupported("field condition", condition);
   }
   return actual === condition;
+}
+
+/** `orderBy` shapes the writers use: one field, or a list of them, each "asc" / "desc". */
+type OrderBy = Record<string, "asc" | "desc"> | Record<string, "asc" | "desc">[];
+
+function sortRows<R extends object>(rows: R[], orderBy: OrderBy | undefined): R[] {
+  const keys = orderBy === undefined ? [] : (Array.isArray(orderBy) ? orderBy : [orderBy]).flatMap(Object.entries);
+  const value = (row: R, key: string) => {
+    const field = (row as Row)[key];
+    return field instanceof Date ? field.getTime() : (field as number);
+  };
+  return [...rows].sort((a, b) => {
+    for (const [key, direction] of keys) {
+      const diff = value(a, key) - value(b, key);
+      if (diff !== 0) return direction === "desc" ? -diff : diff;
+    }
+    return 0;
+  });
 }
 
 type AckKey = { documentId_templateId: { documentId: number; templateId: number } };
@@ -218,6 +260,17 @@ export function createFakeDb(initial: State, options: FakeOptions = {}) {
     state.acks.find((a) => a.documentId === key.documentId && a.templateId === key.templateId);
   const goalTable = <G extends Row>(rows: () => G[]) => ({
     findMany: async ({ where }: { where: unknown }) => rows().filter((g) => matches(g, where)),
+    // Column defaults of the real tables; the select is ignored (callers read what they wrote).
+    create: async ({ data }: { data: Row }) => {
+      const goal = { progress: 0, changedByManager: false, ...data, id: nextId++ } as unknown as G;
+      rows().push(goal);
+      return goal;
+    },
+    delete: async ({ where }: { where: { id: number } }) => {
+      const index = rows().findIndex((g) => g.id === where.id);
+      if (index < 0) throw new Error(`fake db: no goal ${where.id}`);
+      return rows().splice(index, 1)[0];
+    },
     findFirst: async ({ where }: { where: unknown }) => rows().find((g) => matches(g, where)) ?? null,
     findUnique: async ({ where }: { where: unknown }) => rows().find((g) => matches(g, where)) ?? null,
     count: async ({ where }: { where: unknown }) => rows().filter((g) => matches(g, where)).length,
@@ -233,8 +286,20 @@ export function createFakeDb(initial: State, options: FakeOptions = {}) {
     $queryRaw: async (_strings: TemplateStringsArray, ...values: unknown[]) => {
       const doc = state.documents.find((d) => d.id === values[0]);
       if (!doc) return [];
-      const { status, id, year } = state.cycle;
-      return [{ documentStatus: doc.status, cycleStatus: status, cycleId: id, cycleYear: year }];
+      const { status, id, year, maxPerformanceGoals, maxDevelopmentGoals, minGoalWeight } = state.cycle;
+      // Both lock queries (workflow.ts, goal-document.ts) read from this one row shape.
+      return [
+        {
+          documentStatus: doc.status,
+          cycleStatus: status,
+          cycleId: id,
+          cycleYear: year,
+          hasPendingChanges: doc.pendingManagerChanges,
+          maxPerformanceGoals,
+          maxDevelopmentGoals,
+          minGoalWeight,
+        },
+      ];
     },
     // The live HR check (requireActiveHrAdmin) reads the viewer's own row.
     employee: {
@@ -271,6 +336,7 @@ export function createFakeDb(initial: State, options: FakeOptions = {}) {
           id: doc.id,
           cycleId: doc.cycleId,
           status: doc.status,
+          pendingManagerChanges: doc.pendingManagerChanges,
           employee: {
             id: employee.id,
             managerId: employee.managerId,
@@ -321,6 +387,11 @@ export function createFakeDb(initial: State, options: FakeOptions = {}) {
         return { id: row.id, createdAt: row.createdAt };
       },
       count: async ({ where }: { where: unknown }) => state.history.filter((h) => matches(h, where)).length,
+      findFirst: async ({ where, orderBy }: { where: unknown; orderBy?: OrderBy }) =>
+        sortRows(
+          state.history.filter((h) => matches(h, where)),
+          orderBy,
+        )[0] ?? null,
       findMany: async ({ where }: { where: unknown }) =>
         state.history
           .filter((h) => matches(h, where))
@@ -328,6 +399,23 @@ export function createFakeDb(initial: State, options: FakeOptions = {}) {
             const author = personById(h.authorId);
             return { ...h, author: { firstName: author?.firstName, lastName: author?.lastName } };
           }),
+    },
+    documentRevision: {
+      findFirst: async ({ where, orderBy }: { where: unknown; orderBy?: OrderBy }) =>
+        sortRows(
+          state.revisions.filter((r) => matches(r as unknown as Row, where)),
+          orderBy,
+        )[0] ?? null,
+      findMany: async ({ where }: { where: unknown }) => state.revisions.filter((r) => matches(r as unknown as Row, where)),
+      create: async ({ data }: { data: Omit<RevisionRow, "id" | "createdAt"> }) => {
+        // The unique (document_id, version) index of the real table.
+        if (state.revisions.some((r) => r.documentId === data.documentId && r.version === data.version)) {
+          throw new Error(`fake db: duplicate revision ${data.documentId}/${data.version}`);
+        }
+        const row = { ...data, id: nextId++, createdAt: new Date(Date.UTC(2027, 1, 1, 10, state.revisions.length)) };
+        state.revisions.push(row);
+        return { id: row.id, version: row.version };
+      },
     },
     auditLog: {
       create: async ({ data }: { data: Row }) => {

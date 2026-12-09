@@ -53,11 +53,19 @@ interface ChartSlice {
   color: string;
 }
 
-const DOCUMENT_BUCKET_ORDER: readonly StatusBucket[] = ["ZATWIERDZONY", "DO_WALIDACJI", "ZWROCONY", "SZKIC", "NONE"];
+const DOCUMENT_BUCKET_ORDER: readonly StatusBucket[] = [
+  "ZATWIERDZONY",
+  "DO_WALIDACJI",
+  "ZMIENIONY_PRZEZ_N1",
+  "ZWROCONY",
+  "SZKIC",
+  "NONE",
+];
 
 const DOCUMENT_BUCKET_COLOR: Readonly<Record<StatusBucket, string>> = {
   ZATWIERDZONY: "var(--color-chart-approved)",
   DO_WALIDACJI: "var(--color-chart-validation)",
+  ZMIENIONY_PRZEZ_N1: "var(--color-chart-changed)",
   ZWROCONY: "var(--color-chart-returned)",
   SZKIC: "var(--color-chart-draft)",
   NONE: "var(--color-chart-none)",

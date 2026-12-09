@@ -164,13 +164,24 @@ export interface DocumentAccess {
   permissions: Permissions;
   /** hasValidator for the document's owner, from the same row (live structure). */
   ownerHasValidator: boolean;
+  /**
+   * v2-12 workflow state read with the same row (like `status`), not a permission: N+1 changed
+   * performance goals that have not gone back to the owner yet.
+   */
+  pendingManagerChanges: boolean;
 }
 
 async function loadDocumentAccess(db: PermissionReader, viewer: Viewer, documentId: number): Promise<DocumentAccess | null> {
   if (!isDbId(documentId)) return null;
   const doc = await db.gedpDocument.findUnique({
     where: { id: documentId },
-    select: { id: true, cycleId: true, status: true, employee: { select: accessSubjectSelect(viewer) } },
+    select: {
+      id: true,
+      cycleId: true,
+      status: true,
+      pendingManagerChanges: true,
+      employee: { select: accessSubjectSelect(viewer) },
+    },
   });
   if (!doc) return null;
   return {
@@ -180,6 +191,7 @@ async function loadDocumentAccess(db: PermissionReader, viewer: Viewer, document
     status: doc.status,
     permissions: permissionsFromRow(viewer, doc.employee),
     ownerHasValidator: hasValidator(doc.employee),
+    pendingManagerChanges: doc.pendingManagerChanges,
   };
 }
 

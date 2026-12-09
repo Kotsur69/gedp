@@ -242,7 +242,7 @@ test.describe("[WF] document workflow for the four roles", () => {
   test.describe.configure({ mode: "default", timeout: SCENARIO_TIMEOUT_MS });
   test.afterAll(closeTestData);
 
-  test("1) employee fills Parts 1-3 and sends, N+1 approves, then only progress can change", async ({ signInAs }) => {
+  test("1) employee fills Parts 1-3 and sends, N+1 approves, then only performance progress can change", async ({ signInAs }) => {
     const team = await teamFor("approve");
     await resetDocuments([team.employee]);
     const goalTitle = "E2E 1: skrócenie czasu przezbrojenia";
@@ -273,15 +273,18 @@ test.describe("[WF] document workflow for the four roles", () => {
     await expect(manager.getByText(period).filter({ visible: true }).first()).toBeVisible();
     await expect(manager.getByText("periodText")).toHaveCount(0);
 
-    // Approved: the employee sees it, and nothing but progress is editable any more.
+    // Approved: the employee sees it; of the package (performance goals) only progress is editable.
+    // O1 (Mati, 9.12.2026): Group goals and development goals are outside the package and stay editable.
     await employee.goto("/goal-centre");
     await expectStatus(employee, STATUS.approved);
-    await expect(statusPanel(employee).getByText("W ciągu roku możesz aktualizować tylko postęp celów.")).toBeVisible();
+    await expect(
+      statusPanel(employee).getByText("W ciągu roku możesz aktualizować postęp celów wydajnościowych", { exact: false }),
+    ).toBeVisible();
     await expect(statusPanel(employee).getByRole("button", { name: "Wyślij do walidacji" })).toHaveCount(0);
     await employee.getByRole("button", { name: "Otwórz: Osobiste zaangażowanie w BHP" }).click();
     const bhp = employee.getByRole("dialog", { name: "Osobiste zaangażowanie w BHP – Believe in Zero" });
     await expect(bhp.getByRole("button", { name: "Zamknij" })).toBeVisible();
-    await expect(bhp.getByRole("button", { name: "Edytuj" })).toHaveCount(0);
+    await expect(bhp.getByRole("button", { name: "Edytuj" })).toBeVisible();
 
     await employee.goto("/goal-centre");
     const card = employee.getByRole("article").filter({ hasText: goalTitle });
@@ -301,10 +304,12 @@ test.describe("[WF] document workflow for the four roles", () => {
     await expect(view.getByRole("button", { name: "Zamknij" })).toBeVisible();
     await expect(view.getByRole("button", { name: "Edytuj" })).toHaveCount(0);
 
+    // O1 (Mati, 9.12.2026): development goals are outside the approved package and stay editable.
     await employee.goto("/goal-centre");
-    // Positive check first, so the absence below is checked on the rendered page.
-    await expect(employee.getByRole("combobox", { name: `Postęp celu: ${TYPED_COMPETENCY}` })).toHaveCount(1);
-    await expect(employee.getByRole("button", { name: "Dodaj cel rozwojowy" })).toHaveCount(0);
+    await expect(employee.getByRole("button", { name: `Edytuj cel: ${TYPED_COMPETENCY}` })).toBeVisible();
+    await expect(employee.getByRole("button", { name: "Dodaj cel rozwojowy" })).toBeVisible();
+    // The package stays locked: no new performance goal after approval.
+    await expect(employee.getByRole("button", { name: "Dodaj cel wydajnościowy" })).toHaveCount(0);
   });
 
   test("2) N+1 returns with a comment, employee fixes and resends, N+1 approves", async ({ signInAs }) => {

@@ -403,9 +403,17 @@ describe.skipIf(!hasTestDb)("development goals - database", () => {
     );
   });
 
-  it("nothing changes while the document is with the validator", async () => {
+  it("[O1] outside the package: the owner adds goals in validation and once approved, never in a closed cycle", async () => {
     const documentId = await ownDocument("A");
-    await db.gedpDocument.update({ where: { id: documentId }, data: { status: "DO_WALIDACJI" } });
+    for (const status of ["DO_WALIDACJI", "ZATWIERDZONY"] as const) {
+      await db.gedpDocument.update({ where: { id: documentId }, data: { status } });
+      const created = await createDevelopmentGoal(db, as("A"), { documentId, mode: "PLAN", goal: planGoal() });
+      expect(created).toMatchObject({ state: "W_PLANIE", changedByManager: false });
+    }
+    const owner = await loadDevelopmentGoals(db, as("A"), documentId, "OTWARTY");
+    expect(owner).toMatchObject({ status: "ZATWIERDZONY", canChange: true, canUpdateProgress: false });
+
+    await db.cycle.update({ where: { id: cycleId }, data: { status: "ZAMKNIETY" } });
     await expectCode(
       createDevelopmentGoal(db, as("A"), { documentId, mode: "PLAN", goal: planGoal() }),
       "NOT_EDITABLE",
@@ -413,13 +421,13 @@ describe.skipIf(!hasTestDb)("development goals - database", () => {
     );
   });
 
-  it("[WF-04] N+1 changes a goal in validation: flag, counter and an audited before/after; nobody else may", async () => {
+  it("[WF-04, O1] N+1 changes a goal in any status: flag, counter and an audited before/after; nobody else may", async () => {
     const documentId = await ownDocument("A");
     const goal = await createDevelopmentGoal(db, as("A"), { documentId, mode: "PLAN", goal: planGoal() });
     const input = { goalId: goal.id, goal: { ...planGoal(), actionTitle: "Lead the line 2 pilot" } };
 
-    await expectCode(updateDevelopmentGoalAsValidator(db, as("M1"), input), "NOT_EDITABLE", 409);
-    await db.gedpDocument.update({ where: { id: documentId }, data: { status: "DO_WALIDACJI" } });
+    // O1: development goals are outside the package, so N+1 may change them while the owner drafts too.
+    await db.gedpDocument.update({ where: { id: documentId }, data: { status: "SZKIC" } });
     await expect(updateDevelopmentGoalAsValidator(db, as("A"), input)).rejects.toBeInstanceOf(ForbiddenError);
     await expect(updateDevelopmentGoalAsValidator(db, as("HR"), input)).rejects.toBeInstanceOf(ForbiddenError);
     await expect(updateDevelopmentGoalAsValidator(db, as("B"), input)).rejects.toBeInstanceOf(NotFoundError);
@@ -441,6 +449,18 @@ describe.skipIf(!hasTestDb)("development goals - database", () => {
     const ownerView = await loadDevelopmentGoals(db, as("A"), documentId, "OTWARTY");
     expect(ownerView.counters.changedByManager).toBe(1);
     expect(ownerView.goals[0]?.changedByManager).toBe(true);
+    // Applied at once: the document has no pending package change and no revision.
+    expect(await db.gedpDocument.findUniqueOrThrow({ where: { id: documentId }, select: { pendingManagerChanges: true } })).toEqual({
+      pendingManagerChanges: false,
+    });
+    expect(await db.documentRevision.count({ where: { documentId } })).toBe(0);
+
+    await db.cycle.update({ where: { id: cycleId }, data: { status: "ZAMKNIETY" } });
+    await expectCode(
+      updateDevelopmentGoalAsValidator(db, as("M1"), { ...input, goal: { ...input.goal, actionTitle: "Closed year" } }),
+      "NOT_EDITABLE",
+      409,
+    );
   });
 
   it("[v2-05] 'Dodaj do planu' is refused once the plan holds the cycle's maximum; drafts stay allowed", async () => {

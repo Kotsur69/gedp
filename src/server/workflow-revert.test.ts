@@ -51,8 +51,8 @@ describe("[WF-08] revertDocumentStatus - HR moves a document back", () => {
         entity: "gedp_document",
         entityId: String(DOC_A),
         action: AUDIT_ACTION_REVERT,
-        before: { status: "ZATWIERDZONY" },
-        after: { status: "SZKIC", reason: REASON, historyId: result.historyId },
+        before: { status: "ZATWIERDZONY", pendingManagerChanges: false },
+        after: { status: "SZKIC", reason: REASON, historyId: result.historyId, pendingManagerChanges: false },
       }),
     ]);
   });

@@ -62,6 +62,7 @@
       "SZKIC": "Draft",
       "DO_WALIDACJI": "Pending validation",
       "ZWROCONY": "Returned for correction",
+      "ZMIENIONY_PRZEZ_N1": "Changed by N+1",
       "ZATWIERDZONY": "Approved"
     },
     "goalState": {
@@ -507,14 +508,13 @@
     "draftsWarning": "You have unfinished drafts: {items}. Drafts are not part of the plan – once the document is sent they are locked, and you can no longer add them to the plan or change them. Finish them and add them to the plan, or delete them before sending.",
     "draftsWarningClose": "You have unfinished drafts: {items}. Drafts are not part of the plan – once the document is closed they are locked, and you can no longer add them to the plan or change them. Finish them and add them to the plan, or delete them before closing.",
     "draftsPerformance": "{count, plural, one {# performance goal} other {# performance goals}}",
-    "draftsDevelopment": "{count, plural, one {# development goal} other {# development goals}}",
     "confirmSendWithDrafts": "Send the document with unfinished drafts? You will not be able to change the drafts afterwards.",
     "confirmCloseWithDrafts": "Close the document with unfinished drafts? You will not be able to change the drafts afterwards.",
     "sendAnyway": "Send anyway",
     "closeAnyway": "Close anyway",
     "sentNotice": "The document is waiting for your manager's validation. Until they decide, your goals are view only.",
     "sentNoticeNoValidator": "The document is waiting for validation, but you no longer have a manager or a substitute validator, so nobody will approve it. Ask HR to revert the status - then you close the document yourself.",
-    "approvedNotice": "The document is approved. During the year you can only update the progress of your goals.",
+    "approvedNotice": "The document is approved. During the year you can update the progress of your performance goals; your development goals and Group goals stay editable.",
     "returnedNotice": "Your manager returned the document for correction. Correct your goals and send it again.",
     "returnedNoticeClose": "The document was returned for correction. Correct your goals and close it again.",
     "returnedComment": "Manager's comment: {comment}",
@@ -530,6 +530,7 @@
       "SEND": "Document sent for validation.",
       "APPROVE": "Document approved.",
       "RETURN": "Document returned for correction.",
+      "SEND_TO_EMPLOYEE": "Changes sent to the employee.",
       "CLOSE": "Document closed.",
       "progress": "Progress saved."
     },
@@ -547,7 +548,9 @@
       "REASON_REQUIRED": "Please give a reason for reverting the status.",
       "STATUS_CHANGED": "The document status changed in the meantime. The list now shows the current state.",
       "NO_VALIDATOR": "This document has no validator (no manager and no substitute validator), so it cannot wait for validation – its owner closes it. The page now shows the current state.",
-      "VALIDATION_REQUIRED": "This document has a validator, so it must be sent for validation. The page now shows the current state."
+      "VALIDATION_REQUIRED": "This document has a validator, so it must be sent for validation. The page now shows the current state.",
+      "PENDING_MANAGER_CHANGES": "The goals were changed and the changes have not gone to the employee yet. Send them to the employee first – goals can be approved only after the employee sends them again. The page now shows the current state.",
+      "NO_PENDING_CHANGES": "There are no changes to send to the employee. The page now shows the current state."
     }
   },
   "team": {

@@ -189,6 +189,7 @@ async function buildStatisticsLabels(statistics: HomeStatisticsData): Promise<St
       SZKIC: tGlossary("documentStatus.SZKIC"),
       DO_WALIDACJI: tGlossary("documentStatus.DO_WALIDACJI"),
       ZWROCONY: tGlossary("documentStatus.ZWROCONY"),
+      ZMIENIONY_PRZEZ_N1: tGlossary("documentStatus.ZMIENIONY_PRZEZ_N1"),
       ZATWIERDZONY: tGlossary("documentStatus.ZATWIERDZONY"),
     },
     goalProgress: {

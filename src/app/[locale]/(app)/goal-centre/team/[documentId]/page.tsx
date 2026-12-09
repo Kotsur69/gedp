@@ -75,13 +75,16 @@ async function TeamDocument({ params }: Props) {
   ]);
   const employeeName = `${employee.firstName} ${employee.lastName}`;
   const displayLocale = locale as Locale;
-  const canEditGoals = workflow.canValidatorEditGoals;
+  // v2-12 / O1: performance goals in DO_WALIDACJI and ZATWIERDZONY, development goals in any status.
+  // The full N+1 edit mode (add, cancel, send to employee) is card v2-13.
+  const canEditPerformance = workflow.canValidatorEditPerformanceGoals;
+  const canEditDevelopment = workflow.canValidatorEditDevelopmentGoals;
   const performanceReview = (
     <PerformanceGoalsReview
       goals={part2.goals}
       totalWeight={part2.counters.totalWeightInPlan}
       changedCount={part2.counters.changedByManager}
-      canEdit={canEditGoals}
+      canEdit={canEditPerformance}
     />
   );
   const developmentReview = (
@@ -89,7 +92,7 @@ async function TeamDocument({ params }: Props) {
       goals={part3.goals}
       context={developmentContext}
       changedCount={part3.counters.changedByManager}
-      canEdit={canEditGoals}
+      canEdit={canEditDevelopment}
       locale={displayLocale}
     />
   );
@@ -124,7 +127,7 @@ async function TeamDocument({ params }: Props) {
       <DocumentStatusPanel workflow={workflow} titleId="team-document-status" />
 
       <GroupGoalsReview goals={part1.goals} locale={displayLocale} />
-      {canEditGoals ? (
+      {canEditPerformance || canEditDevelopment ? (
         <ValidatorEditing
           documentId={documentId}
           cycleYear={cycle.year}

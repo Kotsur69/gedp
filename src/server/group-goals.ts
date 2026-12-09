@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import type { CycleStatus, DocumentStatus, GroupGoalType } from "@/generated/prisma/enums";
-import { EDITABLE_DOCUMENT_STATUSES } from "@/domain/document-status";
+import { editScope, isDocumentStatus } from "@/domain/document-status";
 import {
   HR_CORRECTION_AUDIT_ACTION,
   parseHrCorrectionReason,
@@ -18,13 +18,14 @@ import { ForbiddenError, requireDocumentPermission, type Viewer } from "@/server
 //   acknowledges once ("Potwierdzam zapoznanie"); the ack row is the lock - there is no update or
 //   delete path for it, so nobody can edit or un-acknowledge (G1-05, G1-06).
 // - Health and safety (BHP): Believe in Zero text + the owner's own commitment (1..1000 chars).
-//   Saving the commitment counts as acknowledged (G1-09); it stays editable while the document is
-//   not sent (G1-11).
+//   Saving the commitment counts as acknowledged (G1-09); it stays editable (G1-11) - since O1 in
+//   every status of an open cycle.
 //
 // Who: requireDocumentPermission(..., "edit") plus "owner only". HR may edit documents in general,
 // but an acknowledgement or a personal commitment made by someone else would be a false statement.
-// When: only in an OPEN cycle and while the document is SZKIC or ZWROCONY (not sent / returned).
-// Both rules are re-asserted inside the write transaction, which also locks the document row.
+// When: only in an OPEN cycle. O1 (Mati, 9.12.2026): Group goals are outside the package the status
+// describes (performance goals), so sending or approving no longer locks them. Both rules are
+// re-asserted inside the write transaction, which also locks the document row.
 //
 // HR-07 (correctBhpCommitmentAsHr): an active HR admin corrects the text of a BHP commitment the
 // employee has already saved, in any status and cycle, with a required reason kept in the audit
@@ -34,9 +35,6 @@ export const BHP_COMMITMENT_MAX_LENGTH = 1000;
 
 // Same rule as cycles.ts isCycleReadOnly; not imported because cycles.ts pulls in the auth session.
 const isCycleReadOnly = (status: CycleStatus): boolean => status !== "OTWARTY";
-
-/** Statuses in which the owner may still change the document; the rule lives in the workflow domain. */
-export { EDITABLE_DOCUMENT_STATUSES };
 
 const MAX_INT4 = 2_147_483_647;
 const dbIdSchema = z.number().int().min(1).max(MAX_INT4);
@@ -241,8 +239,7 @@ export async function loadGroupGoals(
     status: access.status,
     canChange:
       access.employeeId === viewer.id &&
-      !isCycleReadOnly(cycleStatus) &&
-      EDITABLE_DOCUMENT_STATUSES.includes(access.status),
+      editScope("GROUP", access.status, !isCycleReadOnly(cycleStatus)) === "FULL",
     goals: templates.map((goal) => {
       const ack = ackByTemplate.get(goal.templateId);
       return { ...goal, acknowledgedAt: ack?.acknowledgedAt ?? null, commitment: ack?.hsCommitment ?? null };
@@ -283,8 +280,8 @@ async function lockEditableTemplate(tx: Tx, viewer: Viewer, documentId: number, 
 
   const isEditable =
     locked !== undefined &&
-    locked.cycleStatus === "OTWARTY" &&
-    (EDITABLE_DOCUMENT_STATUSES as readonly string[]).includes(locked.documentStatus);
+    isDocumentStatus(locked.documentStatus) &&
+    editScope("GROUP", locked.documentStatus, locked.cycleStatus === "OTWARTY") === "FULL";
   if (!isEditable) throw new GroupGoalError("NOT_EDITABLE");
 
   const template = await tx.groupGoalTemplate.findUnique({

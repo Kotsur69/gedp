@@ -15,6 +15,9 @@ const PERMISSION_DENIED_AUDIT = /permission denied for table audit_log/;
 const OUTBOX_TABLE = "notification_outbox";
 const OUTBOX_UPDATABLE_COLUMNS = ["attempts", "last_error_code", "next_attempt_at", "sent_at", "status"];
 const PERMISSION_DENIED_OUTBOX = /permission denied for table notification_outbox/;
+// Migration 20261209090100 (v2-12): workflow snapshots are append-only like audit_log.
+const REVISION_TABLE = "document_revision";
+const PERMISSION_DENIED_REVISION = /permission denied for table document_revision/;
 
 class RollbackSignal extends Error {}
 
@@ -92,6 +95,47 @@ describe.runIf(hasTestDb)("gedp_app role (SEC-03)", () => {
         asAppRole(db, (tx) => tx.auditLog.update({ where: { id: auditId }, data: { action: "forged" } })),
       ).rejects.toThrow(PERMISSION_DENIED_AUDIT);
       await expect(asAppRole(db, (tx) => tx.auditLog.deleteMany({}))).rejects.toThrow(PERMISSION_DENIED_AUDIT);
+    });
+  });
+
+  describe("document_revision is append-only (v2-12)", () => {
+    let documentId: number;
+
+    beforeAll(async () => {
+      // Written as the owner: a person, a cycle and their document for the revisions to belong to.
+      const people = await insertPeople(db, [{ amei: "REV1", managerAmei: null }]);
+      const employeeId = people.get("REV1")!;
+      const cycle = await db.cycle.create({ data: { year: 2031, status: "OTWARTY" } });
+      documentId = (await db.gedpDocument.create({ data: { employeeId, cycleId: cycle.id } })).id;
+      await db.documentRevision.create({
+        data: { documentId, version: 1, kind: "SENT", authorId: employeeId, snapshot: { version: 1, performanceGoals: [] } },
+      });
+    });
+
+    it("lets the app read and append", async () => {
+      const count = await asAppRole(db, async (tx) => {
+        const first = await tx.documentRevision.findFirstOrThrow({ where: { documentId } });
+        await tx.documentRevision.create({
+          data: { documentId, version: 2, kind: "APPROVED", authorId: first.authorId, snapshot: { version: 1, performanceGoals: [] } },
+        });
+        return tx.documentRevision.count({ where: { documentId } });
+      });
+      expect(count).toBe(2);
+    });
+
+    it.each([
+      ["UPDATE", `UPDATE ${REVISION_TABLE} SET kind = 'APPROVED'`],
+      ["DELETE", `DELETE FROM ${REVISION_TABLE}`],
+      ["TRUNCATE", `TRUNCATE ${REVISION_TABLE}`],
+    ])("refuses %s in SQL", async (_verb, sql) => {
+      await expect(asAppRole(db, (tx) => tx.$executeRawUnsafe(sql))).rejects.toThrow(PERMISSION_DENIED_REVISION);
+    });
+
+    it("refuses a snapshot that is not an object with a goal list (CHECK)", async () => {
+      await expect(
+        db.$executeRaw`INSERT INTO document_revision (document_id, version, kind, author_id, snapshot)
+          SELECT ${documentId}, 9, 'SENT', author_id, '{"version": 1}'::jsonb FROM document_revision LIMIT 1`,
+      ).rejects.toThrow(/document_revision_snapshot_check/);
     });
   });
 
@@ -251,12 +295,12 @@ describe.runIf(hasTestDb)("gedp_app role (SEC-03)", () => {
       expect(missing).toEqual([]);
     });
 
-    it("grants full DML except on audit_log and notification_outbox, and TRUNCATE nowhere", () => {
+    it("grants full DML except on audit_log, document_revision and notification_outbox, and TRUNCATE nowhere", () => {
       const wrong = tables
         .filter((t) => {
           if (!t.can_select || !t.can_insert || t.can_truncate) return true;
           // Append-only: no UPDATE on any column, no DELETE.
-          if (t.table === AUDIT_TABLE) return t.can_update || t.can_delete;
+          if (t.table === AUDIT_TABLE || t.table === REVISION_TABLE) return t.can_update || t.can_delete;
           // Column-level UPDATE only; which columns is pinned in its own block below.
           if (t.table === OUTBOX_TABLE) return t.can_update_table || !t.can_update || !t.can_delete;
           return !t.can_update_table || !t.can_delete;

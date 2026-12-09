@@ -1,0 +1,157 @@
+import { describe, expect, it } from "vitest";
+import {
+  diffPackage,
+  parsePackageSnapshot,
+  REVISION_KIND_OF_ACTION,
+  summarizeDiff,
+  type PackageGoalSnapshot,
+} from "./document-revision";
+import { WORKFLOW_ACTIONS } from "./document-status";
+
+function goal(id: number, extra: Partial<PackageGoalSnapshot> = {}): PackageGoalSnapshot {
+  return {
+    id,
+    title: `Goal ${id}`,
+    description: null,
+    measures: "Monthly report",
+    startDate: "2027-01-01",
+    dueDate: "2027-12-31",
+    progress: 0,
+    targetTypeId: 2,
+    targetTypeCode: "TEKST",
+    target: "Done",
+    weight: 50,
+    state: "W_PLANIE",
+    changedByManager: false,
+    ...extra,
+  };
+}
+
+describe("revision kind per workflow action (v2-12)", () => {
+  it("every action writes one revision; a self-close counts as an approval", () => {
+    expect(WORKFLOW_ACTIONS.map((action) => REVISION_KIND_OF_ACTION[action])).toEqual([
+      "SENT",
+      "APPROVED",
+      "RETURNED",
+      "SENT_TO_EMPLOYEE",
+      "APPROVED",
+    ]);
+  });
+});
+
+describe("parsePackageSnapshot (JSONB read back from document_revision)", () => {
+  it("accepts a snapshot whatever the key order the database hands back", () => {
+    const reordered = Object.fromEntries(Object.entries(goal(7)).reverse());
+    expect(parsePackageSnapshot({ performanceGoals: [reordered], version: 1 })).toEqual({
+      version: 1,
+      performanceGoals: [goal(7)],
+    });
+  });
+
+  it.each([
+    ["an unknown version", { version: 2, performanceGoals: [] }],
+    ["a missing goal list", { version: 1 }],
+    ["a malformed date", { version: 1, performanceGoals: [goal(1, { dueDate: "31.12.2027" })] }],
+    ["an unknown goal state", { version: 1, performanceGoals: [goal(1, { state: "DONE" as never })] }],
+    ["an extra goal field", { version: 1, performanceGoals: [{ ...goal(1), secret: "x" }] }],
+    ["a fractional id", { version: 1, performanceGoals: [goal(1.5)] }],
+    ["not an object", "[]"],
+  ])("refuses %s", (_name, value) => {
+    expect(() => parsePackageSnapshot(value)).toThrow(/document_revision snapshot/);
+  });
+});
+
+describe("diffPackage (base revision vs current goals)", () => {
+  it("compares field by field, never by serialized key order", () => {
+    const base = [goal(1)];
+    const current = [Object.fromEntries(Object.entries(goal(1)).reverse()) as unknown as PackageGoalSnapshot];
+    expect(diffPackage(base, current)).toEqual([{ goalId: 1, kind: "UNCHANGED", changes: [] }]);
+  });
+
+  it("marks a goal missing from the base as ADDED", () => {
+    expect(diffPackage([goal(1)], [goal(1), goal(2)])).toEqual([
+      { goalId: 1, kind: "UNCHANGED", changes: [] },
+      { goalId: 2, kind: "ADDED", changes: [] },
+    ]);
+  });
+
+  it("lists every changed plan field with its old and new value, in field order", () => {
+    const current = [goal(1, { weight: 30, title: "Goal 1 (narrower)", description: "Only line 2", dueDate: "2027-06-30" })];
+    expect(diffPackage([goal(1)], current)).toEqual([
+      {
+        goalId: 1,
+        kind: "CHANGED",
+        changes: [
+          { field: "title", before: "Goal 1", after: "Goal 1 (narrower)" },
+          { field: "description", before: null, after: "Only line 2" },
+          { field: "dueDate", before: "2027-12-31", after: "2027-06-30" },
+          { field: "weight", before: 50, after: 30 },
+        ],
+      },
+    ]);
+  });
+
+  it("ignores progress and the 'changed by N+1' flag: they are not part of the agreed plan", () => {
+    expect(diffPackage([goal(1)], [goal(1, { progress: 50, changedByManager: true })])).toEqual([
+      { goalId: 1, kind: "UNCHANGED", changes: [] },
+    ]);
+  });
+
+  it("ignores the target type code next to its id (a rename of the code is not a change of the goal)", () => {
+    expect(diffPackage([goal(1)], [goal(1, { targetTypeCode: "TEXT" })])[0]?.kind).toBe("UNCHANGED");
+    expect(diffPackage([goal(1)], [goal(1, { targetTypeId: 3, targetTypeCode: "PROCENT" })])[0]).toEqual({
+      goalId: 1,
+      kind: "CHANGED",
+      changes: [{ field: "targetTypeId", before: 2, after: 3 }],
+    });
+  });
+
+  it("a goal cancelled since the base is CANCELLED, with the state change listed", () => {
+    expect(diffPackage([goal(1)], [goal(1, { state: "ANULOWANY" })])).toEqual([
+      { goalId: 1, kind: "CANCELLED", changes: [{ field: "state", before: "W_PLANIE", after: "ANULOWANY" }] },
+    ]);
+  });
+
+  it("a goal already cancelled in the base stays UNCHANGED; one brought back is CHANGED", () => {
+    const cancelled = goal(1, { state: "ANULOWANY" });
+    expect(diffPackage([cancelled], [cancelled])[0]?.kind).toBe("UNCHANGED");
+    expect(diffPackage([cancelled], [goal(1)])[0]).toEqual({
+      goalId: 1,
+      kind: "CHANGED",
+      changes: [{ field: "state", before: "ANULOWANY", after: "W_PLANIE" }],
+    });
+  });
+
+  it("reports a goal that disappeared as REMOVED, after the current goals", () => {
+    expect(diffPackage([goal(1), goal(2)], [goal(2)])).toEqual([
+      { goalId: 2, kind: "UNCHANGED", changes: [] },
+      { goalId: 1, kind: "REMOVED", changes: [] },
+    ]);
+  });
+
+  it("everything is ADDED against no base at all (e.g. a document sent before revisions existed)", () => {
+    expect(diffPackage([], [goal(3), goal(1)]).map((entry) => [entry.goalId, entry.kind])).toEqual([
+      [3, "ADDED"],
+      [1, "ADDED"],
+    ]);
+  });
+
+  it("does not mutate its input", () => {
+    const base = [goal(1)];
+    const current = [goal(1, { weight: 10 })];
+    const copies = structuredClone([base, current]);
+    diffPackage(base, current);
+    expect([base, current]).toEqual(copies);
+  });
+});
+
+describe("summarizeDiff (counts for a mail or a badge, never goal contents)", () => {
+  it("counts each kind; unchanged goals are left out", () => {
+    const diff = diffPackage(
+      [goal(1), goal(2), goal(3), goal(4)],
+      [goal(1, { weight: 20 }), goal(2, { state: "ANULOWANY" }), goal(3), goal(5)],
+    );
+    expect(summarizeDiff(diff)).toEqual({ added: 1, changed: 1, cancelled: 1, removed: 1 });
+    expect(summarizeDiff([])).toEqual({ added: 0, changed: 0, cancelled: 0, removed: 0 });
+  });
+});

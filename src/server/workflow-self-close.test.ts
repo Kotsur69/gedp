@@ -60,8 +60,8 @@ describe("[WF-09] CLOSE by an owner nobody validates", () => {
         entity: "gedp_document",
         entityId: String(DOC_A),
         action: "STATUS_CLOSE",
-        before: { status: "SZKIC" },
-        after: { status: "ZATWIERDZONY", comment: null, historyId: result.historyId },
+        before: { status: "SZKIC", pendingManagerChanges: false },
+        after: { status: "ZATWIERDZONY", comment: null, historyId: result.historyId, revisionVersion: 1, pendingManagerChanges: false },
       }),
     ]);
     // No validator to tell, and the owner approved their own plan: no WF-07 mail at all.
@@ -75,16 +75,35 @@ describe("[WF-09] CLOSE by an owner nobody validates", () => {
     expect(fake.state.history.at(-1)).toMatchObject({ fromStatus: "ZWROCONY", toStatus: "ZATWIERDZONY", authorId: A });
   });
 
-  it("the closing conditions are enforced on the server and nothing is written when they fail", async () => {
+  it("the package conditions are enforced on the server and nothing is written when they fail", async () => {
     const initial = topLevelSeed();
-    initial.acks = initial.acks.filter((ack) => !(ack.documentId === DOC_A && ack.templateId === 100));
+    initial.performanceGoals = initial.performanceGoals.map((g) => (g.id === 201 ? { ...g, state: "ANULOWANY" } : g));
     const fake = createFakeDb(initial);
 
     const error = await expectWorkflowError(transitionDocument(fake.as(viewer(A)), viewer(A), close), "CONDITIONS_NOT_MET", 409);
-    expect(error.missing).toEqual([{ condition: "WF-C1", key: "workflow.conditions.leadershipAcknowledged", params: {} }]);
+    expect(error.missing).toEqual([
+      { condition: "WF-C4", key: "workflow.conditions.weightSum", params: { required: 100, current: 60 } },
+    ]);
     expect(fake.state.documents[0]?.status).toBe("SZKIC");
     expect(fake.state.history).toEqual([]);
+    expect(fake.state.revisions).toEqual([]);
     expect(fake.state.audit).toEqual([]);
+  });
+
+  it("[O1] an unacknowledged Group goal no longer blocks the close", async () => {
+    const initial = topLevelSeed();
+    initial.acks = initial.acks.filter((ack) => !(ack.documentId === DOC_A && ack.templateId === 100));
+    const fake = createFakeDb(initial);
+    await transitionDocument(fake.as(viewer(A)), viewer(A), close);
+    expect(fake.state.documents[0]?.status).toBe("ZATWIERDZONY");
+  });
+
+  it("[v2-12] from ZMIENIONY_PRZEZ_N1 too, for an owner who lost their last validator after N+1 sent changes", async () => {
+    const fake = createFakeDb(topLevelSeed("ZMIENIONY_PRZEZ_N1"));
+    await transitionDocument(fake.as(viewer(A)), viewer(A), close);
+    expect(fake.state.documents[0]?.status).toBe("ZATWIERDZONY");
+    // A self-close is an approval of the package: it writes an APPROVED revision.
+    expect(fake.state.revisions).toEqual([expect.objectContaining({ documentId: DOC_A, version: 1, kind: "APPROVED", authorId: A })]);
   });
 
   it("takes no comment, like a send", async () => {
@@ -181,7 +200,7 @@ describe("[WF-09] loadDocumentWorkflow for an owner nobody validates", () => {
     const view = await loadDocumentWorkflow(fake.as(viewer(A)), viewer(A), DOC_A, "OTWARTY");
     expect(view).toMatchObject({ isOwner: true, ownerHasValidator: false, actions: ["CLOSE"], missing: [] });
     // Goal 202 in the seed is an unfinished performance draft: closing would lock it.
-    expect(view.unfinishedDrafts).toMatchObject({ performance: 1, development: 0 });
+    expect(view.unfinishedDrafts).toEqual({ performance: 1 });
   });
 
   it("someone else looking at the same document gets no close button", async () => {

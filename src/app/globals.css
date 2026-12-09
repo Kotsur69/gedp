@@ -54,6 +54,8 @@
   --color-chart-approved: var(--am-purple);
   --color-chart-validation: var(--am-magenta);
   --color-chart-returned: var(--am-coral);
+  /* v2-12 "Zmieniony przez N+1": the coral hue of a return, darker so the slices differ in luminance. */
+  --color-chart-changed: color-mix(in oklab, var(--am-coral) 62%, var(--am-black));
   --color-chart-draft: var(--am-orange);
   --color-chart-none: color-mix(
     in oklab,
@@ -200,6 +202,7 @@ body {
     --color-chart-approved: color-mix(in oklab, var(--am-purple) 62%, var(--am-white));
     --color-chart-validation: color-mix(in oklab, var(--am-magenta) 72%, var(--am-white));
     --color-chart-returned: color-mix(in oklab, var(--am-coral) 78%, var(--am-white));
+    --color-chart-changed: color-mix(in oklab, var(--am-coral) 42%, var(--am-white));
     --color-chart-draft: color-mix(in oklab, var(--am-orange) 82%, var(--am-white));
     --color-chart-none: color-mix(in oklab, var(--am-white) 38%, var(--color-surface));
 

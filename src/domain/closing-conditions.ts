@@ -1,7 +1,9 @@
-// Closing conditions of a GEDP document (WF-C1..C5, slide 5): the ONE function that decides whether
-// a document may be sent to validation. Pure and client-safe: the server send action re-checks it
-// inside the transaction (src/server/workflow.ts) and the UI uses its result to block the
-// "Wyślij do walidacji" button and list what is missing next to it.
+// Closing conditions of a GEDP document (WF-C1..C5, slide 5). Pure and client-safe.
+// - checkClosingConditions: is the whole document complete? Team counters, reports and BI.
+// - checkPackageConditions: may the owner send (or close) it? O1 (Mati, 9.12.2026): only the
+//   performance goals are sent and approved, so only WF-C4 gates "Wyślij do walidacji"; Group goals
+//   and development goals stay editable outside the package and no longer block the send. The server
+//   re-checks it inside the transaction (src/server/workflow.ts); the UI lists what is missing.
 //
 //   WF-C1  Leadership goal acknowledged
 //   WF-C2  Group Values acknowledged
@@ -235,25 +237,34 @@ export function checkClosingConditions(document: ClosingDocument): ClosingCondit
   return { ok: missing.length === 0, missing };
 }
 
-/** Drafts of Parts 2 and 3: they never block sending, but sending locks them unfinished. */
-export interface UnfinishedDrafts {
-  performance: number;
-  development: number;
+/**
+ * O1 (Mati, 9.12.2026): the conditions that gate SEND and CLOSE - the package, i.e. performance
+ * goals only. Every WF-C4 check that checkClosingConditions reports, in the same order.
+ */
+export const PACKAGE_CONDITIONS: readonly MissingCondition["condition"][] = Object.freeze(["WF-C4"]);
+
+/** May the owner send (or close) the document? WF-C4 only; see checkClosingConditions for completeness. */
+export function checkPackageConditions(document: ClosingDocument): ClosingConditionsResult {
+  const missing = checkClosingConditions(document).missing.filter((item) => PACKAGE_CONDITIONS.includes(item.condition));
+  return { ok: missing.length === 0, missing };
 }
 
-export const NO_UNFINISHED_DRAFTS: UnfinishedDrafts = { performance: 0, development: 0 };
+/**
+ * Performance goal drafts: they never block sending, but sending locks them unfinished. Development
+ * goal drafts are not counted: they stay editable after the send (O1).
+ */
+export interface UnfinishedDrafts {
+  performance: number;
+}
+
+export const NO_UNFINISHED_DRAFTS: UnfinishedDrafts = { performance: 0 };
 
 /**
- * Drafts left in the document, for the warning before "Wyślij do walidacji". Sending with drafts
+ * Drafts the send would lock, for the warning before "Wyślij do walidacji". Sending with drafts
  * stays allowed (HR has not ruled on it), the owner is only asked to confirm.
  */
-export function countUnfinishedDrafts(
-  document: Pick<ClosingDocument, "performanceGoals" | "developmentGoals">,
-): UnfinishedDrafts {
-  return {
-    performance: document.performanceGoals.filter((goal) => goal.state === "SZKIC").length,
-    development: document.developmentGoals.filter((goal) => goal.state === "SZKIC").length,
-  };
+export function countUnfinishedDrafts(document: Pick<ClosingDocument, "performanceGoals">): UnfinishedDrafts {
+  return { performance: document.performanceGoals.filter((goal) => goal.state === "SZKIC").length };
 }
 
 export interface ClosingProgress {

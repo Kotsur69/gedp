@@ -86,8 +86,8 @@ export async function DocumentStatusPanel({ workflow, titleId }: Props) {
   const missingListId = `${titleId}-missing`;
   const draftWarningId = `${titleId}-drafts`;
   const draftItems = [
+    // O1: only performance goals lock on sending; development goal drafts stay editable.
     unfinishedDrafts.performance > 0 && t("draftsPerformance", { count: unfinishedDrafts.performance }),
-    unfinishedDrafts.development > 0 && t("draftsDevelopment", { count: unfinishedDrafts.development }),
   ].filter((item): item is string => typeof item === "string");
   const hasDraftWarning = submitAction !== null && missing.length === 0 && draftItems.length > 0;
   const ownerNotice = isOwner ? ownerNoticeFor(status, ownerHasValidator) : undefined;

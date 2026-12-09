@@ -23,10 +23,13 @@ enum CycleStatus {
   ZAMKNIETY
 }
 
+// The status of the package: the performance goals (O1, Mati 9.12.2026; src/domain/document-status.ts).
 enum DocumentStatus {
   SZKIC
   DO_WALIDACJI
   ZWROCONY
+  // v2-12: N+1 sent their changes back to the owner, who re-sends them.
+  ZMIENIONY_PRZEZ_N1
   ZATWIERDZONY
 }
 
@@ -46,6 +49,14 @@ enum GoalState {
 enum ImportKind {
   STRUKTURA
   CELE_I_DOKUMENTY
+}
+
+// v2-12: which workflow step wrote a document_revision (src/domain/document-revision.ts).
+enum RevisionKind {
+  SENT
+  SENT_TO_EMPLOYEE
+  RETURNED
+  APPROVED
 }
 
 // v2-10: delivery state of a row in notification_outbox.
@@ -89,6 +100,7 @@ model Employee {
   documents           GedpDocument[]          @relation("DocumentOwner")
   documentsToValidate GedpDocument[]          @relation("DocumentValidator")
   statusChanges       DocumentStatusHistory[]
+  revisionsAuthored   DocumentRevision[]
   announcementsSeen   AnnouncementSeen[]
   auditEntries        AuditLog[]
   importBatches       ImportBatch[]
@@ -230,13 +242,16 @@ model TargetType {
 // ---------------------------------------------------------------------------
 
 model GedpDocument {
-  id          Int            @id @default(autoincrement())
-  employeeId  Int            @map("employee_id")
-  cycleId     Int            @map("cycle_id")
-  status      DocumentStatus @default(SZKIC)
-  validatorId Int?           @map("validator_id")
-  createdAt   DateTime       @default(now()) @map("created_at")
-  updatedAt   DateTime       @updatedAt @map("updated_at")
+  id                    Int            @id @default(autoincrement())
+  employeeId            Int            @map("employee_id")
+  cycleId               Int            @map("cycle_id")
+  status                DocumentStatus @default(SZKIC)
+  validatorId           Int?           @map("validator_id")
+  // v2-12 (D2): N+1 changed performance goals that have not been sent to the owner yet. Set by the
+  // validator's goal writes, cleared by every status change (an HR revert to DO_WALIDACJI keeps it).
+  pendingManagerChanges Boolean        @default(false) @map("pending_manager_changes")
+  createdAt             DateTime       @default(now()) @map("created_at")
+  updatedAt             DateTime       @updatedAt @map("updated_at")
 
   employee  Employee  @relation("DocumentOwner", fields: [employeeId], references: [id], onDelete: Restrict)
   cycle     Cycle     @relation(fields: [cycleId], references: [id], onDelete: Restrict)
@@ -246,6 +261,7 @@ model GedpDocument {
   performanceGoals PerformanceGoal[]
   developmentGoals DevelopmentGoal[]
   statusHistory    DocumentStatusHistory[]
+  revisions        DocumentRevision[]
 
   @@unique([employeeId, cycleId])
   @@index([cycleId, status])
@@ -341,6 +357,29 @@ model DocumentStatusHistory {
 
   @@index([documentId, createdAt])
   @@map("document_status_history")
+}
+
+// v2-12: a snapshot of the package (performance goals) at every workflow transition, written in the
+// same transaction as the status change (src/server/document-revisions.ts). Append-only for the app
+// role like audit_log: UPDATE / DELETE are revoked in the migration. The rows go with their document
+// (ON DELETE CASCADE, as the status history; the app never deletes documents). `snapshot` layout and
+// its parser: src/domain/document-revision.ts.
+model DocumentRevision {
+  id         Int          @id @default(autoincrement())
+  documentId Int          @map("document_id")
+  // 1, 2, 3... per document, taken under the document's row lock.
+  version    Int
+  kind       RevisionKind
+  authorId   Int          @map("author_id")
+  createdAt  DateTime     @default(dbgenerated("transaction_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  snapshot   Json
+
+  document GedpDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  author   Employee     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@unique([documentId, version])
+  @@index([authorId])
+  @@map("document_revision")
 }
 
 // ---------------------------------------------------------------------------

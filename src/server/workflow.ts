@@ -3,22 +3,27 @@ import { z } from "zod";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import type { CycleStatus, DocumentStatus } from "@/generated/prisma/enums";
 import {
+  acceptsComment,
   availableActions,
-  canValidatorEditGoals,
+  canValidatorEdit,
   DOCUMENT_STATUSES,
   findTransition,
   isCommentRequired,
   isDocumentStatus,
   isOwnerActor,
   isRevertAllowed,
+  keepsPendingChangesAfterRevert,
+  pendingChangesAllow,
   submitActionOf,
   WORKFLOW_ACTIONS,
   workflowCommentSchema,
+  type PendingChangesRule,
   type Transition,
   type WorkflowAction,
 } from "@/domain/document-status";
+import { REVISION_KIND_OF_ACTION } from "@/domain/document-revision";
 import {
-  checkClosingConditions,
+  checkPackageConditions,
   countUnfinishedDrafts,
   NO_UNFINISHED_DRAFTS,
   type ClosingDocument,
@@ -26,6 +31,7 @@ import {
   type UnfinishedDrafts,
 } from "@/domain/closing-conditions";
 import { writeAudit } from "@/server/audit";
+import { writeRevision } from "@/server/document-revisions";
 import { flushNotifications, type DispatchOptions, type OutboxDb } from "@/server/mail/outbox";
 import { enqueueWorkflowMail, type WorkflowMailOptions } from "@/server/mail/workflow-mail";
 import {
@@ -47,9 +53,11 @@ import {
 // Every status change runs in ONE transaction:
 //   lock the document FOR UPDATE and its cycle FOR SHARE (a concurrent goal write or second click
 //   waits) -> permission module (view, then edit-as-owner or validate) -> transition table ->
-//   cycle open -> closing conditions (send / close) -> status update that re-asserts the "from"
-//   status and the actor in its WHERE -> document_status_history row -> audit row -> WF-07 mail
-//   rows in the notification outbox (v2-10).
+//   cycle open -> pending N+1 changes (v2-12: approve refused while pending, send-to-employee only
+//   with them) -> package conditions (send / close: WF-C4 only, O1) -> status update that
+//   re-asserts the "from" status, the pending mark and the actor in its WHERE and clears the mark
+//   -> document_status_history row -> document_revision snapshot (v2-12) -> audit row -> WF-07
+//   mail rows in the notification outbox (v2-10).
 // Who validates is decided by the permission module (live N+1 or validatorOverride, canValidate),
 // never by gedp_document.validatorId, which only records who last validated. The same module says
 // whether the owner HAS a validator (hasValidator): SEND needs one, CLOSE (WF-09) needs none, and
@@ -78,7 +86,11 @@ export type WorkflowErrorCode =
   /** SEND, or an HR revert to DO_WALIDACJI, for an owner nobody validates (WF-09): close instead. */
   | "NO_VALIDATOR"
   /** CLOSE by an owner who has a validator (N+1 or HR-set substitute): send for validation. */
-  | "VALIDATION_REQUIRED";
+  | "VALIDATION_REQUIRED"
+  /** v2-12 (D2): APPROVE while N+1's changes wait to go back to the owner - send them first. */
+  | "PENDING_MANAGER_CHANGES"
+  /** v2-12: SEND_TO_EMPLOYEE with no change of N+1 to send. */
+  | "NO_PENDING_CHANGES";
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_CONFLICT = 409;
@@ -168,6 +180,7 @@ interface LockedRow {
   cycleStatus: string;
   cycleId: number;
   cycleYear: number;
+  hasPendingChanges: boolean;
 }
 
 /**
@@ -182,7 +195,7 @@ async function lockDocument(tx: Tx, documentId: number): Promise<LockedRow | und
   // documentId is a validated int4; $queryRaw binds it as a parameter.
   const [locked] = await tx.$queryRaw<LockedRow[]>`
     SELECT d.status::text AS "documentStatus", c.status::text AS "cycleStatus", c.id AS "cycleId",
-           c.year AS "cycleYear"
+           c.year AS "cycleYear", d.pending_manager_changes AS "hasPendingChanges"
     FROM gedp_document d JOIN cycle c ON c.id = d.cycle_id JOIN employee e ON e.id = d.employee_id
     WHERE d.id = ${documentId}
     FOR UPDATE OF d FOR SHARE OF c, e`;
@@ -220,9 +233,23 @@ function actorWhere(transition: Transition, viewer: Viewer): Prisma.GedpDocument
   }
 }
 
+/** The pending mark the update's WHERE re-asserts (v2-12), mirroring pendingChangesAllow. */
+function pendingWhere(rule: PendingChangesRule): Prisma.GedpDocumentWhereInput {
+  switch (rule) {
+    case "REQUIRED":
+      return { pendingManagerChanges: true };
+    case "FORBIDDEN":
+      return { pendingManagerChanges: false };
+    case "ANY":
+      return {};
+  }
+}
+
 /**
  * Status changes that queue no WF-07 mail. CLOSE (WF-09): the owner approved their own plan, so an
  * "approved" mail to them says nothing new, and there is no validator to tell.
+ * SEND_TO_EMPLOYEE (v2-12) has no mail yet either: its target status has no WF-07 kind, so
+ * enqueueWorkflowMail queues nothing until the N4 mail of card v2-14.
  */
 const SILENT_ACTIONS: ReadonlySet<WorkflowAction> = new Set<WorkflowAction>(["CLOSE"]);
 
@@ -276,7 +303,7 @@ async function commitTransition(db: WorkflowWriter, viewer: Viewer, input: unkno
   // Refused before any database call: a return without a reason, and a comment on an action that
   // takes none (it would land in the history the other side reads).
   if (isCommentRequired(action) && comment === null) throw new WorkflowError("COMMENT_REQUIRED");
-  if (!isCommentRequired(action) && comment !== null) throw new WorkflowError("INVALID_INPUT");
+  if (!acceptsComment(action) && comment !== null) throw new WorkflowError("INVALID_INPUT");
 
   return db.$transaction(async (tx) => {
     const locked = await lockDocument(tx, documentId);
@@ -288,16 +315,31 @@ async function commitTransition(db: WorkflowWriter, viewer: Viewer, input: unkno
     if (!transition) throw new WorkflowError("ILLEGAL_TRANSITION");
     assertActor(transition, viewer, access);
     if (locked.cycleStatus !== "OTWARTY") throw new WorkflowError("CYCLE_NOT_OPEN");
+    if (!pendingChangesAllow(transition.pendingChanges, locked.hasPendingChanges)) {
+      throw new WorkflowError(locked.hasPendingChanges ? "PENDING_MANAGER_CHANGES" : "NO_PENDING_CHANGES");
+    }
 
-    if (transition.requiresClosingConditions) {
-      const closing = checkClosingConditions(await loadClosingDocument(tx, documentId, locked.cycleId));
+    if (transition.requiresPackageConditions) {
+      const closing = checkPackageConditions(await loadClosingDocument(tx, documentId, locked.cycleId));
       if (!closing.ok) throw new WorkflowError("CONDITIONS_NOT_MET", closing.missing);
     }
 
     const isValidatorAction = transition.actor === "VALIDATOR";
+    // Every status change hands the package on, so nothing of N+1 is pending afterwards: SEND_TO_EMPLOYEE
+    // and RETURN carry the changes to the owner, APPROVE needs none, the owner's statuses have none.
     const updated = await tx.gedpDocument.updateMany({
-      where: { AND: [{ id: documentId, status: transition.from }, actorWhere(transition, viewer)] },
-      data: { status: transition.to, ...(isValidatorAction ? { validatorId: viewer.id } : {}) },
+      where: {
+        AND: [
+          { id: documentId, status: transition.from },
+          pendingWhere(transition.pendingChanges),
+          actorWhere(transition, viewer),
+        ],
+      },
+      data: {
+        status: transition.to,
+        pendingManagerChanges: false,
+        ...(isValidatorAction ? { validatorId: viewer.id } : {}),
+      },
     });
     // Kept so a lost update can never pass silently: with the document and its owner's row locked,
     // the status and the structure cannot change between the permission read and this write.
@@ -309,13 +351,24 @@ async function commitTransition(db: WorkflowWriter, viewer: Viewer, input: unkno
       data: { documentId, fromStatus: transition.from, toStatus: transition.to, authorId: viewer.id, comment },
       select: { id: true, createdAt: true },
     });
+    const revision = await writeRevision(tx, {
+      documentId,
+      kind: REVISION_KIND_OF_ACTION[action],
+      authorId: viewer.id,
+    });
     await writeAudit(tx, {
       actorId: viewer.id,
       entity: "gedp_document",
       entityId: documentId,
       action: `STATUS_${action}`,
-      before: { status: transition.from },
-      after: { status: transition.to, comment, historyId: entry.id },
+      before: { status: transition.from, pendingManagerChanges: locked.hasPendingChanges },
+      after: {
+        status: transition.to,
+        comment,
+        historyId: entry.id,
+        revisionVersion: revision.version,
+        pendingManagerChanges: false,
+      },
     });
     const result: TransitionResult = {
       documentId,
@@ -363,7 +416,9 @@ export const revertInputSchema = z
  * HR only, re-checked against the live row inside the transaction. Same transaction shape as
  * transitionDocument: lock -> HR -> visibility -> status still `from` -> cycle open -> update that
  * re-asserts `from` -> history row (reason as its comment) -> audit row. Goals are not touched, and
- * validatorId keeps recording who last validated.
+ * validatorId keeps recording who last validated. No revision: the package itself does not change.
+ * v2-12 (D2): N+1's unsent changes stay pending on the way back to DO_WALIDACJI (N+1 still may not
+ * approve them); in a status the owner edits, the owner sees them anyway and the mark is cleared.
  * [ZAŁ] Only in an open cycle, like every other status change (a closed year stays as it was).
  */
 export async function revertDocumentStatus(db: WorkflowWriter, viewer: Viewer, input: unknown): Promise<TransitionResult> {
@@ -384,7 +439,11 @@ export async function revertDocumentStatus(db: WorkflowWriter, viewer: Viewer, i
     // WF-09: nobody would ever act on it in DO_WALIDACJI - it goes back to ZWROCONY or SZKIC instead.
     if (!isRevertAllowed(from, to, access.ownerHasValidator)) throw new WorkflowError("NO_VALIDATOR");
 
-    const updated = await tx.gedpDocument.updateMany({ where: { id: documentId, status: from }, data: { status: to } });
+    const keepsPending = keepsPendingChangesAfterRevert(to);
+    const updated = await tx.gedpDocument.updateMany({
+      where: { id: documentId, status: from },
+      data: { status: to, ...(keepsPending ? {} : { pendingManagerChanges: false }) },
+    });
     // Cannot happen under the row lock; kept so a lost update can never pass silently.
     if (updated.count !== 1) throw new WorkflowError("STATUS_CHANGED");
 
@@ -397,8 +456,8 @@ export async function revertDocumentStatus(db: WorkflowWriter, viewer: Viewer, i
       entity: "gedp_document",
       entityId: documentId,
       action: AUDIT_ACTION_REVERT,
-      before: { status: from },
-      after: { status: to, reason, historyId: entry.id },
+      before: { status: from, pendingManagerChanges: locked.hasPendingChanges },
+      after: { status: to, reason, historyId: entry.id, pendingManagerChanges: keepsPending && locked.hasPendingChanges },
     });
     return { documentId, from, to, historyId: entry.id, changedAt: entry.createdAt };
   });
@@ -427,12 +486,20 @@ export interface DocumentWorkflowView {
   ownerHasValidator: boolean;
   /** Buttons for this viewer right now (empty in a read-only cycle). */
   actions: WorkflowAction[];
-  /** Only when the viewer can send or close: unmet closing conditions, in slide order. */
+  /** Only when the viewer can send or close: unmet package conditions (WF-C4, O1), in slide order. */
   missing: MissingCondition[];
-  /** Only when the viewer can send or close: drafts that it would lock unfinished (zeros otherwise). */
+  /** Only when the viewer can send or close: performance drafts that it would lock unfinished (zero otherwise). */
   unfinishedDrafts: UnfinishedDrafts;
-  /** WF-04: the viewer validates this document and may change its goals right now. */
-  canValidatorEditGoals: boolean;
+  /**
+   * v2-12, validator only: N+1 changed performance goals that have not gone to the owner yet, so
+   * "Zatwierdź" is off and "Wyślij zmiany do pracownika" on. Always false for anyone else: the
+   * owner must not learn of N+1's unsent draft (D5).
+   */
+  hasPendingManagerChanges: boolean;
+  /** WF-04 / v2-12: the viewer validates this document and may change its performance goals now. */
+  canValidatorEditPerformanceGoals: boolean;
+  /** O1: the viewer validates this document and may change its development goals now (applied at once). */
+  canValidatorEditDevelopmentGoals: boolean;
   /** Oldest first. */
   history: StatusHistoryEntry[];
 }
@@ -446,14 +513,14 @@ export async function loadDocumentWorkflow(
 ): Promise<DocumentWorkflowView> {
   const access = await requireDocumentPermission(db, viewer, documentId, "view");
   const isOwner = access.employeeId === viewer.id;
-  const actions =
-    cycleStatus === "OTWARTY"
-      ? availableActions(access.status, {
-          isOwner,
-          isValidator: access.permissions.validate,
-          ownerHasValidator: access.ownerHasValidator,
-        })
-      : [];
+  const isCycleOpen = cycleStatus === "OTWARTY";
+  const actions = isCycleOpen
+    ? availableActions(
+        access.status,
+        { isOwner, isValidator: access.permissions.validate, ownerHasValidator: access.ownerHasValidator },
+        access.pendingManagerChanges,
+      )
+    : [];
   const [rows, sendCheck] = await Promise.all([
     db.documentStatusHistory.findMany({
       where: { documentId },
@@ -469,7 +536,7 @@ export async function loadDocumentWorkflow(
     }),
     submitActionOf(actions) !== null
       ? loadClosingDocument(db, documentId, access.cycleId).then((document) => ({
-          missing: checkClosingConditions(document).missing,
+          missing: checkPackageConditions(document).missing,
           unfinishedDrafts: countUnfinishedDrafts(document),
         }))
       : Promise.resolve({ missing: [], unfinishedDrafts: NO_UNFINISHED_DRAFTS }),
@@ -482,8 +549,11 @@ export async function loadDocumentWorkflow(
     actions,
     missing: sendCheck.missing,
     unfinishedDrafts: sendCheck.unfinishedDrafts,
-    canValidatorEditGoals:
-      access.permissions.validate && canValidatorEditGoals(access.status, cycleStatus === "OTWARTY"),
+    hasPendingManagerChanges: access.permissions.validate && access.pendingManagerChanges,
+    canValidatorEditPerformanceGoals:
+      access.permissions.validate && canValidatorEdit("PERFORMANCE", access.status, isCycleOpen),
+    canValidatorEditDevelopmentGoals:
+      access.permissions.validate && canValidatorEdit("DEVELOPMENT", access.status, isCycleOpen),
     history: rows.map(({ author, ...row }) => ({ ...row, authorName: `${author.firstName} ${author.lastName}` })),
   };
 }

@@ -60,7 +60,11 @@ test.describe("[WF-09] self-close for a person nobody validates", () => {
     // Straight to ZATWIERDZONY on the server, audited as the owner's close, with no WF-07 mail.
     expect(await documentStatus(documentId)).toBe("ZATWIERDZONY");
     expect(await documentStatusAudits(documentId)).toEqual([
-      expect.objectContaining({ actorId: owner.id, action: "STATUS_CLOSE", before: { status: "SZKIC" } }),
+      expect.objectContaining({
+        actorId: owner.id,
+        action: "STATUS_CLOSE",
+        before: { status: "SZKIC", pendingManagerChanges: false },
+      }),
     ]);
     expect(await documentMailCount(documentId)).toBe(0);
 
