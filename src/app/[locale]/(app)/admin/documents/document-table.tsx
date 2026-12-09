@@ -114,7 +114,7 @@ function DocumentRow({ item, canRevert, onRevert }: DocumentRowProps) {
   const t = useTranslations("admin.documents");
   const tStatus = useTranslations("glossary.documentStatus");
   const locale = useLocale() as Locale;
-  const hasEarlierStatus = revertTargets(item.status).length > 0;
+  const hasEarlierStatus = revertTargets(item.status, item.ownerHasValidator).length > 0;
   return (
     <tr className="transition-colors duration-150 hover:bg-canvas motion-reduce:transition-none">
       <th scope="row" className={`${CELL} text-left font-normal`}>

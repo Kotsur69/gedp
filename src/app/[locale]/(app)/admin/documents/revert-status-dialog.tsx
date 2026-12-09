@@ -22,7 +22,14 @@ const ERROR_ID = "revert-status-error";
  * closes and the table announces why, so the message survives the refresh - also when a status
  * filter drops the row from the list.
  */
-const STALE_CODES: ReadonlySet<RevertActionErrorCode> = new Set(["STATUS_CHANGED", "CYCLE_NOT_OPEN", "ILLEGAL_TRANSITION"]);
+// NO_VALIDATOR (WF-09): the owner lost their last validator after the list was drawn, so the
+// chosen DO_WALIDACJI is gone; the refreshed list offers the remaining targets.
+const STALE_CODES: ReadonlySet<RevertActionErrorCode> = new Set([
+  "STATUS_CHANGED",
+  "CYCLE_NOT_OPEN",
+  "ILLEGAL_TRANSITION",
+  "NO_VALIDATOR",
+]);
 
 type RevertStatusDialogProps = {
   document: AdminDocumentItem | null;
@@ -103,7 +110,10 @@ function RevertForm({ document, pendingRef, requestClose, onReverted, onStale }:
   const tCommon = useTranslations("common");
   // The status the window was opened for: a refreshed list must not change what HR confirms.
   const [from] = useState(document.status);
-  const targets = revertTargets(from);
+  // WF-09: an owner nobody validates never goes back to DO_WALIDACJI (see revertTargets). Frozen
+  // with `from`, so the choices cannot change under HR; the server re-checks the live row.
+  const [ownerHasValidator] = useState(document.ownerHasValidator);
+  const targets = revertTargets(from, ownerHasValidator);
   const [to, setTo] = useState<DocumentStatusValue | undefined>(targets[0]);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<RevertActionErrorCode | null>(null);

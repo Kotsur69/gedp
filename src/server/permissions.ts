@@ -14,6 +14,8 @@ import type { CurrentEmployee } from "@/server/access";
 //   N+2 and above   - own + whole subtree, VIEW ONLY                  (ACC-12, assumption until Q-05)
 //   validator override (employee.validatorOverrideId, WF-09)
 //                   - views and validates that one person, IN ADDITION to the manager
+//   nobody          - a person with no manager and no override has NO validator (hasValidator):
+//                     they close their own document without validation (WF-09, Q-05 2.12.2026)
 //   HR admin        - views and edits everything                      (ACC-13)
 //   inactive / non-White-Collar subjects stay visible to their managers and HR (ACC-04: their
 //   documents are kept); the access gate already keeps such people from signing in.
@@ -68,6 +70,15 @@ export function decidePermissions(viewer: Viewer, subject: AccessSubject, viewer
     edit: viewer.isHrAdmin || isSelf,
     validate: isValidator,
   };
+}
+
+/**
+ * WF-09 (Q-05, 2.12.2026): does anyone validate this person's document - their N+1 or an HR-set
+ * substitute? Without either, nobody above them can accept it and they close it themselves.
+ * [ZAŁ] The substitute counts: with one, the normal send-for-validation road applies.
+ */
+export function hasValidator(subject: Pick<AccessSubject, "managerId" | "validatorOverrideId">): boolean {
+  return subject.managerId !== null || subject.validatorOverrideId !== null;
 }
 
 /**
@@ -151,6 +162,8 @@ export interface DocumentAccess {
   cycleId: number;
   status: Prisma.GedpDocumentGetPayload<{ select: { status: true } }>["status"];
   permissions: Permissions;
+  /** hasValidator for the document's owner, from the same row (live structure). */
+  ownerHasValidator: boolean;
 }
 
 async function loadDocumentAccess(db: PermissionReader, viewer: Viewer, documentId: number): Promise<DocumentAccess | null> {
@@ -166,6 +179,7 @@ async function loadDocumentAccess(db: PermissionReader, viewer: Viewer, document
     cycleId: doc.cycleId,
     status: doc.status,
     permissions: permissionsFromRow(viewer, doc.employee),
+    ownerHasValidator: hasValidator(doc.employee),
   };
 }
 
@@ -211,6 +225,16 @@ export async function requireActiveHrAdmin(db: Pick<PermissionReader, "employee"
     select: { id: true },
   });
   if (!current) throw new ForbiddenError("edit", "active HR only");
+}
+
+/** hasValidator for one employee (home tasks); false for a missing row, which has no document. */
+export async function employeeHasValidator(db: Pick<PermissionReader, "employee">, employeeId: number): Promise<boolean> {
+  if (!isDbId(employeeId)) return false;
+  const row = await db.employee.findUnique({
+    where: { id: employeeId },
+    select: { managerId: true, validatorOverrideId: true },
+  });
+  return row !== null && hasValidator(row);
 }
 
 export async function canViewEmployee(db: PermissionReader, viewer: Viewer, employeeId: number): Promise<boolean> {
@@ -270,4 +294,22 @@ export function validatableDocumentsWhere(
       where,
     ],
   };
+}
+
+/**
+ * The viewer's own documents whose owner has a validator (live rule, mirrors hasValidator): the
+ * ones they send for validation. Used inside the workflow write, like validatableDocumentsWhere.
+ */
+export function ownDocumentsWithValidatorWhere(viewer: Viewer): Prisma.GedpDocumentWhereInput {
+  return {
+    AND: [
+      { employeeId: viewer.id },
+      { employee: { OR: [{ managerId: { not: null } }, { validatorOverrideId: { not: null } }] } },
+    ],
+  };
+}
+
+/** The viewer's own documents with nobody to validate them (WF-09): the ones they close themselves. */
+export function ownDocumentsWithoutValidatorWhere(viewer: Viewer): Prisma.GedpDocumentWhereInput {
+  return { AND: [{ employeeId: viewer.id }, { employee: { managerId: null, validatorOverrideId: null } }] };
 }

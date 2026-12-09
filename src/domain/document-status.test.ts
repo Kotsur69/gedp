@@ -10,6 +10,7 @@ import {
   isDocumentStatus,
   isRevertAllowed,
   revertTargets,
+  submitActionOf,
   TRANSITIONS,
   WORKFLOW_ACTIONS,
   workflowCommentSchema,
@@ -22,9 +23,12 @@ describe("transition table (WF-01, WF-03)", () => {
     ["SEND:ZWROCONY", "DO_WALIDACJI"],
     ["APPROVE:DO_WALIDACJI", "ZATWIERDZONY"],
     ["RETURN:DO_WALIDACJI", "ZWROCONY"],
+    // WF-09 (Q-05): an owner nobody validates closes the plan straight from an editable status.
+    ["CLOSE:SZKIC", "ZATWIERDZONY"],
+    ["CLOSE:ZWROCONY", "ZATWIERDZONY"],
   ]);
 
-  it("has exactly the four one-step N+1 transitions", () => {
+  it("has exactly the four one-step N+1 transitions plus the two self-closes", () => {
     expect(TRANSITIONS).toHaveLength(LEGAL.size);
   });
 
@@ -37,25 +41,45 @@ describe("transition table (WF-01, WF-03)", () => {
     }
   }
 
-  it("the owner sends, the validator approves and returns", () => {
-    expect(TRANSITIONS.filter((t) => t.actor === "OWNER").map((t) => t.action)).toEqual(["SEND", "SEND"]);
-    expect(TRANSITIONS.filter((t) => t.actor === "VALIDATOR").map((t) => t.action)).toEqual(["APPROVE", "RETURN"]);
+  it("the owner with a validator sends, the owner without one closes, the validator approves and returns", () => {
+    const actionsOf = (actor: string) => TRANSITIONS.filter((t) => t.actor === actor).map((t) => t.action);
+    expect(actionsOf("OWNER")).toEqual(["SEND", "SEND"]);
+    expect(actionsOf("OWNER_WITHOUT_VALIDATOR")).toEqual(["CLOSE", "CLOSE"]);
+    expect(actionsOf("VALIDATOR")).toEqual(["APPROVE", "RETURN"]);
   });
 
-  it("only a return needs a comment; only a send needs the closing conditions", () => {
+  it("only a return needs a comment; only a send or a close needs the closing conditions", () => {
     expect(WORKFLOW_ACTIONS.filter(isCommentRequired)).toEqual(["RETURN"]);
-    expect(TRANSITIONS.filter((t) => t.requiresClosingConditions).every((t) => t.action === "SEND")).toBe(true);
+    const gated = TRANSITIONS.filter((t) => t.requiresClosingConditions).map((t) => t.action);
+    expect(gated).toEqual(["SEND", "SEND", "CLOSE", "CLOSE"]);
   });
 
   it("offers each role only its own buttons", () => {
-    const owner = { isOwner: true, isValidator: false };
-    const validator = { isOwner: false, isValidator: true };
+    const owner = { isOwner: true, isValidator: false, ownerHasValidator: true };
+    const validator = { isOwner: false, isValidator: true, ownerHasValidator: true };
     expect(availableActions("SZKIC", owner)).toEqual(["SEND"]);
     expect(availableActions("ZWROCONY", owner)).toEqual(["SEND"]);
     expect(availableActions("DO_WALIDACJI", owner)).toEqual([]);
     expect(availableActions("DO_WALIDACJI", validator)).toEqual(["APPROVE", "RETURN"]);
     expect(availableActions("SZKIC", validator)).toEqual([]);
-    expect(availableActions("ZATWIERDZONY", { isOwner: true, isValidator: true })).toEqual([]);
+    expect(availableActions("ZATWIERDZONY", { isOwner: true, isValidator: true, ownerHasValidator: true })).toEqual([]);
+  });
+
+  it("[WF-09] an owner nobody validates gets 'close' instead of 'send', and only while editable", () => {
+    const soleOwner = { isOwner: true, isValidator: false, ownerHasValidator: false };
+    expect(availableActions("SZKIC", soleOwner)).toEqual(["CLOSE"]);
+    expect(availableActions("ZWROCONY", soleOwner)).toEqual(["CLOSE"]);
+    expect(availableActions("DO_WALIDACJI", soleOwner)).toEqual([]);
+    expect(availableActions("ZATWIERDZONY", soleOwner)).toEqual([]);
+    // Someone else looking at such a document (HR, N+2) never gets the owner's close.
+    expect(availableActions("SZKIC", { isOwner: false, isValidator: false, ownerHasValidator: false })).toEqual([]);
+  });
+
+  it("picks the one submit action among the buttons", () => {
+    expect(submitActionOf(["SEND"])).toBe("SEND");
+    expect(submitActionOf(["CLOSE"])).toBe("CLOSE");
+    expect(submitActionOf(["APPROVE", "RETURN"])).toBeNull();
+    expect(submitActionOf([])).toBeNull();
   });
 
   it("narrows database text to a status", () => {
@@ -66,17 +90,25 @@ describe("transition table (WF-01, WF-03)", () => {
 
 describe("[WF-08] HR status revert targets", () => {
   it("only ever goes back, nearest status first; a draft has nowhere to go", () => {
-    expect(revertTargets("SZKIC")).toEqual([]);
-    expect(revertTargets("ZWROCONY")).toEqual(["SZKIC"]);
-    expect(revertTargets("DO_WALIDACJI")).toEqual(["ZWROCONY", "SZKIC"]);
-    expect(revertTargets("ZATWIERDZONY")).toEqual(["DO_WALIDACJI", "ZWROCONY", "SZKIC"]);
+    expect(revertTargets("SZKIC", true)).toEqual([]);
+    expect(revertTargets("ZWROCONY", true)).toEqual(["SZKIC"]);
+    expect(revertTargets("DO_WALIDACJI", true)).toEqual(["ZWROCONY", "SZKIC"]);
+    expect(revertTargets("ZATWIERDZONY", true)).toEqual(["DO_WALIDACJI", "ZWROCONY", "SZKIC"]);
+  });
+
+  it("[WF-09] never into DO_WALIDACJI when nobody validates the owner", () => {
+    expect(revertTargets("ZATWIERDZONY", false)).toEqual(["ZWROCONY", "SZKIC"]);
+    expect(revertTargets("DO_WALIDACJI", false)).toEqual(["ZWROCONY", "SZKIC"]);
+    expect(revertTargets("ZWROCONY", false)).toEqual(["SZKIC"]);
+    expect(isRevertAllowed("ZATWIERDZONY", "DO_WALIDACJI", false)).toBe(false);
+    expect(isRevertAllowed("ZATWIERDZONY", "SZKIC", false)).toBe(true);
   });
 
   it("refuses every forward or same-status move", () => {
     const order = ["SZKIC", "ZWROCONY", "DO_WALIDACJI", "ZATWIERDZONY"] as const;
     for (const [fromIndex, from] of order.entries()) {
       for (const [toIndex, to] of order.entries()) {
-        expect(isRevertAllowed(from, to), `${from} -> ${to}`).toBe(toIndex < fromIndex);
+        expect(isRevertAllowed(from, to, true), `${from} -> ${to}`).toBe(toIndex < fromIndex);
       }
     }
   });

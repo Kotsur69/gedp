@@ -1,16 +1,17 @@
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import type { MissingCondition } from "@/domain/closing-conditions";
-import { WORKFLOW_COMMENT_MAX_LENGTH } from "@/domain/document-status";
+import { submitActionOf, WORKFLOW_COMMENT_MAX_LENGTH } from "@/domain/document-status";
 import type { Locale } from "@/i18n/config";
 import { formatDate } from "@/i18n/format";
 import type { DocumentWorkflowView, StatusHistoryEntry } from "@/server/workflow";
 import { DOCUMENT_STATUS_TONE } from "./status-tone";
 import { WorkflowControls } from "./workflow-controls";
 
-// "Status dokumentu" (WF-01..06): current status, what it means for the viewer, the workflow
-// buttons with the missing closing conditions next to "Wyślij do walidacji" (slide 5), and the
-// status history (WF-06). Used by the owner's Goal Centre and by the validator's document view.
+// "Status dokumentu" (WF-01..06, WF-09): current status, what it means for the viewer, the workflow
+// buttons with the missing closing conditions next to "Wyślij do walidacji" - or "Zamknij dokument"
+// for an owner nobody validates (slide 5) - and the status history (WF-06). Used by the owner's
+// Goal Centre and by the validator's document view.
 
 type Props = { workflow: DocumentWorkflowView; titleId: string };
 
@@ -46,11 +47,31 @@ function lastReturnComment(history: readonly StatusHistoryEntry[]): string | nul
   return history.findLast((entry) => entry.toStatus === "ZWROCONY")?.comment ?? null;
 }
 
-const OWNER_NOTICE: Partial<Record<DocumentStatus, "sentNotice" | "approvedNotice" | "returnedNotice">> = {
+type OwnerNotice = "sentNotice" | "sentNoticeNoValidator" | "approvedNotice" | "returnedNotice" | "returnedNoticeClose";
+
+const OWNER_NOTICE: Partial<Record<DocumentStatus, OwnerNotice>> = {
   DO_WALIDACJI: "sentNotice",
   ZATWIERDZONY: "approvedNotice",
   ZWROCONY: "returnedNotice",
 };
+
+/**
+ * WF-09: without a validator a returned document is closed again, not sent; and a document sent
+ * before the owner lost their last validator waits for nobody - only an HR revert frees it.
+ */
+function ownerNoticeFor(status: DocumentStatus, ownerHasValidator: boolean): OwnerNotice | undefined {
+  const notice = OWNER_NOTICE[status];
+  if (ownerHasValidator) return notice;
+  if (notice === "returnedNotice") return "returnedNoticeClose";
+  if (notice === "sentNotice") return "sentNoticeNoValidator";
+  return notice;
+}
+
+/** Texts around the submit button: send for validation, or close without one (WF-09). */
+const SUBMIT_TEXT = {
+  SEND: { hint: "sendHint", ready: "readyToSend", drafts: "draftsWarning" },
+  CLOSE: { hint: "closeHint", ready: "readyToClose", drafts: "draftsWarningClose" },
+} as const;
 
 export async function DocumentStatusPanel({ workflow, titleId }: Props) {
   const [t, tRoot, tGlossary, locale, messages] = await Promise.all([
@@ -60,15 +81,16 @@ export async function DocumentStatusPanel({ workflow, titleId }: Props) {
     getLocale(),
     getMessages(),
   ]);
-  const { status, isOwner, actions, missing, unfinishedDrafts, history } = workflow;
+  const { status, isOwner, ownerHasValidator, actions, missing, unfinishedDrafts, history } = workflow;
+  const submitAction = submitActionOf(actions);
   const missingListId = `${titleId}-missing`;
   const draftWarningId = `${titleId}-drafts`;
   const draftItems = [
     unfinishedDrafts.performance > 0 && t("draftsPerformance", { count: unfinishedDrafts.performance }),
     unfinishedDrafts.development > 0 && t("draftsDevelopment", { count: unfinishedDrafts.development }),
   ].filter((item): item is string => typeof item === "string");
-  const hasDraftWarning = actions.includes("SEND") && missing.length === 0 && draftItems.length > 0;
-  const ownerNotice = isOwner ? OWNER_NOTICE[status] : undefined;
+  const hasDraftWarning = submitAction !== null && missing.length === 0 && draftItems.length > 0;
+  const ownerNotice = isOwner ? ownerNoticeFor(status, ownerHasValidator) : undefined;
   const returnComment = isOwner && status === "ZWROCONY" ? lastReturnComment(history) : null;
   const statusLabel = (value: DocumentStatus) => tGlossary(`documentStatus.${value}`);
   const clientMessages = { workflow: messages.workflow, common: { cancel: messages.common.cancel } };
@@ -99,21 +121,21 @@ export async function DocumentStatusPanel({ workflow, titleId }: Props) {
       )}
       {actions.includes("APPROVE") && <p className="mt-3 max-w-3xl leading-relaxed text-ink-soft">{t("validatorIntro")}</p>}
 
-      {actions.includes("SEND") && (
+      {submitAction && (
         <div className="mt-4 max-w-3xl">
-          <p className="leading-relaxed text-ink-soft">{t("sendHint")}</p>
+          <p className="leading-relaxed text-ink-soft">{t(SUBMIT_TEXT[submitAction].hint)}</p>
           {missing.length === 0 ? (
             <>
-              <p className="mt-3 text-sm font-semibold text-accent">{t("readyToSend")}</p>
-              {/* Drafts never block sending, but sending locks them: warn and ask to confirm. */}
+              <p className="mt-3 text-sm font-semibold text-accent">{t(SUBMIT_TEXT[submitAction].ready)}</p>
+              {/* Drafts never block sending or closing, but both lock them: warn and ask to confirm. */}
               {hasDraftWarning && (
                 <p id={draftWarningId} className="mt-3 rounded-xl bg-notice-surface px-4 py-3 text-sm leading-relaxed text-notice">
-                  {t("draftsWarning", { items: draftItems.join(", ") })}
+                  {t(SUBMIT_TEXT[submitAction].drafts, { items: draftItems.join(", ") })}
                 </p>
               )}
             </>
           ) : (
-            // Slide 5: "Brakuje: ..." next to the blocked send button, which is described by it.
+            // Slide 5: "Brakuje: ..." next to the blocked send / close button, described by it.
             <div id={missingListId} className="mt-3 rounded-xl bg-notice-surface px-4 py-3 text-sm text-notice">
               <p className="font-semibold">{t("missing", { items: "" }).trim()}</p>
               <ul className="mt-1.5 list-disc space-y-1 pl-5">
@@ -126,13 +148,13 @@ export async function DocumentStatusPanel({ workflow, titleId }: Props) {
         </div>
       )}
 
-      {/* Mounted even without buttons: after a send / approve / return the refreshed page has none,
+      {/* Mounted even without buttons: after a send / close / approve / return the refreshed page has none,
           and the controls' live region must survive to announce the outcome. */}
       <NextIntlClientProvider messages={clientMessages}>
         <WorkflowControls
           documentId={workflow.documentId}
           actions={actions}
-          isSendBlocked={missing.length > 0}
+          isSubmitBlocked={missing.length > 0}
           missingListId={missing.length > 0 ? missingListId : undefined}
           draftWarningId={hasDraftWarning ? draftWarningId : undefined}
           commentMaxLength={WORKFLOW_COMMENT_MAX_LENGTH}

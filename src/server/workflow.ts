@@ -9,7 +9,9 @@ import {
   findTransition,
   isCommentRequired,
   isDocumentStatus,
+  isOwnerActor,
   isRevertAllowed,
+  submitActionOf,
   WORKFLOW_ACTIONS,
   workflowCommentSchema,
   type Transition,
@@ -29,6 +31,8 @@ import { enqueueWorkflowMail, type WorkflowMailOptions } from "@/server/mail/wor
 import {
   ForbiddenError,
   NotFoundError,
+  ownDocumentsWithoutValidatorWhere,
+  ownDocumentsWithValidatorWhere,
   requireActiveHrAdmin,
   requireDocumentPermission,
   validatableDocumentsWhere,
@@ -36,18 +40,20 @@ import {
   type Viewer,
 } from "@/server/permissions";
 
-// Document workflow on the server (WF-01..06, WF-08 HR revert). The rules - which transitions exist,
+// Document workflow on the server (WF-01..06, WF-08 HR revert, WF-09 self-close). The rules - which transitions exist,
 // who makes them, what needs a comment - live in src/domain/document-status.ts, the closing
 // conditions in src/domain/closing-conditions.ts; this module enforces them.
 //
 // Every status change runs in ONE transaction:
 //   lock the document FOR UPDATE and its cycle FOR SHARE (a concurrent goal write or second click
 //   waits) -> permission module (view, then edit-as-owner or validate) -> transition table ->
-//   cycle open -> closing conditions (send only) -> status update that re-asserts the "from"
+//   cycle open -> closing conditions (send / close) -> status update that re-asserts the "from"
 //   status and the actor in its WHERE -> document_status_history row -> audit row -> WF-07 mail
 //   rows in the notification outbox (v2-10).
 // Who validates is decided by the permission module (live N+1 or validatorOverride, canValidate),
-// never by gedp_document.validatorId, which only records who last validated.
+// never by gedp_document.validatorId, which only records who last validated. The same module says
+// whether the owner HAS a validator (hasValidator): SEND needs one, CLOSE (WF-09) needs none, and
+// the update's WHERE re-asserts that against the live employee row.
 // The WF-07 mails are written in that transaction and SENT only after it committed, off the user's
 // request (src/server/mail/outbox.ts); a send failure never touches the committed status.
 
@@ -68,7 +74,11 @@ export type WorkflowErrorCode =
   | "NOT_EDITABLE"
   | "GOAL_NOT_IN_PLAN"
   | "REASON_REQUIRED"
-  | "STATUS_CHANGED";
+  | "STATUS_CHANGED"
+  /** SEND, or an HR revert to DO_WALIDACJI, for an owner nobody validates (WF-09): close instead. */
+  | "NO_VALIDATOR"
+  /** CLOSE by an owner who has a validator (N+1 or HR-set substitute): send for validation. */
+  | "VALIDATION_REQUIRED";
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_CONFLICT = 409;
@@ -160,32 +170,61 @@ interface LockedRow {
   cycleYear: number;
 }
 
+/**
+ * Locks the document FOR UPDATE, its cycle FOR SHARE and its owner's employee row FOR SHARE. The
+ * owner's row carries who validates them (managerId, validatorOverrideId, WF-09): holding it means
+ * an HR edit or a structure import of that person waits for this status change, so the permission
+ * read, the SEND / CLOSE rule and the revert target check all see the row the write is made under.
+ * Lock order document -> employee; the employee and import writers never lock a document after an
+ * employee row, so the order cannot deadlock against them.
+ */
 async function lockDocument(tx: Tx, documentId: number): Promise<LockedRow | undefined> {
   // documentId is a validated int4; $queryRaw binds it as a parameter.
   const [locked] = await tx.$queryRaw<LockedRow[]>`
     SELECT d.status::text AS "documentStatus", c.status::text AS "cycleStatus", c.id AS "cycleId",
            c.year AS "cycleYear"
-    FROM gedp_document d JOIN cycle c ON c.id = d.cycle_id
+    FROM gedp_document d JOIN cycle c ON c.id = d.cycle_id JOIN employee e ON e.id = d.employee_id
     WHERE d.id = ${documentId}
-    FOR UPDATE OF d FOR SHARE OF c`;
+    FOR UPDATE OF d FOR SHARE OF c, e`;
   return locked;
 }
 
-/** OWNER: the document's own employee (HR's general edit right does not send someone's plan). */
+/**
+ * OWNER actors: the document's own employee (HR's general edit right does not send or close
+ * someone's plan). SEND needs a validator, CLOSE needs none (WF-09); the wrong one is refused with
+ * the code that says which road applies, so a page shown before a structure change re-renders.
+ */
 function assertActor(transition: Transition, viewer: Viewer, access: DocumentAccess): void {
-  if (transition.actor === "OWNER") {
-    if (access.employeeId !== viewer.id || !access.permissions.edit) {
-      throw new ForbiddenError("edit", `document ${access.documentId}: owner only`);
-    }
+  if (!isOwnerActor(transition.actor)) {
+    if (!access.permissions.validate) throw new ForbiddenError("validate", `document ${access.documentId}`);
     return;
   }
-  if (!access.permissions.validate) throw new ForbiddenError("validate", `document ${access.documentId}`);
+  if (access.employeeId !== viewer.id || !access.permissions.edit) {
+    throw new ForbiddenError("edit", `document ${access.documentId}: owner only`);
+  }
+  if (transition.actor === "OWNER" && !access.ownerHasValidator) throw new WorkflowError("NO_VALIDATOR");
+  if (transition.actor === "OWNER_WITHOUT_VALIDATOR" && access.ownerHasValidator) {
+    throw new WorkflowError("VALIDATION_REQUIRED");
+  }
 }
 
 /** The same actor rule as assertActor, as a WHERE, so the update re-asserts it under the lock. */
 function actorWhere(transition: Transition, viewer: Viewer): Prisma.GedpDocumentWhereInput {
-  return transition.actor === "OWNER" ? { employeeId: viewer.id } : validatableDocumentsWhere(viewer);
+  switch (transition.actor) {
+    case "OWNER":
+      return ownDocumentsWithValidatorWhere(viewer);
+    case "OWNER_WITHOUT_VALIDATOR":
+      return ownDocumentsWithoutValidatorWhere(viewer);
+    case "VALIDATOR":
+      return validatableDocumentsWhere(viewer);
+  }
 }
+
+/**
+ * Status changes that queue no WF-07 mail. CLOSE (WF-09): the owner approved their own plan, so an
+ * "approved" mail to them says nothing new, and there is no validator to tell.
+ */
+const SILENT_ACTIONS: ReadonlySet<WorkflowAction> = new Set<WorkflowAction>(["CLOSE"]);
 
 export interface TransitionResult {
   documentId: number;
@@ -260,7 +299,8 @@ async function commitTransition(db: WorkflowWriter, viewer: Viewer, input: unkno
       where: { AND: [{ id: documentId, status: transition.from }, actorWhere(transition, viewer)] },
       data: { status: transition.to, ...(isValidatorAction ? { validatorId: viewer.id } : {}) },
     });
-    // Under the row lock this only happens if the structure changed after the permission read.
+    // Kept so a lost update can never pass silently: with the document and its owner's row locked,
+    // the status and the structure cannot change between the permission read and this write.
     if (updated.count !== 1) {
       throw new ForbiddenError(isValidatorAction ? "validate" : "edit", `document ${documentId}`);
     }
@@ -284,18 +324,20 @@ async function commitTransition(db: WorkflowWriter, viewer: Viewer, input: unkno
       historyId: entry.id,
       changedAt: entry.createdAt,
     };
-    const notificationIds = await enqueueWorkflowMail(
-      tx,
-      {
-        documentId,
-        historyId: entry.id,
-        employeeId: access.employeeId,
-        to: transition.to,
-        cycleYear: locked.cycleYear,
-        comment,
-      },
-      mail,
-    );
+    const notificationIds = SILENT_ACTIONS.has(action)
+      ? []
+      : await enqueueWorkflowMail(
+          tx,
+          {
+            documentId,
+            historyId: entry.id,
+            employeeId: access.employeeId,
+            to: transition.to,
+            cycleYear: locked.cycleYear,
+            comment,
+          },
+          mail,
+        );
     return { result, notificationIds };
   });
 }
@@ -329,15 +371,18 @@ export async function revertDocumentStatus(db: WorkflowWriter, viewer: Viewer, i
   if (!viewer.isHrAdmin) throw new ForbiddenError("edit", "status revert: HR only");
   const { documentId, from, to, reason } = parseWorkflowInput(revertInputSchema, input);
   if (reason === null) throw new WorkflowError("REASON_REQUIRED");
-  if (!isRevertAllowed(from, to)) throw new WorkflowError("ILLEGAL_TRANSITION");
+  // The widest table first (no database needed); the owner's validator is checked under the lock.
+  if (!isRevertAllowed(from, to, true)) throw new WorkflowError("ILLEGAL_TRANSITION");
 
   return db.$transaction(async (tx) => {
     const locked = await lockDocument(tx, documentId);
     await requireActiveHrAdmin(tx, viewer);
-    await requireDocumentPermission(tx, viewer, documentId, "view");
+    const access = await requireDocumentPermission(tx, viewer, documentId, "view");
     if (!locked || !isDocumentStatus(locked.documentStatus)) throw new NotFoundError(`document ${documentId}`);
     if (locked.documentStatus !== from) throw new WorkflowError("STATUS_CHANGED");
     if (locked.cycleStatus !== "OTWARTY") throw new WorkflowError("CYCLE_NOT_OPEN");
+    // WF-09: nobody would ever act on it in DO_WALIDACJI - it goes back to ZWROCONY or SZKIC instead.
+    if (!isRevertAllowed(from, to, access.ownerHasValidator)) throw new WorkflowError("NO_VALIDATOR");
 
     const updated = await tx.gedpDocument.updateMany({ where: { id: documentId, status: from }, data: { status: to } });
     // Cannot happen under the row lock; kept so a lost update can never pass silently.
@@ -378,11 +423,13 @@ export interface DocumentWorkflowView {
   documentId: number;
   status: DocumentStatus;
   isOwner: boolean;
+  /** WF-09: someone (N+1 or HR-set substitute) validates the owner; false = the owner closes alone. */
+  ownerHasValidator: boolean;
   /** Buttons for this viewer right now (empty in a read-only cycle). */
   actions: WorkflowAction[];
-  /** Only when the viewer can send: unmet closing conditions, in slide order. */
+  /** Only when the viewer can send or close: unmet closing conditions, in slide order. */
   missing: MissingCondition[];
-  /** Only when the viewer can send: drafts that sending would lock unfinished (zeros otherwise). */
+  /** Only when the viewer can send or close: drafts that it would lock unfinished (zeros otherwise). */
   unfinishedDrafts: UnfinishedDrafts;
   /** WF-04: the viewer validates this document and may change its goals right now. */
   canValidatorEditGoals: boolean;
@@ -401,7 +448,11 @@ export async function loadDocumentWorkflow(
   const isOwner = access.employeeId === viewer.id;
   const actions =
     cycleStatus === "OTWARTY"
-      ? availableActions(access.status, { isOwner, isValidator: access.permissions.validate })
+      ? availableActions(access.status, {
+          isOwner,
+          isValidator: access.permissions.validate,
+          ownerHasValidator: access.ownerHasValidator,
+        })
       : [];
   const [rows, sendCheck] = await Promise.all([
     db.documentStatusHistory.findMany({
@@ -416,7 +467,7 @@ export async function loadDocumentWorkflow(
         author: { select: { firstName: true, lastName: true } },
       },
     }),
-    actions.includes("SEND")
+    submitActionOf(actions) !== null
       ? loadClosingDocument(db, documentId, access.cycleId).then((document) => ({
           missing: checkClosingConditions(document).missing,
           unfinishedDrafts: countUnfinishedDrafts(document),
@@ -427,6 +478,7 @@ export async function loadDocumentWorkflow(
     documentId,
     status: access.status,
     isOwner,
+    ownerHasValidator: access.ownerHasValidator,
     actions,
     missing: sendCheck.missing,
     unfinishedDrafts: sendCheck.unfinishedDrafts,

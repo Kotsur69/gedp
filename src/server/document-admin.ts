@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { DOCUMENT_STATUSES, type DocumentStatusValue } from "@/domain/document-status";
-import { requireActiveHrAdmin, type Viewer } from "@/server/permissions";
+import { hasValidator, requireActiveHrAdmin, type Viewer } from "@/server/permissions";
 
 // HR panel, documents (WF-08, WF-09): every GEDP document of a cycle with its status and who
 // validates it, as the starting point of "Cofnij status" and of HR-07 corrections. HR only, re-checked
@@ -60,6 +60,8 @@ const listSelect = {
       lastName: true,
       department: true,
       isActive: true,
+      managerId: true,
+      validatorOverrideId: true,
       manager: { select: personSelect },
       validatorOverride: { select: personSelect },
     },
@@ -85,6 +87,8 @@ export interface AdminDocumentItem {
   manager: PersonRef | null;
   /** WF-09 override validator; with no manager it is the only one who can validate. */
   validatorOverride: PersonRef | null;
+  /** WF-09 (permissions.ts hasValidator): false = the owner closes alone, so no revert to DO_WALIDACJI. */
+  ownerHasValidator: boolean;
 }
 
 export interface AdminDocumentList {
@@ -107,6 +111,7 @@ function toItem({ id, status, updatedAt, employee }: ListRow): AdminDocumentItem
     isActive: employee.isActive,
     manager: personRef(employee.manager),
     validatorOverride: personRef(employee.validatorOverride),
+    ownerHasValidator: hasValidator(employee),
   };
 }
 

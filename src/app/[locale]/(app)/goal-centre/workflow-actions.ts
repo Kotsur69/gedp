@@ -9,7 +9,7 @@ import { updateGoalProgress } from "@/server/goal-progress";
 import { isAccessError } from "@/server/permissions";
 import { transitionDocument, WorkflowError, type WorkflowErrorCode } from "@/server/workflow";
 
-// Server Actions of the document workflow (WF-01..06): send / approve / return and the progress
+// Server Actions of the document workflow (WF-01..06, WF-09): send / close / approve / return and the progress
 // update on an approved document. The payload is untrusted: workflow.ts and goal-progress.ts parse
 // it with zod and decide everything inside the write transaction. The viewer always comes from the
 // session, never from the payload.
@@ -26,6 +26,10 @@ const STALE_PAGE_CODES: ReadonlySet<WorkflowErrorCode> = new Set([
   "CONDITIONS_NOT_MET",
   "NOT_EDITABLE",
   "GOAL_NOT_IN_PLAN",
+  // WF-09: the structure changed since the page was drawn (a manager or substitute came or went),
+  // so the other of "Wyślij do walidacji" / "Zamknij dokument" now applies.
+  "NO_VALIDATOR",
+  "VALIDATION_REQUIRED",
 ]);
 
 function failure(error: unknown, step: string): WorkflowActionResult {
@@ -56,7 +60,8 @@ async function run(step: string, operation: () => Promise<unknown>): Promise<Wor
 }
 
 /**
- * "Wyślij do walidacji" / "Zatwierdź" / "Zwróć do poprawy": `{ documentId, action, comment? }`.
+ * "Wyślij do walidacji" / "Zamknij dokument" / "Zatwierdź" / "Zwróć do poprawy":
+ * `{ documentId, action, comment? }`.
  * The WF-07 mails committed with the status are sent by `after`, once the response is out
  * (on Vercel too, where a detached promise could be frozen with the function).
  */

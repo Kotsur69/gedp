@@ -16,6 +16,7 @@ import { getSelectedCycle } from "@/server/cycles";
 import { db } from "@/server/db";
 import { buildHomeTasks, loadOwnDocumentSummary, loadPublishedContent, type HomeTask } from "@/server/home";
 import { loadHomeStatistics, type HomeStatisticsData } from "@/server/home-statistics";
+import { employeeHasValidator } from "@/server/permissions";
 import { summarizeDocumentsToValidate } from "@/server/workflow";
 
 export function generateMetadata() {
@@ -40,15 +41,16 @@ async function Dashboard() {
     getLocale(),
     getTranslations(),
   ]);
-  const [intro, announcement, document, toValidate, statistics] = await Promise.all([
+  const [intro, announcement, document, toValidate, statistics, ownerHasValidator] = await Promise.all([
     loadPublishedContent(db(), "TEKST_POWITALNY", locale),
     loadUnseenStartAnnouncement(db(), employee.id, locale),
     cycle ? loadOwnDocumentSummary(db(), employee.id, cycle.year) : null,
     cycle ? summarizeDocumentsToValidate(db(), employee, cycle.year) : undefined,
     cycle ? loadHomeStatistics(db(), employee, cycle.year) : null,
+    cycle ? employeeHasValidator(db(), employee.id) : true,
   ]);
   const [tasks, statisticsLabels] = await Promise.all([
-    toTaskCards(buildHomeTasks({ cycle, document, toValidate }), cycle?.year ?? null, locale),
+    toTaskCards(buildHomeTasks({ cycle, document, toValidate, ownerHasValidator }), cycle?.year ?? null, locale),
     statistics ? buildStatisticsLabels(statistics) : null,
   ]);
 
@@ -236,10 +238,18 @@ async function toTaskCards(tasks: readonly HomeTask[], year: number | null, loca
         return {
           ...common,
           title: t("tasks.fillGoals"),
-          description: t("tasks.fillGoalsDescription", { year: year ?? "" }),
+          // WF-09: nobody validates this person, so the task says "close", not "send for validation".
+          description: t(task.closesWithoutValidation ? "tasks.fillGoalsDescriptionClose" : "tasks.fillGoalsDescription", {
+            year: year ?? "",
+          }),
         };
       case "DOCUMENT_RETURNED":
-        return { ...common, title: t("tasks.documentReturned"), description: t("tasks.documentReturnedDescription") };
+        return {
+          ...common,
+          title: t("tasks.documentReturned"),
+          // WF-09: only an HR revert returns such a document, and the owner closes it again.
+          description: t(task.closesWithoutValidation ? "tasks.documentReturnedDescriptionClose" : "tasks.documentReturnedDescription"),
+        };
       case "DOCUMENTS_TO_VALIDATE":
         return {
           ...common,

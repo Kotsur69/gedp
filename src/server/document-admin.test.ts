@@ -39,24 +39,27 @@ describe("[WF-08] HR document list - filters", () => {
 });
 
 describe("[WF-08] listDocumentsForHr", () => {
-  function mockDb(isLiveHr: boolean) {
-    const row = {
-      id: 10,
-      status: "ZATWIERDZONY",
-      updatedAt: new Date("2027-02-01T09:00:00Z"),
-      employee: {
-        amei: "AM1",
-        firstName: "Anna",
-        lastName: "Nowak",
-        department: "IT",
-        isActive: true,
-        manager: null,
-        validatorOverride: { amei: "OV1", firstName: "Olga", lastName: "Wolska" },
-      },
-    };
+  const row = {
+    id: 10,
+    status: "ZATWIERDZONY",
+    updatedAt: new Date("2027-02-01T09:00:00Z"),
+    employee: {
+      amei: "AM1",
+      firstName: "Anna",
+      lastName: "Nowak",
+      department: "IT",
+      isActive: true,
+      managerId: null,
+      validatorOverrideId: 7,
+      manager: null,
+      validatorOverride: { amei: "OV1", firstName: "Olga", lastName: "Wolska" },
+    },
+  };
+
+  function mockDb(isLiveHr: boolean, rows: readonly unknown[] = [row]) {
     return {
       employee: { findFirst: vi.fn().mockResolvedValue(isLiveHr ? { id: HR.id } : null) },
-      gedpDocument: { count: vi.fn().mockResolvedValue(1), findMany: vi.fn().mockResolvedValue([row]) },
+      gedpDocument: { count: vi.fn().mockResolvedValue(rows.length), findMany: vi.fn().mockResolvedValue(rows) },
     };
   }
 
@@ -89,11 +92,20 @@ describe("[WF-08] listDocumentsForHr", () => {
           isActive: true,
           manager: null,
           validatorOverride: { amei: "OV1", name: "Olga Wolska" },
+          // The substitute validates, so a revert may still go back to DO_WALIDACJI.
+          ownerHasValidator: true,
         },
       ],
     });
     expect(db.gedpDocument.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { cycleId: CYCLE_ID }, take: DOCUMENT_LIST_LIMIT }),
     );
+  });
+
+  it("[WF-09] marks a document whose owner has no manager and no substitute as having no validator", async () => {
+    const top = { ...row, employee: { ...row.employee, validatorOverrideId: null, validatorOverride: null } };
+    const db = mockDb(true, [top]);
+    const list = await listDocumentsForHr(db as unknown as DocumentAdminDb, HR, CYCLE_ID, parseDocumentListFilters({}));
+    expect(list.items[0]).toMatchObject({ manager: null, validatorOverride: null, ownerHasValidator: false });
   });
 });

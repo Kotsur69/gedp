@@ -14,7 +14,13 @@ export type RevertActionErrorCode = WorkflowErrorCode | "FORBIDDEN" | "FAILED";
 export type RevertActionResult = { ok: true } | { ok: false; code: RevertActionErrorCode };
 
 /** The list shows a status that is no longer true: re-render it with the saved state. */
-const STALE_PAGE_CODES: ReadonlySet<WorkflowErrorCode> = new Set(["STATUS_CHANGED", "CYCLE_NOT_OPEN", "ILLEGAL_TRANSITION"]);
+const STALE_PAGE_CODES: ReadonlySet<WorkflowErrorCode> = new Set([
+  "STATUS_CHANGED",
+  "CYCLE_NOT_OPEN",
+  "ILLEGAL_TRANSITION",
+  // WF-09: the owner lost their last validator since the list was drawn.
+  "NO_VALIDATOR",
+]);
 
 function failure(error: unknown): RevertActionResult {
   if (error instanceof WorkflowError) {

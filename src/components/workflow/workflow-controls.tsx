@@ -4,23 +4,24 @@ import { useId, useRef, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { transitionDocumentAction, type WorkflowActionErrorCode } from "@/app/[locale]/(app)/goal-centre/workflow-actions";
 import { GoalActionButton } from "@/components/goals/goal-action-button";
-import type { WorkflowAction } from "@/domain/document-status";
+import { submitActionOf, type SubmitAction, type WorkflowAction } from "@/domain/document-status";
 
-// Buttons of the document workflow (WF-01, WF-03): "Wyślij do walidacji" for the owner,
-// "Zatwierdź" and "Zwróć do poprawy" for the validator. The server decides; these only ask.
-// Send stays reachable while blocked (aria-disabled + described by the missing-conditions list),
-// so keyboard and screen-reader users hear why. A return opens an inline form whose comment is
-// required here AND on the server. With unfinished drafts left, "Wyślij do walidacji" first asks
-// for confirmation, because sending locks the drafts.
+// Buttons of the document workflow (WF-01, WF-03, WF-09): "Wyślij do walidacji" for the owner -
+// or "Zamknij dokument" for an owner nobody validates - and "Zatwierdź" / "Zwróć do poprawy" for
+// the validator. The server decides; these only ask. The submit button stays reachable while
+// blocked (aria-disabled + described by the missing-conditions list), so keyboard and
+// screen-reader users hear why. A return opens an inline form whose comment is required here AND
+// on the server. With unfinished drafts left, sending or closing first asks for confirmation,
+// because both lock the drafts.
 
 type Props = {
   documentId: number;
   actions: readonly WorkflowAction[];
-  /** Closing conditions not met: the send button explains itself instead of sending. */
-  isSendBlocked: boolean;
+  /** Closing conditions not met: the send / close button explains itself instead of acting. */
+  isSubmitBlocked: boolean;
   /** id of the missing-conditions list next to the button. */
   missingListId?: string;
-  /** id of the unfinished-drafts warning; when set, sending asks for confirmation first. */
+  /** id of the unfinished-drafts warning; when set, sending or closing asks for confirmation first. */
   draftWarningId?: string;
   commentMaxLength: number;
 };
@@ -28,10 +29,15 @@ type Props = {
 type Outcome = { kind: "done"; action: WorkflowAction } | { kind: "error"; code: WorkflowActionErrorCode } | null;
 type CommentErrorCode = "COMMENT_REQUIRED" | "COMMENT_TOO_LONG";
 
+const SUBMIT_LABELS = {
+  SEND: { button: "sendForValidation", confirm: "confirmSendWithDrafts", anyway: "sendAnyway" },
+  CLOSE: { button: "closeDocument", confirm: "confirmCloseWithDrafts", anyway: "closeAnyway" },
+} as const satisfies Record<SubmitAction, Record<string, string>>;
+
 export function WorkflowControls({
   documentId,
   actions,
-  isSendBlocked,
+  isSubmitBlocked,
   missingListId,
   draftWarningId,
   commentMaxLength,
@@ -51,6 +57,7 @@ export function WorkflowControls({
   const commentId = `${formId}-comment`;
   const commentHelpId = `${formId}-help`;
   const commentErrorId = `${formId}-error`;
+  const submitAction = submitActionOf(actions);
 
   function showCommentError(code: CommentErrorCode) {
     setCommentError(code);
@@ -90,11 +97,11 @@ export function WorkflowControls({
     returnToggleRef.current?.focus();
   }
 
-  function handleSendClick() {
-    if (isSendBlocked) return;
-    if (draftWarningId === undefined) return submit("SEND");
+  function handleSubmitClick(action: SubmitAction) {
+    if (isSubmitBlocked) return;
+    if (draftWarningId === undefined) return submit(action);
     setIsSendConfirmOpen(true);
-    // Focus moves to the question, which reads the warning; nothing is sent until "Wyślij mimo to".
+    // Focus moves to the question, which reads the warning; nothing moves until "... mimo to".
     requestAnimationFrame(() => sendConfirmRef.current?.focus());
   }
 
@@ -103,14 +110,14 @@ export function WorkflowControls({
   return (
     <div className={`flex flex-col gap-4 ${actions.length > 0 || outcome ? "mt-5" : ""}`}>
       <div className={`flex flex-wrap gap-3 ${actions.length > 0 ? "" : "hidden"}`}>
-        {actions.includes("SEND") && (
+        {submitAction && (
           <GoalActionButton
-            onClick={handleSendClick}
+            onClick={() => handleSubmitClick(submitAction)}
             isBusy={isPending}
-            isDisabled={isSendBlocked}
-            describedBy={isSendBlocked ? missingListId : draftWarningId}
+            isDisabled={isSubmitBlocked}
+            describedBy={isSubmitBlocked ? missingListId : draftWarningId}
           >
-            {t("sendForValidation")}
+            {t(SUBMIT_LABELS[submitAction].button)}
           </GoalActionButton>
         )}
         {actions.includes("APPROVE") && (
@@ -132,7 +139,7 @@ export function WorkflowControls({
         )}
       </div>
 
-      {isSendConfirmOpen && draftWarningId && (
+      {isSendConfirmOpen && draftWarningId && submitAction && (
         <div
           ref={sendConfirmRef}
           role="group"
@@ -142,11 +149,11 @@ export function WorkflowControls({
           className="max-w-2xl rounded-2xl border border-line bg-canvas p-4 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent sm:p-5"
         >
           <p id={`${formId}-send-confirm`} className="font-semibold text-ink">
-            {t("confirmSendWithDrafts")}
+            {t(SUBMIT_LABELS[submitAction].confirm)}
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
-            <GoalActionButton onClick={() => submit("SEND")} isBusy={isPending}>
-              {t("sendAnyway")}
+            <GoalActionButton onClick={() => submit(submitAction)} isBusy={isPending}>
+              {t(SUBMIT_LABELS[submitAction].anyway)}
             </GoalActionButton>
             <GoalActionButton variant="secondary" onClick={() => setIsSendConfirmOpen(false)}>
               {tCommon("cancel")}
@@ -195,7 +202,7 @@ export function WorkflowControls({
         </div>
       )}
 
-      {/* One live region for the outcome, so a send / approve / return is announced once. */}
+      {/* One live region for the outcome, so a send / close / approve / return is announced once. */}
       <p role="status" className={`text-sm font-semibold ${outcome ? "min-h-6" : ""}`}>
         {outcome?.kind === "done" && <span className="text-accent">{t(`done.${outcome.action}`)}</span>}
         {outcome?.kind === "error" && (

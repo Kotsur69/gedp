@@ -226,6 +226,26 @@ export async function findHrAdmin(): Promise<Person> {
   return toPerson(row);
 }
 
+/**
+ * WF-09: a synthetic person at the top of the structure - no manager and no HR-set substitute -
+ * who closes their own document. Active, White Collar, not HR (the seed's root, the managing
+ * director). Lowest AMEI first; the team-based scenarios never reach that high in the tree.
+ */
+export async function findTopLevelPerson(): Promise<Person> {
+  const row = await withClient(async (client) => {
+    const result = await client.query<PersonRow>(
+      `SELECT id, amei, first_name, last_name FROM employee
+        WHERE manager_id IS NULL AND validator_override_id IS NULL
+          AND is_active AND is_white_collar AND NOT is_hr_admin AND amei ~ $1 AND email LIKE $2
+        ORDER BY amei LIMIT 1`,
+      [SEED_AMEI, SEED_EMAIL],
+    );
+    return result.rows[0];
+  });
+  if (!row) throw new Error("Seed has no active top-level person without a validator");
+  return toPerson(row);
+}
+
 interface CycleRow {
   id: number;
   year: number;
@@ -339,20 +359,42 @@ async function insertGoals(client: Client, documentId: number, cycle: CycleRow, 
  * through the UI.
  */
 export async function prepareCompleteDocument(team: Team, status: DocumentStatus, label: string): Promise<PreparedDocument> {
-  const owner = team.employee;
-  const validator = team.manager;
+  return writeCompleteDocument(team.employee, team.manager, status, label);
+}
+
+/**
+ * WF-09: the same complete document, as a draft, for a person nobody validates (findTopLevelPerson).
+ * Without a validator there is no one to have sent it back, so a draft is the only prepared start.
+ */
+export async function prepareCompleteOwnDocument(
+  owner: Person,
+  status: Extract<DocumentStatus, "SZKIC">,
+  label: string,
+): Promise<PreparedDocument> {
+  return writeCompleteDocument(owner, null, status, label);
+}
+
+async function writeCompleteDocument(
+  owner: Person,
+  validator: Person | null,
+  status: DocumentStatus,
+  label: string,
+): Promise<PreparedDocument> {
+  if (validator === null && HISTORY[status].some((step) => step.byValidator)) {
+    throw new Error(`A ${status} document has a validator in its history: pass one`);
+  }
   const title = `E2E ${label}: skrócenie czasu przezbrojenia`;
   const description = `E2E ${label}: krótszy czas przezbrojenia linii (dane syntetyczne).`;
 
   const documentId = await inTransaction(async (client) => {
     // Owner, validator (validator_id, history author) - all checked before the first write.
-    await assertSyntheticPeople(client, [owner.id, validator.id]);
+    await assertSyntheticPeople(client, validator ? [owner.id, validator.id] : [owner.id]);
     const cycle = await openCycle(client);
     await deleteDocuments(client, cycle.id, [owner.id]);
     const document = await client.query<{ id: number }>(
       `INSERT INTO gedp_document (employee_id, cycle_id, status, validator_id, updated_at)
        VALUES ($1, $2, $3::"DocumentStatus", $4, now()) RETURNING id`,
-      [owner.id, cycle.id, status, status === "ZATWIERDZONY" || status === "ZWROCONY" ? validator.id : null],
+      [owner.id, cycle.id, status, status === "ZATWIERDZONY" || status === "ZWROCONY" ? (validator?.id ?? null) : null],
     );
     const id = document.rows[0].id;
     await insertGoals(client, id, cycle, title, description);
@@ -361,7 +403,7 @@ export async function prepareCompleteDocument(team: Team, status: DocumentStatus
       await client.query(
         `INSERT INTO document_status_history (document_id, from_status, to_status, author_id, comment)
          VALUES ($1, $2::"DocumentStatus", $3::"DocumentStatus", $4, $5)`,
-        [id, step.from, step.to, step.byValidator ? validator.id : owner.id, step.comment ?? null],
+        [id, step.from, step.to, step.byValidator && validator ? validator.id : owner.id, step.comment ?? null],
       );
     }
     return id;
@@ -442,5 +484,31 @@ export async function documentAudits(documentId: number, action: string): Promis
       [action, documentId],
     );
     return result.rows;
+  });
+}
+
+/** Status-change audit rows of one document (STATUS_SEND, STATUS_CLOSE, ...), oldest first. */
+export async function documentStatusAudits(documentId: number): Promise<AuditRow[]> {
+  return withClient(async (client) => {
+    const result = await client.query<AuditRow>(
+      `SELECT actor_id AS "actorId", entity, action, before, after FROM audit_log
+        WHERE entity = 'gedp_document' AND entity_id = $1::text AND action LIKE 'STATUS\\_%'
+        ORDER BY id`,
+      [documentId],
+    );
+    return result.rows;
+  });
+}
+
+/** WF-07 mail rows queued for the document's status changes (the dedupe key names the document). */
+export async function documentMailCount(documentId: number): Promise<number> {
+  return withClient(async (client) => {
+    const result = await client.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM notification_outbox o
+         JOIN document_status_history h ON o.dedupe_key LIKE 'wf07:' || h.id || ':%'
+        WHERE h.document_id = $1`,
+      [documentId],
+    );
+    return result.rows[0].n;
   });
 }

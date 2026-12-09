@@ -144,8 +144,10 @@
     "tasks": {
       "fillGoals": "Uzupełnij cele",
       "fillGoalsDescription": "Ustal cele na rok {year} i wyślij dokument do walidacji.",
+      "fillGoalsDescriptionClose": "Ustal cele na rok {year} i zamknij dokument – nie wymaga on walidacji.",
       "documentReturned": "Dokument zwrócony do poprawy",
       "documentReturnedDescription": "Przełożony zwrócił Twój dokument z komentarzem.",
+      "documentReturnedDescriptionClose": "Twój dokument wrócił do poprawy. Popraw cele i zamknij dokument ponownie.",
       "documentsToValidate": "Dokumenty do walidacji",
       "documentsToValidateDescription": "Dokumenty czekające na Twoją walidację: {count}"
     },
@@ -472,6 +474,7 @@
   },
   "workflow": {
     "sendForValidation": "Wyślij do walidacji",
+    "closeDocument": "Zamknij dokument",
     "approve": "Zatwierdź",
     "returnForCorrection": "Zwróć do poprawy",
     "returnComment": "Komentarz do zwrotu",
@@ -498,15 +501,22 @@
     "panelTitle": "Status dokumentu",
     "currentStatus": "Status: {status}",
     "sendHint": "Po wysłaniu dokument trafi do przełożonego (N+1). Do czasu jego decyzji cele są tylko do podglądu.",
+    "closeHint": "Nad Tobą w strukturze nie ma przełożonego, więc Twój dokument nie wymaga walidacji – zamykasz go samodzielnie. Po zamknięciu możesz aktualizować tylko postęp celów.",
     "readyToSend": "Wszystkie warunki wysłania są spełnione.",
+    "readyToClose": "Wszystkie warunki zamknięcia są spełnione.",
     "draftsWarning": "Masz niedokończone szkice: {items}. Szkice nie są częścią planu – po wysłaniu dokumentu zostaną zablokowane i nie dodasz ich już do planu ani nie zmienisz. Dokończ je i dodaj do planu albo usuń przed wysłaniem.",
+    "draftsWarningClose": "Masz niedokończone szkice: {items}. Szkice nie są częścią planu – po zamknięciu dokumentu zostaną zablokowane i nie dodasz ich już do planu ani nie zmienisz. Dokończ je i dodaj do planu albo usuń przed zamknięciem.",
     "draftsPerformance": "{count, plural, one {# cel wydajnościowy} few {# cele wydajnościowe} many {# celów wydajnościowych} other {# celu wydajnościowego}}",
     "draftsDevelopment": "{count, plural, one {# cel rozwojowy} few {# cele rozwojowe} many {# celów rozwojowych} other {# celu rozwojowego}}",
     "confirmSendWithDrafts": "Wysłać dokument z niedokończonymi szkicami? Szkiców nie będzie można potem zmienić.",
+    "confirmCloseWithDrafts": "Zamknąć dokument z niedokończonymi szkicami? Szkiców nie będzie można potem zmienić.",
     "sendAnyway": "Wyślij mimo to",
+    "closeAnyway": "Zamknij mimo to",
     "sentNotice": "Dokument czeka na walidację przełożonego. Do czasu decyzji cele są tylko do podglądu.",
+    "sentNoticeNoValidator": "Dokument czeka na walidację, ale nie masz już przełożonego ani walidatora zastępczego, więc nikt go nie zatwierdzi. Poproś HR o cofnięcie statusu - potem zamkniesz dokument samodzielnie.",
     "approvedNotice": "Dokument jest zatwierdzony. W ciągu roku możesz aktualizować tylko postęp celów.",
     "returnedNotice": "Przełożony zwrócił dokument do poprawy. Popraw cele i wyślij dokument ponownie.",
+    "returnedNoticeClose": "Dokument został zwrócony do poprawy. Popraw cele i zamknij dokument ponownie.",
     "returnedComment": "Komentarz przełożonego: {comment}",
     "validatorIntro": "Sprawdź cele pracownika, a następnie zatwierdź dokument albo zwróć go do poprawy z komentarzem.",
     "returnSubmit": "Zwróć dokument",
@@ -520,6 +530,7 @@
       "SEND": "Dokument wysłany do walidacji.",
       "APPROVE": "Dokument zatwierdzony.",
       "RETURN": "Dokument zwrócony do poprawy.",
+      "CLOSE": "Dokument zamknięty.",
       "progress": "Zapisano postęp."
     },
     "errors": {
@@ -534,7 +545,9 @@
       "FORBIDDEN": "Nie masz uprawnień do tej operacji.",
       "FAILED": "Nie udało się zapisać. Spróbuj ponownie.",
       "REASON_REQUIRED": "Podaj powód cofnięcia statusu.",
-      "STATUS_CHANGED": "Status dokumentu zmienił się w międzyczasie. Lista pokazuje teraz aktualny stan."
+      "STATUS_CHANGED": "Status dokumentu zmienił się w międzyczasie. Lista pokazuje teraz aktualny stan.",
+      "NO_VALIDATOR": "Ten dokument nie ma walidatora (brak przełożonego i walidatora zastępczego), więc nie może czekać na walidację – właściciel zamyka go samodzielnie. Strona pokazuje teraz aktualny stan.",
+      "VALIDATION_REQUIRED": "Ten dokument ma walidatora, więc trzeba go wysłać do walidacji. Strona pokazuje teraz aktualny stan."
     }
   },
   "team": {

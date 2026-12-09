@@ -58,6 +58,8 @@ export interface HomeTask {
   updatedAt: Date | null;
   /** DOCUMENTS_TO_VALIDATE only: how many documents wait. */
   count?: number;
+  /** FILL_GOALS / DOCUMENT_RETURNED, set when nobody validates the person (WF-09): they close it. */
+  closesWithoutValidation?: true;
 }
 
 export interface HomeTaskInput {
@@ -65,6 +67,8 @@ export interface HomeTaskInput {
   document: OwnDocumentSummary | null;
   /** Documents of the cycle waiting for this person's validation (see workflow.ts). */
   toValidate?: { count: number; lastUpdatedAt: Date | null };
+  /** permissions.ts hasValidator for this person; false = they close their own document (WF-09). */
+  ownerHasValidator?: boolean;
 }
 
 /**
@@ -73,13 +77,14 @@ export interface HomeTaskInput {
  * the same to-do. A returned document asks for corrections; a validator with waiting documents
  * gets one task for all of them.
  */
-export function buildHomeTasks({ cycle, document, toValidate }: HomeTaskInput): HomeTask[] {
+export function buildHomeTasks({ cycle, document, toValidate, ownerHasValidator = true }: HomeTaskInput): HomeTask[] {
   if (!cycle || cycle.isReadOnly) return [];
   const tasks: HomeTask[] = [];
+  const selfClose = ownerHasValidator ? {} : { closesWithoutValidation: true as const };
   if (document === null || document.status === "SZKIC") {
-    tasks.push({ kind: "FILL_GOALS", href: "/goal-centre", updatedAt: document?.updatedAt ?? null });
+    tasks.push({ kind: "FILL_GOALS", href: "/goal-centre", updatedAt: document?.updatedAt ?? null, ...selfClose });
   } else if (document.status === "ZWROCONY") {
-    tasks.push({ kind: "DOCUMENT_RETURNED", href: "/goal-centre", updatedAt: document.updatedAt });
+    tasks.push({ kind: "DOCUMENT_RETURNED", href: "/goal-centre", updatedAt: document.updatedAt, ...selfClose });
   }
   if (toValidate && toValidate.count > 0) {
     tasks.push({

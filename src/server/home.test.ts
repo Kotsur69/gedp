@@ -12,6 +12,28 @@ describe("buildHomeTasks", () => {
     expect(tasks).toEqual([{ kind: "FILL_GOALS", href: "/goal-centre", updatedAt: UPDATED }]);
   });
 
+  it("[WF-09] tells a person nobody validates to close the document, not to send it", () => {
+    const tasks = buildHomeTasks({
+      cycle: { year: 2027, isReadOnly: false },
+      document: { status: "SZKIC", updatedAt: UPDATED },
+      ownerHasValidator: false,
+    });
+    expect(tasks).toEqual([
+      { kind: "FILL_GOALS", href: "/goal-centre", updatedAt: UPDATED, closesWithoutValidation: true },
+    ]);
+  });
+
+  it("[WF-09] a returned document of a person nobody validates is closed again, not resent", () => {
+    const tasks = buildHomeTasks({
+      cycle: { year: 2027, isReadOnly: false },
+      document: { status: "ZWROCONY", updatedAt: UPDATED },
+      ownerHasValidator: false,
+    });
+    expect(tasks).toEqual([
+      { kind: "DOCUMENT_RETURNED", href: "/goal-centre", updatedAt: UPDATED, closesWithoutValidation: true },
+    ]);
+  });
+
   it("asks to fill in goals before the document exists (it is created on first Goal Centre visit)", () => {
     const tasks = buildHomeTasks({ cycle: { year: 2027, isReadOnly: false }, document: null });
     expect(tasks).toEqual([{ kind: "FILL_GOALS", href: "/goal-centre", updatedAt: null }]);
