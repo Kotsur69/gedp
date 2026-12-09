@@ -309,6 +309,19 @@ export function validatableDocumentsWhere(
 }
 
 /**
+ * Employees the viewer validates (live rule, mirrors `validate`): direct reports and people with the
+ * viewer as HR-set substitute, never the viewer. v2-15: who a team goal may be assigned to.
+ */
+export function validatableEmployeesWhere(
+  viewer: Viewer,
+  where: Prisma.EmployeeWhereInput = {},
+): Prisma.EmployeeWhereInput {
+  return {
+    AND: [{ id: { not: viewer.id } }, { OR: [{ managerId: viewer.id }, { validatorOverrideId: viewer.id }] }, where],
+  };
+}
+
+/**
  * The viewer's own documents whose owner has a validator (live rule, mirrors hasValidator): the
  * ones they send for validation. Used inside the workflow write, like validatableDocumentsWhere.
  */

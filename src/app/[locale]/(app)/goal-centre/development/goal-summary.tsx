@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { CheckIcon } from "@/components/shell/icons";
+import { CheckIcon, TeamIcon } from "@/components/shell/icons";
 import type { Locale } from "@/i18n/config";
 import { displayPeriod, PROGRESS_LABEL_KEY, type DevelopmentGoalItem } from "./goal-format";
 
@@ -59,8 +59,13 @@ const STATE_TONES = {
   ANULOWANY: "bg-line text-ink-soft",
 } as const;
 
-/** Goal state and the N+1 marker, shown on the card and in the window header. */
-export function StateBadges({ goal }: { goal: Pick<DevelopmentGoalItem, "state" | "changedByManager"> }) {
+type BadgeGoal = Pick<DevelopmentGoalItem, "state" | "changedByManager"> & {
+  /** v2-15: a performance goal assigned as a team goal (development goals never are). */
+  isTeamGoal?: boolean;
+};
+
+/** Goal state, the N+1 marker and (v2-15) the team goal marker, on the card and in the window header. */
+export function StateBadges({ goal }: { goal: BadgeGoal }) {
   const tGlossary = useTranslations("glossary");
   return (
     <span className="mt-2 flex flex-wrap gap-2">
@@ -73,6 +78,13 @@ export function StateBadges({ goal }: { goal: Pick<DevelopmentGoalItem, "state" 
       {goal.changedByManager && (
         <span className="inline-flex items-center rounded-full bg-notice-surface px-2.5 py-1 text-xs font-semibold text-notice">
           {tGlossary("changedByManager")}
+        </span>
+      )}
+      {/* M5: the team icon, always with its label (the icon alone is decorative). */}
+      {goal.isTeamGoal && (
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 px-2.5 py-1 text-xs font-semibold text-accent">
+          <TeamIcon className="size-3.5" />
+          {tGlossary("teamGoal")}
         </span>
       )}
     </span>

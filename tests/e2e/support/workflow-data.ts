@@ -99,7 +99,7 @@ async function connect(): Promise<Client> {
   }
 }
 
-async function withClient<T>(work: (client: Client) => Promise<T>): Promise<T> {
+export async function withClient<T>(work: (client: Client) => Promise<T>): Promise<T> {
   if (!shared) {
     const opening = connect();
     shared = opening;
@@ -119,7 +119,7 @@ export async function closeTestData(): Promise<void> {
   await client?.end();
 }
 
-async function inTransaction<T>(work: (client: Client) => Promise<T>): Promise<T> {
+export async function inTransaction<T>(work: (client: Client) => Promise<T>): Promise<T> {
   return withClient(async (client) => {
     await client.query("BEGIN");
     try {
@@ -135,7 +135,7 @@ async function inTransaction<T>(work: (client: Client) => Promise<T>): Promise<T
 }
 
 /** Every id must be a synthetic seed person, before anything is written for or by them. */
-async function assertSyntheticPeople(client: Client, ids: readonly number[]): Promise<void> {
+export async function assertSyntheticPeople(client: Client, ids: readonly number[]): Promise<void> {
   const unique = [...new Set(ids)];
   const result = await client.query<{ n: number }>(
     `SELECT count(*)::int AS n FROM employee WHERE id = ANY($1::int[]) AND amei ~ $2 AND email LIKE $3`,

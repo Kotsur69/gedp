@@ -102,7 +102,8 @@
     "developmentArea": "Development area",
     "developmentAreas": {
       "CURRENT_ROLE": "Current role"
-    }
+    },
+    "teamGoal": "Team goal"
   },
   "header": {
     "cycleYear": "Cycle year",
@@ -374,7 +375,8 @@
       "INVALID_INPUT": "Correct the highlighted fields.",
       "FORBIDDEN": "You are not allowed to do this.",
       "FAILED": "Saving failed. Please try again."
-    }
+    },
+    "teamGoalNotice": "The team goal from your manager raised the total weight to {total}%. Lower the weights by {excess} points (the team goal's weight too, if you like) so they add up to {required}%, then send the plan for validation."
   },
   "goalChanges": {
     "badge": {
@@ -1675,6 +1677,40 @@
       "statusLine": "Status: {status}",
       "linkLine": "Open in GEDP: {link}",
       "footer": "This message was sent automatically by {appName}. Please do not reply to it."
+    },
+    "teamGoal": {
+      "subject": "GEDP {year}: new team goal from {managerName}",
+      "body": "{managerName} has assigned you a team goal for GEDP {year}. You will find it in the Goal Centre, marked with the team icon.",
+      "sentBackLine": "Your goals have come back to you so the new goal can be included. Send them for validation again once they are ready.",
+      "weightLine": "The weights in your plan now add up to {total}%. Change them so they add up to {required}% before you send the plan for validation."
+    }
+  },
+  "teamGoal": {
+    "newTeamGoal": "New team goal",
+    "intro": "The same goal with the same weight goes to every ticked person as their own copy. Each copy can be changed on its own later.",
+    "assignTo": "Assign to",
+    "assignToHint": "People whose goals you validate.",
+    "selectAll": "Select all",
+    "meToo": "Me too – add the goal to my plan",
+    "selectedCount": "Selected: {count}",
+    "sendsBack": "plan goes back to the employee",
+    "noRecipient": "Tick at least one person.",
+    "save": "Assign goal",
+    "saving": "Assigning…",
+    "assigned": "Team goal assigned. People: {count}.",
+    "refusedTitle": "The goal cannot be assigned to these people. Untick them and save again:",
+    "you": "You",
+    "refusal": {
+      "INACTIVE": "account inactive",
+      "NOT_EDITABLE": "your plan is with your validator or approved",
+      "GOALS_MAX_REACHED": "the plan already holds the maximum number of goals",
+      "TOO_MANY_GOALS": "the document already holds too many goals"
+    },
+    "errors": {
+      "CYCLE_NOT_OPEN": "The cycle is not open – the goal cannot be assigned.",
+      "INVALID_INPUT": "Correct the highlighted fields.",
+      "FORBIDDEN": "You can assign a team goal only to people whose goals you validate.",
+      "FAILED": "Saving failed. Please try again."
     }
   }
 }

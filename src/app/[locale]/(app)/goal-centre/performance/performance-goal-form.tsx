@@ -102,7 +102,8 @@ type FieldsProps = {
   /** Errors to show now (touched fields, or all after a refused save). */
   errors: GoalFieldErrors;
   context: PerformanceGoalContext;
-  planWeight: number;
+  /** The plan's weight total with this goal; null hides it (v2-15: a team goal goes to many plans). */
+  planWeight: number | null;
   isPending: boolean;
 };
 
@@ -275,7 +276,7 @@ export function PerformanceGoalFields(props: FieldsProps) {
         </GoalField>
       </div>
 
-      <PlanWeightTotal weight={planWeight} />
+      {planWeight !== null && <PlanWeightTotal weight={planWeight} />}
     </div>
   );
 }

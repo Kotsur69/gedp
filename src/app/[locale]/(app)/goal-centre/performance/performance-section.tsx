@@ -5,6 +5,7 @@ import {
   type PerformanceGoalContext,
   type PerformanceGoalCounters,
 } from "@/domain/performance-goal";
+import { teamGoalWeightExcess } from "@/domain/team-goal";
 import type { PackageDiffView } from "@/server/package-diff";
 import type { CopyableGoals } from "@/server/performance-goal-copy";
 import type { PerformanceGoalsForDocument, PerformanceGoalView } from "@/server/performance-goals";
@@ -32,12 +33,18 @@ type PerformanceSectionProps = {
   isReadOnly: boolean;
   /** v2-13: what N+1 changed against the owner's last sent version; null when nothing is to show. */
   diff: PackageDiffView | null;
+  /** The cycle's required plan weight total (WF-C4), for the v2-15 team goal notice. */
+  requiredWeightSum: number;
 };
 
-export async function PerformanceSection({ part2, context, wasSent, copyable, isReadOnly, diff }: PerformanceSectionProps) {
+export async function PerformanceSection(props: PerformanceSectionProps) {
+  const { part2, context, wasSent, copyable, isReadOnly, diff, requiredWeightSum } = props;
   const t = await getTranslations();
   const counters = part2?.counters ?? performanceGoalCounters([]);
   const isSent = part2 !== null && !isReadOnly && !part2.canChange;
+  // D7 (Łukasz 8.12.2026): a team goal from N+1 took the plan over the required total; only while
+  // the owner can still change the weights (their turn, open cycle).
+  const weightExcess = part2?.canChange ? teamGoalWeightExcess(part2.goals, requiredWeightSum) : null;
 
   // The client part gets only the messages it renders.
   const { performanceGoals, goalChanges, goalControls, goalCentre, glossary, common, workflow } = await getMessages();
@@ -94,6 +101,11 @@ export async function PerformanceSection({ part2, context, wasSent, copyable, is
       {isSent && <Notice>{t("performanceGoals.documentSent")}</Notice>}
       {part2?.canChange && wasSent && <Notice>{t("performanceGoals.sentNotice")}</Notice>}
       {diff && <PackageDiffBanner {...diff} />}
+      {weightExcess && (
+        <Notice>
+          {t("performanceGoals.teamGoalNotice", { ...weightExcess, required: requiredWeightSum })}
+        </Notice>
+      )}
 
       <div className="mt-8">
         <NextIntlClientProvider messages={clientMessages}>
@@ -151,5 +163,6 @@ function toItem(goal: PerformanceGoalView): PerformanceGoalItem {
     weight: goal.weight,
     state: goal.state,
     changedByManager: goal.changedByManager,
+    isTeamGoal: goal.isTeamGoal,
   };
 }

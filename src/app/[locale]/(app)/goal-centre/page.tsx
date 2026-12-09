@@ -71,7 +71,7 @@ async function GoalCentre() {
   // WF-20: the "Moje cele | Mój zespół" switch only for people with a team (same rule as the tab).
   const hasTeam = tabs.includes("myTeam");
   const cycle = selected
-    ? await db().cycle.findUnique({ where: { year: selected.year }, select: { id: true, year: true, status: true } })
+    ? await db().cycle.findUnique({ where: { year: selected.year }, select: { id: true, year: true, status: true, requiredWeightSum: true } })
     : null;
   if (!cycle) {
     return (
@@ -222,6 +222,7 @@ async function GoalCentre() {
         copyable={copyable}
         isReadOnly={isReadOnly}
         diff={diff}
+        requiredWeightSum={cycle.requiredWeightSum}
       />
 
       <DevelopmentSection part3={part3} context={developmentContext} isReadOnly={isReadOnly} />

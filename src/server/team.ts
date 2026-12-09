@@ -9,7 +9,14 @@ import {
   type ClosingGroupGoalType,
   type ClosingProgressBySection,
 } from "@/domain/closing-conditions";
-import { accessSubjectSelect, permissionsFromRow, scopedEmployeesWhere, type Viewer } from "@/server/permissions";
+import { TEAM_GOAL_MAX_RECIPIENTS } from "@/domain/team-goal";
+import {
+  accessSubjectSelect,
+  permissionsFromRow,
+  scopedEmployeesWhere,
+  validatableEmployeesWhere,
+  type Viewer,
+} from "@/server/permissions";
 
 // "Mój zespół" list (WF-20..22, plan section 6). Who appears is decided by the permission module:
 // every query ANDs scopedEmployeesWhere(viewer) with the team filter, and canValidate per row comes
@@ -289,4 +296,47 @@ export async function listTeam(db: TeamReader, viewer: Viewer, cycleId: number, 
   });
 
   return { members: members.toSorted(compareMembers), maxLevel, level, isTruncated };
+}
+
+// ---------------------------------------------------------------------------
+// v2-15: who a team goal can be assigned to
+// ---------------------------------------------------------------------------
+
+export interface TeamGoalRecipient {
+  employeeId: number;
+  name: string;
+  /** Inactive (or not White Collar) people are listed but cannot be ticked: the server refuses them. */
+  canReceive: boolean;
+  /** Null when the person has not opened the cycle yet (the assignment creates their document). */
+  status: DocumentStatus | null;
+}
+
+/**
+ * The "Assign to" checklist: everyone the viewer validates (permission module), whatever level
+ * filter the list shows - never anyone further down. Surname order, like the team list.
+ */
+export async function listTeamGoalRecipients(
+  db: Pick<PrismaClient, "employee">,
+  viewer: Viewer,
+  cycleId: number,
+): Promise<TeamGoalRecipient[]> {
+  const rows = await db.employee.findMany({
+    where: validatableEmployeesWhere(viewer),
+    orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
+    take: TEAM_GOAL_MAX_RECIPIENTS,
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      isActive: true,
+      isWhiteCollar: true,
+      documents: { where: { cycleId }, select: { status: true }, take: 1 },
+    },
+  });
+  return rows.map((row) => ({
+    employeeId: row.id,
+    name: `${row.firstName} ${row.lastName}`,
+    canReceive: row.isActive && row.isWhiteCollar,
+    status: row.documents[0]?.status ?? null,
+  }));
 }

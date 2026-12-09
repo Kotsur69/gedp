@@ -1,17 +1,21 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { getLocale, getTranslations } from "next-intl/server";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { screenMetadata } from "@/components/shell/empty-tab";
 import { ChevronRightIcon } from "@/components/shell/icons";
 import type { Locale } from "@/i18n/config";
+import type { PerformanceGoalContext } from "@/domain/performance-goal";
 import { formatDate } from "@/i18n/format";
 import { requireEmployee } from "@/server/current-employee";
 import { getSelectedCycle } from "@/server/cycles";
 import { db } from "@/server/db";
 import { requireTab } from "@/server/navigation";
-import { listTeam } from "@/server/team";
+import { loadGoalFormContext } from "@/server/performance-goals";
+import { listTeam, listTeamGoalRecipients, type TeamGoalRecipient } from "@/server/team";
 import { listDocumentsToValidate, type DocumentToValidate } from "@/server/workflow";
 import { Panel, ViewSwitch } from "../goal-centre-ui";
+import { NewTeamGoal } from "./team-goal-dialog";
 import { TeamList } from "./team-list";
 
 export function generateMetadata() {
@@ -24,6 +28,7 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
 // anyone else gets 404. The validation inbox (WF-03) on top, then the team list with status and
 // completion. Who is listed and who may be validated comes from the permission module on the
 // server (src/server/team.ts); `?level=` is parsed there against the viewer's own depth.
+// v2-15: "Nowy cel zespołowy" for anyone who validates someone, while the cycle is open.
 export default function TeamPage({ searchParams }: Props) {
   return (
     <Suspense fallback={null}>
@@ -42,11 +47,14 @@ async function GuardedTeam({ searchParams }: Props) {
     searchParams,
   ]);
   const cycle = selected
-    ? await db().cycle.findUnique({ where: { year: selected.year }, select: { id: true } })
+    ? await db().cycle.findUnique({ where: { year: selected.year }, select: { id: true, year: true, status: true } })
     : null;
-  const [inbox, team] = await Promise.all([
+  const openCycle = cycle?.status === "OTWARTY" ? cycle : null;
+  const [inbox, team, recipients, goalContext] = await Promise.all([
     cycle ? listDocumentsToValidate(db(), viewer, cycle.id) : [],
     cycle ? listTeam(db(), viewer, cycle.id, params.level) : null,
+    openCycle ? listTeamGoalRecipients(db(), viewer, openCycle.id) : [],
+    openCycle ? loadGoalFormContext(db(), openCycle.year) : null,
   ]);
   const displayLocale = locale as Locale;
 
@@ -79,6 +87,11 @@ async function GuardedTeam({ searchParams }: Props) {
           <ChevronRightIcon className="size-4" />
         </Link>
         {!cycle && <p className="mt-4 text-ink-soft">{t("goalCentre.noCycle")}</p>}
+        {openCycle && goalContext && recipients.length > 0 && (
+          <div className="mt-6 border-t border-line pt-5">
+            <TeamGoalEntry cycleId={openCycle.id} viewerId={viewer.id} context={goalContext} recipients={recipients} />
+          </div>
+        )}
       </Panel>
 
       {cycle && <ValidationInbox inbox={inbox} locale={displayLocale} />}
@@ -136,5 +149,23 @@ async function ValidationInbox({ inbox, locale }: { inbox: readonly DocumentToVa
         </ul>
       )}
     </Panel>
+  );
+}
+
+type TeamGoalEntryProps = {
+  cycleId: number;
+  viewerId: number;
+  context: PerformanceGoalContext;
+  recipients: TeamGoalRecipient[];
+};
+
+/** v2-15: the "Nowy cel zespołowy" button and drawer. */
+async function TeamGoalEntry({ cycleId, viewerId, context, recipients }: TeamGoalEntryProps) {
+  // The client part gets only the messages it renders.
+  const { performanceGoals, goalControls, goalCentre, glossary, common, teamGoal, team } = await getMessages();
+  return (
+    <NextIntlClientProvider messages={{ performanceGoals, goalControls, goalCentre, glossary, common, teamGoal, team }}>
+      <NewTeamGoal cycleId={cycleId} viewerId={viewerId} context={context} recipients={recipients} />
+    </NextIntlClientProvider>
   );
 }

@@ -40,6 +40,8 @@ export interface PerformanceGoalView {
   weight: number | null;
   state: PerformanceGoalState;
   changedByManager: boolean;
+  /** v2-15 (D7): assigned as a team goal ("Nowy cel zespołowy"); the card shows the cascade icon. */
+  isTeamGoal: boolean;
 }
 
 export const goalSelect = {
@@ -56,6 +58,7 @@ export const goalSelect = {
   weight: true,
   state: true,
   changedByManager: true,
+  cascadeGroupId: true,
   targetType: { select: { code: true } },
 } satisfies Prisma.PerformanceGoalSelect;
 
@@ -77,6 +80,7 @@ export function toView(row: GoalRow): PerformanceGoalView {
     weight: row.weight,
     state: row.state,
     changedByManager: row.changedByManager,
+    isTeamGoal: row.cascadeGroupId !== null,
   };
 }
 
@@ -130,7 +134,11 @@ export interface PerformanceGoalsForDocument {
 }
 
 /** A goal of an APPROVED revision, shown to the owner under D5 with its live progress. */
-function snapshotGoalView(documentId: number, goal: PackageGoalSnapshot, liveProgress: GoalProgress | undefined): PerformanceGoalView {
+function snapshotGoalView(
+  documentId: number,
+  goal: PackageGoalSnapshot,
+  live: Pick<PerformanceGoalView, "progress" | "isTeamGoal"> | undefined,
+): PerformanceGoalView {
   return {
     id: goal.id,
     documentId,
@@ -140,13 +148,15 @@ function snapshotGoalView(documentId: number, goal: PackageGoalSnapshot, livePro
     startDate: goal.startDate,
     dueDate: goal.dueDate,
     // The owner keeps moving progress on the live rows (goal-progress.ts): show that, not the old value.
-    progress: liveProgress ?? progressFromPercent(goal.progress),
+    progress: live?.progress ?? progressFromPercent(goal.progress),
     targetTypeId: goal.targetTypeId,
     targetTypeCode: goal.targetTypeCode,
     target: goal.target,
     weight: goal.weight,
     state: goal.state,
     changedByManager: goal.changedByManager,
+    // Set once when the goal is created and never changed, so the live row answers for any version.
+    isTeamGoal: live?.isTeamGoal ?? false,
   };
 }
 
@@ -157,8 +167,8 @@ async function ownerVersionGoals(
   live: readonly PerformanceGoalView[],
 ): Promise<PerformanceGoalView[]> {
   const version = await requireOwnerVersion(db, documentId);
-  const liveProgress = new Map(live.map((goal) => [goal.id, goal.progress]));
-  return version.performanceGoals.map((goal) => snapshotGoalView(documentId, goal, liveProgress.get(goal.id)));
+  const liveById = new Map(live.map((goal) => [goal.id, goal]));
+  return version.performanceGoals.map((goal) => snapshotGoalView(documentId, goal, liveById.get(goal.id)));
 }
 
 /** Performance goals of a document the viewer may see (NotFoundError otherwise). */

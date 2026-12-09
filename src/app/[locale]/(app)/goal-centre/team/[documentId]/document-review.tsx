@@ -4,6 +4,7 @@ import type { DevelopmentGoalContext } from "@/domain/development-goal";
 import type { ChangedGoal } from "@/domain/document-revision";
 import type { TargetTypeOption } from "@/domain/performance-goal";
 import type { Locale } from "@/i18n/config";
+import { TeamIcon } from "@/components/shell/icons";
 import { formatDate } from "@/i18n/format";
 import type { DevelopmentGoalView } from "@/server/development-goals";
 import type { GroupGoalView } from "@/server/group-goals";
@@ -50,6 +51,16 @@ const MANAGER_TONE = "border-brand-orange/60 bg-notice-surface text-notice";
 
 function ManagerChangeChip({ text }: { text: string }) {
   return <span className={`rounded-lg border px-2 py-0.5 text-xs font-semibold ${MANAGER_TONE}`}>{text}</span>;
+}
+
+/** v2-15: a goal assigned as a team goal - the M5 team icon, always with its label. */
+function TeamGoalChip({ text }: { text: string }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-lg border border-accent/40 px-2 py-0.5 text-xs font-semibold text-accent">
+      <TeamIcon className="size-3.5" />
+      {text}
+    </span>
+  );
 }
 
 /** State, the WF-04 marker and, in validation, the edit pencil - top right of a goal row. */
@@ -170,6 +181,7 @@ export async function PerformanceGoalsReview({ goals, totalWeight, changedCount,
                     {change && <GoalChangeBadge kind={change.kind} />}
                     <StateChip isMuted={goal.state !== "W_PLANIE"} text={t(`glossary.goalState.${goal.state}`)} />
                     {goal.changedByManager && <ManagerChangeChip text={t("glossary.changedByManager")} />}
+                    {goal.isTeamGoal && <TeamGoalChip text={t("glossary.teamGoal")} />}
                     {canEdit && goal.state !== "ANULOWANY" && <EditGoalButton goalId={goal.id} title={goal.title} />}
                   </RowBadges>
                 </div>

@@ -301,8 +301,12 @@ model PerformanceGoal {
   weight           Int?
   state            GoalState @default(SZKIC)
   changedByManager Boolean   @default(false) @map("changed_by_manager")
-  // Reserved for goal cascading (out of scope for 1.0).
+  // v2-15 (D7) team goal: the copy's source is N+1's own goal, when N+1 ticked themselves ("Me too").
+  // SetNull if that goal is deleted; the copies stay team goals through cascade_group_id.
   cascadedFromId   Int?      @map("cascaded_from_id")
+  // v2-15: one id per "New team goal" save, on every copy and on N+1's own goal. Set = team goal
+  // (the cascade icon). Without "Me too" there is no source row, so the group carries the link.
+  cascadeGroupId   String?   @map("cascade_group_id") @db.Uuid
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 

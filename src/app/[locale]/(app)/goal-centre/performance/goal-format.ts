@@ -14,6 +14,8 @@ export type PerformanceGoalItem = PerformanceGoalData & {
   id: number;
   state: PerformanceGoalState;
   changedByManager: boolean;
+  /** v2-15: assigned as a team goal (the cascade icon). */
+  isTeamGoal: boolean;
   targetTypeCode: string | null;
 };
 

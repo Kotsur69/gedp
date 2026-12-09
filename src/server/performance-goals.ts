@@ -158,7 +158,8 @@ function parseEnvelope<T extends z.ZodType>(schema: T, input: unknown): z.output
   return parsed.data;
 }
 
-function parseGoal(mode: GoalSaveMode, goal: unknown, context?: PerformanceGoalContext): PerformanceGoalData {
+/** The shared schema as a PerformanceGoalError with field issues (also v2-15 team goals, team-goals.ts). */
+export function parseGoal(mode: GoalSaveMode, goal: unknown, context?: PerformanceGoalContext): PerformanceGoalData {
   const parsed = performanceGoalSchema(mode, context).safeParse(goal);
   if (parsed.success) return parsed.data;
   const issues = goalIssues(parsed.error);
@@ -185,7 +186,7 @@ const stateFor = (mode: GoalSaveMode): PerformanceGoalState => (mode === "PLAN" 
 // Writing
 // ---------------------------------------------------------------------------
 
-type Tx = Prisma.TransactionClient;
+export type Tx = Prisma.TransactionClient;
 export type PerformanceGoalWriter = Pick<PrismaClient, "$transaction">;
 
 /** Lock + owner check (goal-document.ts), then an open cycle and the package with the owner. */
@@ -251,7 +252,7 @@ async function lockEditableGoal(tx: Tx, viewer: Viewer, goalId: number): Promise
  * even if HR has deactivated them: a goal keeps its type, and a goal without one can always fall
  * back to the default. A type id from another cycle is never offered, so it fails validation.
  */
-async function loadTargetTypes(tx: Tx, cycleId: number, keepTypeId: number | null): Promise<TargetTypeOption[]> {
+export async function loadTargetTypes(tx: Tx, cycleId: number, keepTypeId: number | null): Promise<TargetTypeOption[]> {
   const kept: Prisma.TargetTypeWhereInput[] = [{ isActive: true }, { code: DEFAULT_TARGET_TYPE_CODE }];
   if (keepTypeId !== null) kept.push({ id: keepTypeId });
   return tx.targetType.findMany({
@@ -265,7 +266,7 @@ async function loadTargetTypes(tx: Tx, cycleId: number, keepTypeId: number | nul
  * The schema context inside a write: the locked cycle's year and limits, the cycle's target types.
  * `before`: the stored goal; one already in the plan keeps its weight without a new minimum check.
  */
-function writeContext(
+export function writeContext(
   document: { cycleYear: number; limits: CycleGoalLimits },
   targetTypes: readonly TargetTypeOption[],
   before?: Pick<PerformanceGoalView, "state" | "weight">,
@@ -326,14 +327,14 @@ async function resolveSaveMode(
 /** Payload errors only (no cycle, no target types): AUTO is checked as leniently as a draft. */
 const precheckMode = (request: GoalSaveRequest): GoalSaveMode => (request === "AUTO" ? "DRAFT" : request);
 
-function parseWithTypes(mode: GoalSaveMode, goal: unknown, context: PerformanceGoalContext): PerformanceGoalData {
+export function parseWithTypes(mode: GoalSaveMode, goal: unknown, context: PerformanceGoalContext): PerformanceGoalData {
   const data = parseGoal(mode, goal, context);
   // The schema falls back to "Tekst"; no type here means the target_type seed is missing.
   if (data.targetTypeId === null) throw new PerformanceGoalError("DEFAULT_TARGET_TYPE_MISSING");
   return data;
 }
 
-function goalColumns(data: PerformanceGoalData, mode: GoalSaveMode, previousPercent?: number) {
+export function goalColumns(data: PerformanceGoalData, mode: GoalSaveMode, previousPercent?: number) {
   return {
     title: data.title,
     description: data.description,

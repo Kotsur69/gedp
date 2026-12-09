@@ -268,7 +268,7 @@ const runDetached: ScheduleTask = (task) => {
 };
 
 /** Sends the mail rows a committed status change queued, after the response (never throws). */
-function scheduleFlush(db: OutboxDb, notificationIds: readonly bigint[], options: TransitionOptions): void {
+export function scheduleFlush(db: OutboxDb, notificationIds: readonly bigint[], options: TransitionOptions): void {
   if (notificationIds.length === 0) return;
   (options.schedule ?? runDetached)(() => flushNotifications(db, notificationIds, options.dispatch));
 }
@@ -327,55 +327,15 @@ async function commitTransition(db: WorkflowWriter, viewer: Viewer, input: unkno
     }
 
     const isValidatorAction = transition.actor === "VALIDATOR";
-    // Every status change hands the package on, so nothing of N+1 is pending afterwards: SEND_TO_EMPLOYEE
-    // and RETURN carry the changes to the owner, APPROVE needs none, the owner's statuses have none.
-    const updated = await tx.gedpDocument.updateMany({
-      where: {
-        AND: [
-          { id: documentId, status: transition.from },
-          pendingWhere(transition.pendingChanges),
-          actorWhere(transition, viewer),
-        ],
-      },
-      data: {
-        status: transition.to,
-        pendingManagerChanges: false,
-        ...(isValidatorAction ? { validatorId: viewer.id } : {}),
-      },
+    const { entry, snapshot } = await recordTransition(tx, viewer, {
+      documentId,
+      transition,
+      comment,
+      hadPendingChanges: locked.hasPendingChanges,
     });
-    // Kept so a lost update can never pass silently: with the document and its owner's row locked,
-    // the status and the structure cannot change between the permission read and this write.
-    if (updated.count !== 1) {
-      throw new ForbiddenError(isValidatorAction ? "validate" : "edit", `document ${documentId}`);
-    }
-
-    const entry = await tx.documentStatusHistory.create({
-      data: { documentId, fromStatus: transition.from, toStatus: transition.to, authorId: viewer.id, comment },
-      select: { id: true, createdAt: true },
-    });
-    const snapshot = await buildPackageSnapshot(tx, documentId);
-    const revision = await writeRevision(
-      tx,
-      { documentId, kind: REVISION_KIND_OF_ACTION[action], authorId: viewer.id },
-      snapshot,
-    );
     // N4 / N3: SEND_TO_EMPLOYEE and a RETURN with pending changes hand N+1's changes to the owner.
     const changes =
       isValidatorAction && locked.hasPendingChanges ? await summarizeChangesForOwner(tx, documentId, snapshot) : null;
-    await writeAudit(tx, {
-      actorId: viewer.id,
-      entity: "gedp_document",
-      entityId: documentId,
-      action: `STATUS_${action}`,
-      before: { status: transition.from, pendingManagerChanges: locked.hasPendingChanges },
-      after: {
-        status: transition.to,
-        comment,
-        historyId: entry.id,
-        revisionVersion: revision.version,
-        pendingManagerChanges: false,
-      },
-    });
     const result: TransitionResult = {
       documentId,
       from: transition.from,
@@ -403,6 +363,105 @@ async function commitTransition(db: WorkflowWriter, viewer: Viewer, input: unkno
         );
     return { result, notificationIds };
   });
+}
+
+interface RecordedTransition {
+  documentId: number;
+  transition: Transition;
+  comment: string | null;
+  /** The pending N+1 mark as the lock read it (audit `before`). */
+  hadPendingChanges: boolean;
+  /** Extra audit fields (v2-15: which team goal triggered the change). */
+  auditContext?: Record<string, unknown>;
+}
+
+/**
+ * The writes of a status change, once the caller has locked the document and checked every rule:
+ * the status update (which re-asserts the "from" status, the pending mark and the actor in its WHERE
+ * and clears the mark), the history row, the package revision and the audit row.
+ */
+async function recordTransition(tx: Tx, viewer: Viewer, input: RecordedTransition) {
+  const { documentId, transition, comment, hadPendingChanges } = input;
+  const isValidatorAction = transition.actor === "VALIDATOR";
+  // Every status change hands the package on, so nothing of N+1 is pending afterwards: SEND_TO_EMPLOYEE
+  // and RETURN carry the changes to the owner, APPROVE needs none, the owner's statuses have none.
+  const updated = await tx.gedpDocument.updateMany({
+    where: {
+      AND: [
+        { id: documentId, status: transition.from },
+        pendingWhere(transition.pendingChanges),
+        actorWhere(transition, viewer),
+      ],
+    },
+    data: {
+      status: transition.to,
+      pendingManagerChanges: false,
+      ...(isValidatorAction ? { validatorId: viewer.id } : {}),
+    },
+  });
+  // Kept so a lost update can never pass silently: with the document and its owner's row locked,
+  // the status and the structure cannot change between the permission read and this write.
+  if (updated.count !== 1) {
+    throw new ForbiddenError(isValidatorAction ? "validate" : "edit", `document ${documentId}`);
+  }
+
+  const entry = await tx.documentStatusHistory.create({
+    data: { documentId, fromStatus: transition.from, toStatus: transition.to, authorId: viewer.id, comment },
+    select: { id: true, createdAt: true },
+  });
+  const snapshot = await buildPackageSnapshot(tx, documentId);
+  const revision = await writeRevision(
+    tx,
+    { documentId, kind: REVISION_KIND_OF_ACTION[transition.action], authorId: viewer.id },
+    snapshot,
+  );
+  await writeAudit(tx, {
+    actorId: viewer.id,
+    entity: "gedp_document",
+    entityId: documentId,
+    action: `STATUS_${transition.action}`,
+    before: { status: transition.from, pendingManagerChanges: hadPendingChanges },
+    after: {
+      status: transition.to,
+      comment,
+      historyId: entry.id,
+      revisionVersion: revision.version,
+      pendingManagerChanges: false,
+      ...input.auditContext,
+    },
+  });
+  return { entry, snapshot };
+}
+
+/**
+ * v2-15 (D7): a team goal N+1 added to a package in DO_WALIDACJI or ZATWIERDZONY goes back to the
+ * owner at once - the same SEND_TO_EMPLOYEE writes as "Wyślij zmiany do pracownika", inside the
+ * caller's transaction. The caller holds the document lock (FOR UPDATE, cycle and owner FOR SHARE),
+ * has checked the validate permission and the open cycle, and has marked the change pending
+ * (beginPendingChanges); the update's WHERE re-asserts all of it. Queues no mail: the team goal's
+ * own N5 mail tells the owner (one mail per person, plan v2 section 3).
+ */
+export async function handBackChangesToEmployee(
+  tx: Tx,
+  viewer: Viewer,
+  input: {
+    documentId: number;
+    from: DocumentStatus;
+    /** The pending mark as the caller's lock read it, before its own change (audit `before`). */
+    hadPendingChanges: boolean;
+    auditContext: Record<string, unknown>;
+  },
+): Promise<{ historyId: number }> {
+  const transition = findTransition("SEND_TO_EMPLOYEE", input.from);
+  if (!transition) throw new WorkflowError("ILLEGAL_TRANSITION");
+  const { entry } = await recordTransition(tx, viewer, {
+    documentId: input.documentId,
+    transition,
+    comment: null,
+    hadPendingChanges: input.hadPendingChanges,
+    auditContext: input.auditContext,
+  });
+  return { historyId: entry.id };
 }
 
 // ---------------------------------------------------------------------------

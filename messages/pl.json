@@ -102,7 +102,8 @@
     "developmentArea": "Obszar rozwoju",
     "developmentAreas": {
       "CURRENT_ROLE": "Obecna rola"
-    }
+    },
+    "teamGoal": "Cel zespołowy"
   },
   "header": {
     "cycleYear": "Rok cyklu",
@@ -374,7 +375,8 @@
       "INVALID_INPUT": "Popraw zaznaczone pola.",
       "FORBIDDEN": "Nie masz uprawnień do tej operacji.",
       "FAILED": "Nie udało się zapisać. Spróbuj ponownie."
-    }
+    },
+    "teamGoalNotice": "Cel zespołowy od przełożonego podniósł sumę wag do {total}%. Zmniejsz wagi o {excess} pkt proc. (możesz zmienić także wagę celu zespołowego), aby suma wynosiła {required}%, i wyślij plan do walidacji."
   },
   "goalChanges": {
     "badge": {
@@ -1675,6 +1677,40 @@
       "statusLine": "Status: {status}",
       "linkLine": "Otwórz w GEDP: {link}",
       "footer": "Ta wiadomość została wysłana automatycznie przez {appName}. Prosimy na nią nie odpowiadać."
+    },
+    "teamGoal": {
+      "subject": "GEDP {year}: nowy cel zespołowy od {managerName}",
+      "body": "{managerName} przypisuje Ci cel zespołowy na GEDP {year}. Znajdziesz go w Centrum celów, oznaczony ikoną zespołu.",
+      "sentBackLine": "Twoje cele wróciły do Ciebie, aby uwzględnić nowy cel. Po zmianach wyślij je ponownie do walidacji.",
+      "weightLine": "Suma wag w Twoim planie wynosi teraz {total}%. Zmień wagi tak, aby wynosiła {required}%, zanim wyślesz plan do walidacji."
+    }
+  },
+  "teamGoal": {
+    "newTeamGoal": "Nowy cel zespołowy",
+    "intro": "Ten sam cel z tą samą wagą trafi do każdej zaznaczonej osoby jako jej własna kopia. Później każdą kopię można zmieniać osobno.",
+    "assignTo": "Przypisz do",
+    "assignToHint": "Osoby, których cele walidujesz.",
+    "selectAll": "Zaznacz wszystkich",
+    "meToo": "Ja też – dodaj cel do mojego planu",
+    "selectedCount": "Zaznaczono: {count}",
+    "sendsBack": "plan wróci do pracownika",
+    "noRecipient": "Zaznacz co najmniej jedną osobę.",
+    "save": "Przypisz cel",
+    "saving": "Przypisywanie…",
+    "assigned": "Cel zespołowy przypisany. Liczba osób: {count}.",
+    "refusedTitle": "Tym osobom nie można przypisać celu. Odznacz je i zapisz ponownie:",
+    "you": "Ty",
+    "refusal": {
+      "INACTIVE": "konto nieaktywne",
+      "NOT_EDITABLE": "Twój plan jest u walidatora albo zatwierdzony",
+      "GOALS_MAX_REACHED": "plan ma już maksymalną liczbę celów",
+      "TOO_MANY_GOALS": "dokument ma już zbyt wiele celów"
+    },
+    "errors": {
+      "CYCLE_NOT_OPEN": "Cykl nie jest otwarty – celu nie można przypisać.",
+      "INVALID_INPUT": "Popraw zaznaczone pola.",
+      "FORBIDDEN": "Cel zespołowy możesz przypisać tylko osobom, których cele walidujesz.",
+      "FAILED": "Nie udało się zapisać. Spróbuj ponownie."
     }
   }
 }

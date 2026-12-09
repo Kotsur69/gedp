@@ -76,6 +76,18 @@ export function CheckIcon({ className = "size-4" }: IconProps) {
   );
 }
 
+/** v2-15 team goal (M5 "Goal for me and my team"): two people. */
+export function TeamIcon({ className = "size-4" }: IconProps) {
+  return (
+    <svg {...BASE} className={className}>
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </svg>
+  );
+}
+
 export function PencilIcon({ className = "size-4" }: IconProps) {
   return (
     <svg {...BASE} className={className}>

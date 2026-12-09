@@ -112,7 +112,8 @@ const MAX_NAME_LENGTH = 80;
 // Control characters (CR/LF included: header injection) and bidi overrides (a misleading subject).
 const UNSAFE_NAME_CHARS = /[\p{Cc}‎‏‪-‮⁦-⁩]+/gu;
 
-function displayName(name: string): string {
+/** A person's name as it goes into a subject or body: no control or bidi characters, at most 80 chars. */
+export function displayName(name: string): string {
   return name.replace(UNSAFE_NAME_CHARS, " ").replace(/\s+/g, " ").trim().slice(0, MAX_NAME_LENGTH);
 }
 
