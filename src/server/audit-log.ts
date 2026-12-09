@@ -28,7 +28,7 @@ export const DATA_EXPORT_ENTITY = "data_export";
 /** The GDPR export of one person (export/employee-data.ts): entityId is that person's id. */
 export const EMPLOYEE_EXPORT_ACTION = "EXPORT_EMPLOYEE";
 /** Rows whose before / after snapshot carries `documentId`. */
-export const DOCUMENT_CHILD_ENTITIES = ["performance_goal", "development_goal", "group_goal_ack"] as const;
+export const DOCUMENT_CHILD_ENTITIES = ["performance_goal", "development_goal", "group_goal_ack", "rating"] as const;
 
 /** URL values are cut to this before validation: an over-long value then FAILS validation and is reported. */
 const MAX_RAW_INPUT = 250;

@@ -7,11 +7,14 @@ import { formatDate } from "@/i18n/format";
 import type { ClosingProgress } from "@/domain/closing-conditions";
 import { DIRECT_LEVEL, TEAM_LIMIT, type TeamMember, type TeamView } from "@/server/team";
 import { Notice } from "../goal-centre-ui";
+import { RatingBadge } from "./rating-badge";
+import { RatingDialog } from "./rating-dialog";
 
 // WF-21 team list: one row per report with document status, completion (closing conditions met /
 // total, as two counters: Group goals and Goals) and last update; N+2 and above get a level
 // filter. Server-rendered: the filter is plain links (?level=), so every state has its own URL and
-// works without JavaScript.
+// works without JavaScript. v2-19: a "W3 / P4" badge under the status once N+1 has rated, and
+// "Oceń" / "Zmień ocenę" for the people the viewer validates while the cycle is open.
 
 const TEAM_PATH = "/goal-centre/team";
 // Name | status | completion | last update | action, from lg up; stacked below.
@@ -120,7 +123,7 @@ function CompletionMeter({ member, t }: { member: TeamMember; t: Translate }) {
   );
 }
 
-function RowAction({ member, t }: { member: TeamMember; t: Translate }) {
+function RowAction({ member, canRate, t }: { member: TeamMember; canRate: boolean; t: Translate }) {
   if (!member.document) {
     return <span className="text-sm text-ink-soft">{t("team.noDocument")}</span>;
   }
@@ -141,6 +144,9 @@ function RowAction({ member, t }: { member: TeamMember; t: Translate }) {
         {label}
         <ChevronRightIcon className="size-4 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none" />
       </Link>
+      {canRate && member.canValidate && (
+        <RatingDialog documentId={member.document.id} employeeName={member.name} rating={member.document.rating} />
+      )}
       {/* v2-18: the whole document on one page, for reading and printing. */}
       <Link
         href={`/document/${member.document.id}`}
@@ -153,9 +159,9 @@ function RowAction({ member, t }: { member: TeamMember; t: Translate }) {
   );
 }
 
-type MemberRowProps = { member: TeamMember; view: TeamView; locale: Locale; t: Translate };
+type MemberRowProps = { member: TeamMember; view: TeamView; canRate: boolean; locale: Locale; t: Translate };
 
-function MemberRow({ member, view, locale, t }: MemberRowProps) {
+function MemberRow({ member, view, canRate, locale, t }: MemberRowProps) {
   const status = member.document?.status ?? "NONE";
   const statusLabel = member.document ? t(`glossary.documentStatus.${member.document.status}`) : t("team.notStarted");
   const subtitle = [member.position, member.department].filter(Boolean).join(" · ");
@@ -174,25 +180,35 @@ function MemberRow({ member, view, locale, t }: MemberRowProps) {
         </p>
         {subtitle && <p className="mt-0.5 text-sm break-words text-ink-soft">{subtitle}</p>}
       </div>
-      <p>
-        <span className="sr-only">{t("team.documentStatus")}: </span>
-        <span className={`inline-block rounded-lg border px-2.5 py-0.5 text-sm font-semibold ${DOCUMENT_STATUS_TONE[status]}`}>
-          {statusLabel}
-        </span>
-      </p>
+      <div className="flex flex-col items-start gap-1.5">
+        <p>
+          <span className="sr-only">{t("team.documentStatus")}: </span>
+          <span className={`inline-block rounded-lg border px-2.5 py-0.5 text-sm font-semibold ${DOCUMENT_STATUS_TONE[status]}`}>
+            {statusLabel}
+          </span>
+        </p>
+        {member.document?.rating && <RatingBadge rating={member.document.rating} />}
+      </div>
       <CompletionMeter member={member} t={t} />
       <p className="text-sm text-ink-soft tabular-nums">
         <span className="sr-only">{t("team.lastUpdate")}: </span>
         {member.document ? formatDate(member.document.lastUpdatedAt, locale) : t("team.neverUpdated")}
       </p>
       <div className="ml-auto lg:ml-0 lg:justify-self-end">
-        <RowAction member={member} t={t} />
+        <RowAction member={member} canRate={canRate} t={t} />
       </div>
     </li>
   );
 }
 
-export async function TeamList({ view, locale }: { view: TeamView; locale: Locale }) {
+type TeamListProps = {
+  view: TeamView;
+  /** v2-19: the cycle is open, so the validator may rate (D12); a closed cycle is read-only. */
+  canRate: boolean;
+  locale: Locale;
+};
+
+export async function TeamList({ view, canRate, locale }: TeamListProps) {
   const t = await getTranslations();
   const hasFilter = view.maxLevel > DIRECT_LEVEL;
   const emptyText = view.level === null ? t("team.empty") : t("team.emptyLevel");
@@ -226,7 +242,7 @@ export async function TeamList({ view, locale }: { view: TeamView; locale: Local
           </div>
           <ul aria-labelledby="team-list-title" className="divide-y divide-line">
             {view.members.map((member) => (
-              <MemberRow key={member.employeeId} member={member} view={view} locale={locale} t={t} />
+              <MemberRow key={member.employeeId} member={member} view={view} canRate={canRate} locale={locale} t={t} />
             ))}
           </ul>
         </div>

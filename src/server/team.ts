@@ -17,6 +17,7 @@ import {
   validatableEmployeesWhere,
   type Viewer,
 } from "@/server/permissions";
+import { ratingSelect, toRatingView, type RatingView } from "@/server/ratings";
 
 // "Mój zespół" list (WF-20..22, plan section 6). Who appears is decided by the permission module:
 // every query ANDs scopedEmployeesWhere(viewer) with the team filter, and canValidate per row comes
@@ -201,6 +202,8 @@ export type TeamReader = Pick<PrismaClient, "employee" | "employeeHierarchy"> & 
 export interface TeamMemberDocument extends DocumentSummary {
   id: number;
   status: DocumentStatus;
+  /** v2-19: N+1's rating (the "W3 / P4" badge; the rating window starts from it); null = not rated. */
+  rating: RatingView | null;
 }
 
 export interface TeamMember {
@@ -265,7 +268,11 @@ export async function listTeam(db: TeamReader, viewer: Viewer, cycleId: number, 
       position: true,
       department: true,
       isActive: true,
-      documents: { where: { cycleId }, select: { id: true, status: true, updatedAt: true }, take: 1 },
+      documents: {
+        where: { cycleId },
+        select: { id: true, status: true, updatedAt: true, rating: { select: ratingSelect } },
+        take: 1,
+      },
     },
   });
   const isTruncated = rows.length > TEAM_LIMIT;
@@ -291,7 +298,15 @@ export async function listTeam(db: TeamReader, viewer: Viewer, cycleId: number, 
       isActive: row.isActive,
       level,
       canValidate: permissionsFromRow(viewer, row).validate,
-      document: document && summary ? { id: document.id, status: document.status, ...summary } : null,
+      document:
+        document && summary
+          ? {
+              id: document.id,
+              status: document.status,
+              ...summary,
+              rating: document.rating ? toRatingView(document.rating) : null,
+            }
+          : null,
     };
   });
 

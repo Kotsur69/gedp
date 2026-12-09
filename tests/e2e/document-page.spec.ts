@@ -49,7 +49,8 @@ async function expectDocument(page: Page, team: Team, doc: PreparedDocument): Pr
 
   const ratings = section(page, "Oceny i informacja zwrotna");
   await ratings.locator("summary").click();
-  await expect(ratings.getByText("Brak oceny", { exact: true }).last()).toBeVisible();
+  // v2-19: nobody has rated this document yet.
+  await expect(ratings.getByText("Jeszcze nie oceniono", { exact: true }).last()).toBeVisible();
 }
 
 test.describe("[v2-18] document page with Print / Save as PDF", () => {

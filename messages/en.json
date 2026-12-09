@@ -656,7 +656,8 @@
     "editGoal": "Change goal: {title}",
     "validatorEditNotice": "As the validator you can add, change and cancel this employee's performance goals and add and change their development goals. Performance goal changes are collected until you click “Send changes to employee” – the employee does not see them before that. Development goals you add or change apply at once, and the employee gets an e-mail about a new one. A changed goal is marked “Changed by N+1”, and its previous and new values are written to the audit log.",
     "validatorEditNoticeDevelopment": "As the validator you can add and change this employee’s development goals – changes apply at once, and the employee gets an e-mail about a new goal. You can change performance goals once the employee sends them for validation. A changed goal is marked “Changed by N+1”, and its previous and new values are written to the audit log.",
-    "viewDocument": "View document"
+    "viewDocument": "View document",
+    "rating": "Rating"
   },
   "document": {
     "title": "Document",
@@ -677,8 +678,6 @@
     "performanceGoals": "Performance goals",
     "developmentPlan": "Development plan",
     "ratings": "Ratings and feedback",
-    "noRating": "No rating yet",
-    "noRatingHint": "The year-end rating and feedback will appear here once they are given.",
     "statusHistory": "Status history",
     "goalCount": "{count, plural, =0 {No goals} one {# goal} other {# goals}}",
     "state": "State",
@@ -1430,7 +1429,8 @@
         "development_area": "Development area",
         "content_block": "Content",
         "data_export": "Data export",
-        "import_batch": "Data import"
+        "import_batch": "Data import",
+        "rating": "Rating"
       },
       "actions": {
         "CREATE": "Created",
@@ -1751,6 +1751,10 @@
         "body": "HR has corrected the GEDP {year} goals of your report {employeeName}. The status of the document has not changed."
       },
       "partLine": "Corrected part: {part}."
+    },
+    "rating": {
+      "subject": "GEDP {year}: your manager has saved your rating",
+      "body": "{managerName} has saved your GEDP {year} rating. You will find the ratings and comments in your document, in the “Ratings and feedback” section."
     }
   },
   "teamGoal": {
@@ -1780,5 +1784,100 @@
       "FORBIDDEN": "You can assign a team goal only to people whose goals you validate.",
       "FAILED": "Saving failed. Please try again."
     }
+  },
+  "rating": {
+    "title": "Performance & potential rating",
+    "intro": "Rate the employee for the current cycle. They see the rating in their document straight away and get an e-mail (without the rating itself).",
+    "rate": "Rate",
+    "change": "Change rating",
+    "performance": {
+      "legend": "Performance rating",
+      "select": "Performance rating",
+      "comment": "Comment on the performance rating"
+    },
+    "potential": {
+      "legend": "Potential rating",
+      "select": "Potential rating",
+      "comment": "Comment on the potential rating"
+    },
+    "choose": "– choose a rating –",
+    "option": "{value} – {label}",
+    "noRating": "No rating",
+    "noRatingHint": "Saved without a rating: both ratings and comments are cleared.",
+    "commentRequired": "(required)",
+    "commentOptional": "(optional)",
+    "commentHint": "{count} / {max} characters",
+    "scaleButton": "Rating scale",
+    "scaleTitle": "Rating scale",
+    "scaleRules": "Ratings 1 and 2 need a comment. A potential rating always needs a comment: an employee classed as HiPo (High Potential) needs an additional explanation.",
+    "save": "Save",
+    "saving": "Saving…",
+    "errors": {
+      "INVALID_INPUT": "The rating could not be read. Refresh the page and try again.",
+      "EMPTY": "Choose at least one rating or switch on “No rating”.",
+      "COMMENT_REQUIRED": "This rating needs a comment.",
+      "COMMENT_WITHOUT_RATING": "A comment without a rating is not saved – choose a rating or remove the comment.",
+      "COMMENT_TOO_LONG": "A comment can have at most {max} characters.",
+      "CYCLE_NOT_OPEN": "The cycle is closed – the rating can no longer change.",
+      "FORBIDDEN": "You cannot change this employee's rating.",
+      "FAILED": "The rating could not be saved. Please try again."
+    },
+    "scales": {
+      "performance": {
+        "1": {
+          "label": "Below expectations",
+          "description": "Results need significant improvement and specific corrective actions whose delivery should be monitored regularly. The employee meets some expectations but consistently falls short of the required level."
+        },
+        "2": {
+          "label": "Somewhat meets expectations",
+          "description": "Results need improvement. The employee meets most expectations of the role, but some areas need to improve."
+        },
+        "3": {
+          "label": "Fully meets expectations",
+          "description": "Very solid results. The employee fully meets the requirements of the role and works at a fully competent level. A 3 means that all expectations were delivered."
+        },
+        "4": {
+          "label": "Exceeds expectations",
+          "description": "A very high contribution to the organisation's goals. The employee meets every requirement of the role and exceeds them in some areas."
+        },
+        "5": {
+          "label": "Significantly exceeds expectations",
+          "description": "An outstanding contribution to the organisation's goals. Results significantly exceed the requirements of the role, and the employee contributes well beyond standard expectations."
+        }
+      },
+      "potential": {
+        "1": {
+          "label": "No development potential",
+          "description": "The employee shows no potential for development, and the current job level is too high for their actual contribution to the organisation. A move to another role should be considered, taking the performance rating into account."
+        },
+        "2": {
+          "label": "Potential fully used",
+          "description": "The employee has reached the maximum level of their potential for now; a promotion or a move to an equivalent role is unlikely. This is a fully acceptable rating for people who do their job well and do not want to change their current or a similar role."
+        },
+        "3": {
+          "label": "Further potential",
+          "description": "The employee can take on another role at an equivalent level in the organisation and/or additional duties and responsibilities."
+        },
+        "4": {
+          "label": "Significant potential",
+          "description": "The employee has the abilities and aspirations to be promoted successfully by one level within the next 3 years. They show the intellectual aptitude and emotional intelligence needed for roles of ever wider scope, responsibility and complexity, and are likely to develop at an accelerated pace."
+        },
+        "5": {
+          "label": "Outstanding potential",
+          "description": "The employee has the abilities and aspirations to be promoted successfully by two levels above their current level of responsibility within the next 5 years. They show the intellectual aptitude and emotional intelligence to move quickly into successive roles of growing scope, responsibility and complexity."
+        }
+      }
+    },
+    "badge": "Perf {performance} / Pot {potential}",
+    "badgeLabel": "Performance rating: {performance}, potential rating: {potential}",
+    "badgeEmpty": "–",
+    "notRatedYet": "Not rated yet",
+    "notRatedYetHint": "The performance and potential rating will appear here once the manager saves it.",
+    "noRatingSaved": "The manager saved this document without a rating.",
+    "scaleNotRated": "Not rated",
+    "noComment": "No comment",
+    "savedBy": "Saved by {name} on {date}",
+    "hrCorrect": "Correct the rating",
+    "hrTitle": "Rating correction"
   }
 }

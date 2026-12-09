@@ -8,6 +8,7 @@ import { Panel } from "../goal-centre/goal-centre-ui";
 import { DevelopmentPlanPart, GroupGoalsPart, PerformanceGoalsPart } from "./document-parts";
 import { DocumentSection, Field, Fields } from "./document-section";
 import { PrintButton } from "./print-button";
+import { RatingPart } from "./rating-part";
 
 // v2-18 document page (M4 minus "Roles & responsibilities", D16): who and which cycle, then one
 // accordion section per part. On screen only the person's section starts open; printing opens all
@@ -47,6 +48,16 @@ export async function DocumentSheetView({ sheet, locale }: { sheet: DocumentShee
   const statusText = t(`glossary.documentStatus.${sheet.status}`);
   const cycleYear = t("glossary.cycleYear", { year: cycle.year });
   const acknowledgedCount = sheet.groupGoals.filter((goal) => goal.acknowledgedAt !== null).length;
+  const { rating } = sheet;
+  const ratingMeta =
+    rating === null
+      ? t("rating.notRatedYet")
+      : rating.noRating
+        ? t("rating.noRating")
+        : t("rating.badge", {
+            performance: rating.performanceRating ?? t("rating.badgeEmpty"),
+            potential: rating.potentialRating ?? t("rating.badgeEmpty"),
+          });
 
   return (
     <div className="document-sheet flex flex-col gap-4">
@@ -128,10 +139,8 @@ export async function DocumentSheetView({ sheet, locale }: { sheet: DocumentShee
         />
       </DocumentSection>
 
-      {/* v2-19 fills this in; until then the section says so instead of being left out. */}
-      <DocumentSection headingId="document-ratings" title={t("document.ratings")} meta={t("document.noRating")} breaksPage>
-        <p className="font-semibold text-ink">{t("document.noRating")}</p>
-        <p className="mt-1 text-sm text-ink-soft">{t("document.noRatingHint")}</p>
+      <DocumentSection headingId="document-ratings" title={t("document.ratings")} meta={ratingMeta} breaksPage>
+        <RatingPart rating={sheet.rating} locale={locale} />
       </DocumentSection>
 
       <DocumentSection headingId="document-status-history" title={t("document.statusHistory")}>

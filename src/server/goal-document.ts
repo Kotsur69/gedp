@@ -48,7 +48,7 @@ export interface LockedGoalDocument {
   wasSent: boolean;
 }
 
-interface LockedDocumentRow extends CycleGoalLimits {
+export interface LockedDocumentRow extends CycleGoalLimits {
   documentStatus: string;
   employeeId: number;
   cycleStatus: string;
@@ -76,8 +76,9 @@ export async function wasDocumentSent(
  * concurrent send, approve, return or cycle close waits for this transaction, and so does an HR edit
  * or structure import of the owner's manager or substitute validator, so the permission read below
  * holds for the write (as in workflow.ts lockDocument, in the same document -> cycle -> employee order).
+ * v2-19: the rating writer (ratings.ts) starts with the same lock.
  */
-async function lockDocumentRow(tx: Tx, documentId: number): Promise<LockedDocumentRow | undefined> {
+export async function lockDocumentRow(tx: Tx, documentId: number): Promise<LockedDocumentRow | undefined> {
   // documentId is a validated int4; $queryRaw binds it as a parameter.
   const [locked] = await tx.$queryRaw<LockedDocumentRow[]>`
     SELECT d.status::text AS "documentStatus", d.employee_id AS "employeeId", c.status::text AS "cycleStatus", c.id AS "cycleId", c.year AS "cycleYear",

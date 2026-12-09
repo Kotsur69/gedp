@@ -17,8 +17,10 @@ import { requireTab } from "@/server/navigation";
 import { loadPackageDiff } from "@/server/package-diff";
 import { loadGoalFormContext, loadPerformanceGoals, type PerformanceGoalView } from "@/server/performance-goals";
 import { isAccessError, requireDocumentPermission } from "@/server/permissions";
+import { loadRating } from "@/server/ratings";
 import { loadDocumentWorkflow } from "@/server/workflow";
 import { Panel } from "../../goal-centre-ui";
+import { RatingPanel } from "../rating-panel";
 import { DevelopmentGoalsReview, GroupGoalsReview, PerformanceGoalsReview } from "./document-review";
 import { DevelopmentGoalEditor, PerformanceGoalEditor } from "./validator-goal-editor";
 
@@ -31,6 +33,7 @@ import { DevelopmentGoalEditor, PerformanceGoalEditor } from "./validator-goal-e
 // them against the employee's version (or, after a re-send, what the employee changed), and sends
 // them with "Wyślij zmiany do pracownika" in the status panel. v2-16 / O1: N+1 adds and changes
 // development goals in every status of an open cycle, applied at once (the employee gets a mail).
+// v2-19: the rating at the bottom; the validator rates or changes it any time the cycle is open.
 
 type Props = { params: Promise<{ documentId: string }> };
 
@@ -72,13 +75,14 @@ async function TeamDocument({ params }: Props) {
       employee: { select: { firstName: true, lastName: true, position: true } },
     },
   });
-  const [workflow, part1, part2, part3, developmentContext, diff] = await Promise.all([
+  const [workflow, part1, part2, part3, developmentContext, diff, ratingPanel] = await Promise.all([
     loadDocumentWorkflow(db(), viewer, documentId, cycle.status),
     loadGroupGoals(db(), viewer, documentId, cycle.status),
     loadPerformanceGoals(db(), viewer, documentId, cycle.status),
     loadDevelopmentGoals(db(), viewer, documentId, cycle.status),
     loadDevelopmentGoalContext(db(), cycle),
     loadPackageDiff(db(), viewer, documentId),
+    loadRating(db(), viewer, documentId),
   ]);
   const canEditPerformance = workflow.canValidatorEditPerformanceGoals;
   const canEditDevelopment = workflow.canValidatorEditDevelopmentGoals;
@@ -171,6 +175,15 @@ async function TeamDocument({ params }: Props) {
           {developmentReview}
         </>
       )}
+
+      <RatingPanel
+        documentId={documentId}
+        employeeName={employeeName}
+        rating={ratingPanel.rating}
+        canEdit={ratingPanel.canRate}
+        editor="validator"
+        locale={displayLocale}
+      />
     </div>
   );
 }

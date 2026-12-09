@@ -656,7 +656,8 @@
     "editGoal": "Zmień cel: {title}",
     "validatorEditNotice": "Jako walidator możesz dodawać, zmieniać i anulować cele wydajnościowe pracownika oraz dodawać i zmieniać jego cele rozwojowe. Zmiany celów wydajnościowych zbierają się, dopóki nie klikniesz „Wyślij zmiany do pracownika” – do tego czasu pracownik ich nie widzi. Dodanie i zmiana celu rozwojowego obowiązują od razu, a pracownik dostaje o nowym celu e-mail. Zmieniony cel dostaje znacznik „Zmieniony przez N+1”, a poprzednia i nowa wartość trafiają do dziennika audytu.",
     "validatorEditNoticeDevelopment": "Jako walidator możesz dodawać i zmieniać cele rozwojowe pracownika – zmiany obowiązują od razu, a o nowym celu pracownik dostaje e-mail. Cele wydajnościowe zmienisz, gdy pracownik wyśle je do walidacji. Zmieniony cel dostaje znacznik „Zmieniony przez N+1”, a poprzednia i nowa wartość trafiają do dziennika audytu.",
-    "viewDocument": "Zobacz dokument"
+    "viewDocument": "Zobacz dokument",
+    "rating": "Ocena"
   },
   "document": {
     "title": "Dokument",
@@ -677,8 +678,6 @@
     "performanceGoals": "Cele wydajnościowe",
     "developmentPlan": "Plan rozwoju",
     "ratings": "Oceny i informacja zwrotna",
-    "noRating": "Brak oceny",
-    "noRatingHint": "Ocena roczna i informacja zwrotna pojawią się tutaj, gdy zostaną wystawione.",
     "statusHistory": "Historia statusów",
     "goalCount": "{count, plural, =0 {Brak celów} one {# cel} few {# cele} many {# celów} other {# celu}}",
     "state": "Stan",
@@ -1430,7 +1429,8 @@
         "development_area": "Obszar rozwoju",
         "content_block": "Treść",
         "data_export": "Eksport danych",
-        "import_batch": "Import danych"
+        "import_batch": "Import danych",
+        "rating": "Ocena"
       },
       "actions": {
         "CREATE": "Utworzenie",
@@ -1751,6 +1751,10 @@
         "body": "Dział HR poprawił cele Twojego pracownika {employeeName} na GEDP {year}. Status dokumentu się nie zmienił."
       },
       "partLine": "Poprawiona część: {part}."
+    },
+    "rating": {
+      "subject": "GEDP {year}: przełożony zapisał Twoją ocenę",
+      "body": "{managerName} zapisał(a) Twoją ocenę GEDP {year}. Oceny i komentarze zobaczysz w swoim dokumencie, w sekcji „Oceny i informacja zwrotna”."
     }
   },
   "teamGoal": {
@@ -1780,5 +1784,100 @@
       "FORBIDDEN": "Cel zespołowy możesz przypisać tylko osobom, których cele walidujesz.",
       "FAILED": "Nie udało się zapisać. Spróbuj ponownie."
     }
+  },
+  "rating": {
+    "title": "Ocena za wyniki i potencjał",
+    "intro": "Wystaw pracownikowi ocenę za bieżący cykl. Pracownik zobaczy ją od razu w swoim dokumencie i dostanie e-mail (bez treści oceny).",
+    "rate": "Oceń",
+    "change": "Zmień ocenę",
+    "performance": {
+      "legend": "Ocena za wyniki",
+      "select": "Ocena za wyniki",
+      "comment": "Komentarz do oceny za wyniki"
+    },
+    "potential": {
+      "legend": "Ocena za potencjał",
+      "select": "Ocena za potencjał",
+      "comment": "Komentarz do oceny za potencjał"
+    },
+    "choose": "– wybierz ocenę –",
+    "option": "{value} – {label}",
+    "noRating": "Brak oceny",
+    "noRatingHint": "Zapis bez oceny: obie oceny i komentarze zostaną wyczyszczone.",
+    "commentRequired": "(wymagany)",
+    "commentOptional": "(opcjonalny)",
+    "commentHint": "{count} / {max} znaków",
+    "scaleButton": "Skala ocen",
+    "scaleTitle": "Skala ocen",
+    "scaleRules": "Oceny 1 i 2 wymagają komentarza. Ocena za potencjał zawsze wymaga komentarza: pracownik klasyfikowany jako HiPo (High Potential) wymaga dodatkowego uzasadnienia.",
+    "save": "Zapisz",
+    "saving": "Zapisywanie…",
+    "errors": {
+      "INVALID_INPUT": "Nie udało się odczytać oceny. Odśwież stronę i spróbuj ponownie.",
+      "EMPTY": "Wybierz co najmniej jedną ocenę albo włącz „Brak oceny”.",
+      "COMMENT_REQUIRED": "Ta ocena wymaga komentarza.",
+      "COMMENT_WITHOUT_RATING": "Komentarz bez oceny nie zostanie zapisany – wybierz ocenę albo usuń komentarz.",
+      "COMMENT_TOO_LONG": "Komentarz może mieć najwyżej {max} znaków.",
+      "CYCLE_NOT_OPEN": "Cykl jest zamknięty – oceny nie można już zmienić.",
+      "FORBIDDEN": "Nie możesz zmienić oceny tego pracownika.",
+      "FAILED": "Nie udało się zapisać oceny. Spróbuj ponownie."
+    },
+    "scales": {
+      "performance": {
+        "1": {
+          "label": "Poniżej oczekiwań",
+          "description": "Wyniki wymagają znaczącej poprawy oraz określenia konkretnych działań naprawczych, których realizacja powinna być regularnie monitorowana. Pracownik spełnia część oczekiwań, jednak systematycznie nie osiąga wymaganego poziomu."
+        },
+        "2": {
+          "label": "Częściowo spełnia oczekiwania",
+          "description": "Wyniki pracy wymagają poprawy. Pracownik spełnia większość oczekiwań związanych z zajmowanym stanowiskiem, jednak w niektórych obszarach konieczna jest poprawa."
+        },
+        "3": {
+          "label": "W pełni spełnia oczekiwania",
+          "description": "Bardzo solidne wyniki pracy. Pracownik w pełni spełnia wymagania związane z zajmowanym stanowiskiem i wykonuje swoje obowiązki na poziomie pełnej kompetencji. Ocena 3 oznacza skuteczną realizację wszystkich oczekiwań."
+        },
+        "4": {
+          "label": "Przekracza oczekiwania",
+          "description": "Bardzo wysoki poziom wkładu w realizację celów organizacji. Pracownik spełnia wszystkie wymagania związane z zajmowanym stanowiskiem, a w niektórych obszarach je przekracza."
+        },
+        "5": {
+          "label": "Znacząco przekracza oczekiwania",
+          "description": "Wybitny wkład w realizację celów organizacji. Wyniki pracy znacząco przekraczają wymagania związane z zajmowanym stanowiskiem, a pracownik wnosi istotny wkład wykraczający poza standardowe oczekiwania."
+        }
+      },
+      "potential": {
+        "1": {
+          "label": "Brak potencjału w zakresie rozwoju",
+          "description": "Pracownik nie wykazuje potencjału do rozwoju, a obecny poziom stanowiska jest zbyt wysoki w stosunku do jego rzeczywistego wkładu w organizacji. Wymaga rozważenia przeniesienia na inne stanowisko, z uwzględnieniem oceny wyników pracy."
+        },
+        "2": {
+          "label": "Potencjał wykorzystany",
+          "description": "Pracownik osiągnął obecnie maksymalny poziom swojego potencjału, a awans lub przeniesienie na równorzędne stanowisko jest mało prawdopodobne. Jest to w pełni akceptowalna ocena dla osób, które dobrze wykonują swoją pracę i nie chcą zmieniać obecnego lub podobnego stanowiska."
+        },
+        "3": {
+          "label": "Potencjał do dalszego rozwoju",
+          "description": "Pracownik posiada zdolność do objęcia innego stanowiska na równorzędnym poziomie w organizacji i/lub przejęcia dodatkowych obowiązków i odpowiedzialności."
+        },
+        "4": {
+          "label": "Istotny potencjał",
+          "description": "Pracownik posiada zdolności i aspiracje umożliwiające skuteczny awans o jeden poziom w ciągu najbliższych 3 lat. Wykazuje predyspozycje intelektualne oraz inteligencję emocjonalną niezbędne do obejmowania stanowisk o coraz szerszym zakresie obowiązków, większej odpowiedzialności i złożoności, a jego rozwój prawdopodobnie będzie przebiegał w przyspieszonym tempie."
+        },
+        "5": {
+          "label": "Wybitny potencjał",
+          "description": "Pracownik posiada zdolności i aspiracje umożliwiające skuteczny awans o dwa poziomy względem obecnego poziomu odpowiedzialności w ciągu najbliższych 5 lat. Wykazuje predyspozycje intelektualne oraz inteligencję emocjonalną pozwalające na szybkie obejmowanie kolejnych stanowisk o rosnącym zakresie obowiązków, odpowiedzialności i złożoności."
+        }
+      }
+    },
+    "badge": "W{performance} / P{potential}",
+    "badgeLabel": "Ocena za wyniki: {performance}, ocena za potencjał: {potential}",
+    "badgeEmpty": "–",
+    "notRatedYet": "Jeszcze nie oceniono",
+    "notRatedYetHint": "Ocena za wyniki i potencjał pojawi się tutaj, gdy przełożony ją zapisze.",
+    "noRatingSaved": "Przełożony zapisał dokument bez oceny.",
+    "scaleNotRated": "Nie oceniono",
+    "noComment": "Bez komentarza",
+    "savedBy": "Zapisano: {name}, {date}",
+    "hrCorrect": "Skoryguj ocenę",
+    "hrTitle": "Korekta oceny"
   }
 }

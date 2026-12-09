@@ -7,6 +7,7 @@ import { loadDevelopmentGoalContext, loadDevelopmentGoals, type DevelopmentGoalV
 import { loadGroupGoals, type GroupGoalView } from "./group-goals";
 import { loadGoalFormContext, loadPerformanceGoals, type PerformanceGoalView } from "./performance-goals";
 import { requireDocumentPermission, type Viewer } from "./permissions";
+import { ratingSelect, toRatingView, type RatingView } from "./ratings";
 import { loadStatusHistory, type StatusHistoryEntry } from "./workflow";
 
 // v2-18: the whole GEDP document on one page (like eGEDP's "Document" screen, M4 minus "Roles &
@@ -45,6 +46,8 @@ export interface DocumentSheet {
   developmentContext: DevelopmentGoalContext;
   /** WF-06, oldest first. */
   history: StatusHistoryEntry[];
+  /** v2-19: N+1's rating, null until saved; everyone who may open the page sees it (D11). */
+  rating: RatingView | null;
 }
 
 const fullName = (person: { firstName: string; lastName: string }): string => `${person.firstName} ${person.lastName}`;
@@ -61,7 +64,7 @@ export async function loadDocumentSheet(db: DocumentSheetDb, viewer: Viewer, doc
   // First: nothing else is read for a viewer who may not see the document. The part loaders below
   // check again on purpose - each reads with the viewer, which is what gives the owner D5.
   await requireDocumentPermission(db, viewer, documentId, "view");
-  const { cycle, employee } = await db.gedpDocument.findUniqueOrThrow({
+  const { cycle, employee, rating } = await db.gedpDocument.findUniqueOrThrow({
     where: { id: documentId },
     select: {
       cycle: { select: { id: true, year: true, status: true } },
@@ -75,6 +78,7 @@ export async function loadDocumentSheet(db: DocumentSheetDb, viewer: Viewer, doc
           manager: { select: { firstName: true, lastName: true } },
         },
       },
+      rating: { select: ratingSelect },
     },
   });
   const [group, performance, development, developmentContext, history] = await Promise.all([
@@ -108,6 +112,7 @@ export async function loadDocumentSheet(db: DocumentSheetDb, viewer: Viewer, doc
     cancelledDevelopmentGoals,
     developmentContext,
     history,
+    rating: rating ? toRatingView(rating) : null,
   };
 }
 

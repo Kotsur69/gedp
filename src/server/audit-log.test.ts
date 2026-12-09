@@ -116,8 +116,8 @@ describe("[HR-09] audit log viewer - where builder", () => {
         { entity: DATA_EXPORT_ENTITY, after: { path: ["exportedAmeis"], array_contains: ["AM0011"] } },
         { entity: "gedp_document", entityId: { in: ["501", "502"] } },
         // `before` too: a deleted goal only has a before snapshot.
-        { entity: { in: ["performance_goal", "development_goal", "group_goal_ack"] }, before: { path: ["documentId"], equals: 502 } },
-        { entity: { in: ["performance_goal", "development_goal", "group_goal_ack"] }, after: { path: ["documentId"], equals: 501 } },
+        { entity: { in: ["performance_goal", "development_goal", "group_goal_ack", "rating"] }, before: { path: ["documentId"], equals: 502 } },
+        { entity: { in: ["performance_goal", "development_goal", "group_goal_ack", "rating"] }, after: { path: ["documentId"], equals: 501 } },
       ]),
     );
   });
@@ -227,6 +227,8 @@ describe("[HR-09] subject of an entry", () => {
     [{ entity: "gedp_document", action: "CREATE", entityId: "501", before: null, after: null }, { documentId: 501 }],
     [{ entity: "performance_goal", action: "DELETE", entityId: "9", before: { documentId: 502 }, after: null }, { documentId: 502 }],
     [{ entity: "group_goal_ack", action: "UPDATE_BHP_COMMITMENT", entityId: "9", before: { hsCommitment: "x" }, after: { documentId: 501 } }, { documentId: 501 }],
+    // v2-19: a rating row carries its document in both snapshots.
+    [{ entity: "rating", action: "UPDATE", entityId: "4", before: { documentId: 503 }, after: { documentId: 503 } }, { documentId: 503 }],
     [{ entity: "employee", action: "HR_UPDATE", entityId: "not-a-number", before: null, after: null }, null],
     [{ entity: "data_export", action: "EXPORT", entityId: "2027", before: null, after: { exportedAmeis: ["AM1"] } }, null],
     [{ entity: "data_export", action: "EXPORT_EMPLOYEE", entityId: "11", before: null, after: {} }, { employeeId: 11 }],

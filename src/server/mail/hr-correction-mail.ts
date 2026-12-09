@@ -59,6 +59,7 @@ const PART_TITLE = {
   GROUP: "groupGoals.sectionTitle",
   PERFORMANCE: "performanceGoals.sectionTitle",
   DEVELOPMENT: "developmentGoals.sectionTitle",
+  RATING: "document.ratings",
 } as const satisfies Record<HrCorrectionPart, string>;
 
 const AUDIENCE_KEY = { OWNER: "owner", MANAGER: "manager" } as const satisfies Record<HrCorrectionAudience, string>;

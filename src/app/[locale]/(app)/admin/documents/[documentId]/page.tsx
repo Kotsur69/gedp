@@ -14,10 +14,12 @@ import { wasDocumentSent } from "@/server/goal-document";
 import { BHP_COMMITMENT_MAX_LENGTH, loadGroupGoals } from "@/server/group-goals";
 import { loadGoalFormContext, loadPerformanceGoals } from "@/server/performance-goals";
 import { isAccessError, requireActiveHrAdmin, requireDocumentPermission } from "@/server/permissions";
+import { loadRating } from "@/server/ratings";
 import { loadDocumentWorkflow } from "@/server/workflow";
 import { Panel } from "../../../goal-centre/goal-centre-ui";
 import { DevelopmentGoalsReview, GroupGoalsReview, PerformanceGoalsReview } from "../../../goal-centre/team/[documentId]/document-review";
 import { DevelopmentGoalEditor, PerformanceGoalEditor } from "../../../goal-centre/team/[documentId]/validator-goal-editor";
+import { RatingPanel } from "../../../goal-centre/team/rating-panel";
 import { StatusBadge } from "../revert-status-dialog";
 import { AckCorrection } from "./ack-correction";
 import { BhpCorrection } from "./bhp-correction";
@@ -29,7 +31,7 @@ import { BhpCorrection } from "./bhp-correction";
 // button. The weight total is shown as a warning only: HR saves do not check it. The status does
 // not change here ("Cofnij status" is on the list). HR only: anyone else gets the 403 page
 // ([locale]/forbidden.tsx); a missing document is 404. Every Server Action re-checks HR on the
-// live row.
+// live row. v2-19: the rating at the bottom, corrected through the same reason + audit + N7 road.
 
 type Props = { params: Promise<{ documentId: string }> };
 
@@ -84,12 +86,13 @@ async function HrDocument({ params }: Props) {
       employee: { select: { firstName: true, lastName: true, amei: true, department: true, position: true } },
     },
   });
-  const [workflow, part1, part2, part3, developmentContext, locale, t] = await Promise.all([
+  const [workflow, part1, part2, part3, developmentContext, ratingPanel, locale, t] = await Promise.all([
     loadDocumentWorkflow(db(), viewer, documentId, cycle.status),
     loadGroupGoals(db(), viewer, documentId, cycle.status),
     loadPerformanceGoals(db(), viewer, documentId, cycle.status),
     loadDevelopmentGoals(db(), viewer, documentId, cycle.status),
     loadDevelopmentGoalContext(db(), cycle),
+    loadRating(db(), viewer, documentId),
     getLocale(),
     getTranslations(),
   ]);
@@ -206,6 +209,15 @@ async function HrDocument({ params }: Props) {
           />
         </DevelopmentGoalEditor>
       </NextIntlClientProvider>
+
+      <RatingPanel
+        documentId={documentId}
+        employeeName={employeeName}
+        rating={ratingPanel.rating}
+        canEdit
+        editor="hr"
+        locale={displayLocale}
+      />
     </div>
   );
 }

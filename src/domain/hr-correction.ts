@@ -15,8 +15,8 @@ export const HR_DELETE_AUDIT_ACTION = "DELETE_BY_HR";
 export const HR_ACKNOWLEDGE_AUDIT_ACTION = "ACKNOWLEDGE_BY_HR";
 export const HR_UNACKNOWLEDGE_AUDIT_ACTION = "UNACKNOWLEDGE_BY_HR";
 
-/** v2-17: the part of the document a correction changed (named in the N7 mail). */
-export type HrCorrectionPart = "GROUP" | "PERFORMANCE" | "DEVELOPMENT";
+/** v2-17: the part of the document a correction changed (named in the N7 mail); v2-19 adds the rating. */
+export type HrCorrectionPart = "GROUP" | "PERFORMANCE" | "DEVELOPMENT" | "RATING";
 
 export const HR_CORRECTION_REASON_ERROR_CODES = ["REASON_REQUIRED", "REASON_TOO_LONG"] as const;
 export type HrCorrectionReasonErrorCode = (typeof HR_CORRECTION_REASON_ERROR_CODES)[number];

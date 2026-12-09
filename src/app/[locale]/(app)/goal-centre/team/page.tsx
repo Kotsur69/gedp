@@ -12,7 +12,7 @@ import { getSelectedCycle } from "@/server/cycles";
 import { db } from "@/server/db";
 import { requireTab } from "@/server/navigation";
 import { loadGoalFormContext } from "@/server/performance-goals";
-import { listTeam, listTeamGoalRecipients, type TeamGoalRecipient } from "@/server/team";
+import { listTeam, listTeamGoalRecipients, type TeamGoalRecipient, type TeamView } from "@/server/team";
 import { listDocumentsToValidate, type DocumentToValidate } from "@/server/workflow";
 import { Panel, ViewSwitch } from "../goal-centre-ui";
 import { NewTeamGoal } from "./team-goal-dialog";
@@ -98,10 +98,20 @@ async function GuardedTeam({ searchParams }: Props) {
 
       {team && (
         <Panel labelledBy="team-list-title">
-          <TeamList view={team} locale={displayLocale} />
+          <TeamListWithRatings view={team} canRate={openCycle !== null} locale={displayLocale} />
         </Panel>
       )}
     </div>
+  );
+}
+
+/** v2-19: the rating window on the rows is a client part; it gets only the messages it renders. */
+async function TeamListWithRatings(props: { view: TeamView; canRate: boolean; locale: Locale }) {
+  const { rating, common, hrCorrection } = await getMessages();
+  return (
+    <NextIntlClientProvider messages={{ rating, common, hrCorrection }}>
+      <TeamList {...props} />
+    </NextIntlClientProvider>
   );
 }
 

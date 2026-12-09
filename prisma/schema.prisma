@@ -103,6 +103,7 @@ model Employee {
   documentsToValidate GedpDocument[]          @relation("DocumentValidator")
   statusChanges       DocumentStatusHistory[]
   revisionsAuthored   DocumentRevision[]
+  ratingsGiven        Rating[]
   announcementsSeen   AnnouncementSeen[]
   auditEntries        AuditLog[]
   importBatches       ImportBatch[]
@@ -264,6 +265,7 @@ model GedpDocument {
   developmentGoals DevelopmentGoal[]
   statusHistory    DocumentStatusHistory[]
   revisions        DocumentRevision[]
+  rating           Rating?
 
   @@unique([employeeId, cycleId])
   @@index([cycleId, status])
@@ -386,6 +388,30 @@ model DocumentRevision {
   @@unique([documentId, version])
   @@index([authorId])
   @@map("document_revision")
+}
+
+// v2-19 (D10-D12): N+1's year-end rating, one per document: performance 1-5 and potential 1-5 with a
+// comment each, or "no rating". Written by the validator at any time of an open cycle and corrected
+// by HR (src/server/ratings.ts); visible at once to everyone who may view the document. The CHECKs
+// in the migration keep both ratings in 1-5 and empty when no_rating is set.
+model Rating {
+  id                 Int       @id @default(autoincrement())
+  documentId         Int       @unique @map("document_id")
+  performanceRating  Int?      @map("performance_rating") @db.SmallInt
+  performanceComment String?   @map("performance_comment")
+  potentialRating    Int?      @map("potential_rating") @db.SmallInt
+  potentialComment   String?   @map("potential_comment")
+  noRating           Boolean   @default(false) @map("no_rating")
+  // The validator who last saved it (an HR correction keeps it; the audit log names HR).
+  ratedById          Int       @map("rated_by_id")
+  createdAt          DateTime  @default(dbgenerated("transaction_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @default(dbgenerated("transaction_timestamp()")) @map("updated_at") @db.Timestamptz(3)
+
+  document GedpDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  ratedBy  Employee     @relation(fields: [ratedById], references: [id], onDelete: Restrict)
+
+  @@index([ratedById])
+  @@map("rating")
 }
 
 // ---------------------------------------------------------------------------
