@@ -1879,5 +1879,16 @@
     "savedBy": "Saved by {name} on {date}",
     "hrCorrect": "Correct the rating",
     "hrTitle": "Rating correction"
+  },
+  "myInformation": {
+    "cv": "CV",
+    "ratings": "Ratings",
+    "ratingsPage": {
+      "title": "My ratings",
+      "intro": "Performance and potential ratings saved by your manager, for every year – newest first.",
+      "empty": "You have no ratings yet.",
+      "emptyHint": "Once your manager saves a performance and potential rating, it appears here.",
+      "openDocument": "View the {year} document"
+    }
   }
 }

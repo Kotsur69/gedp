@@ -13,10 +13,12 @@ type EmptyTabProps = {
   tab: TabId;
   /** `emptyTab`: content still to be agreed with HR (Q-15). `comingSoon`: content specified, not built yet. */
   reason: "emptyTab" | "comingSoon";
+  /** A screen inside the tab (v2-20: "CV" until v2-21); defaults to the tab's name. */
+  title?: string;
 };
 
 /** Empty state for a tab whose screen does not exist yet: names the tab and says why it is empty. */
-export async function EmptyTab({ tab, reason }: EmptyTabProps) {
+export async function EmptyTab({ tab, reason, title }: EmptyTabProps) {
   const t = await getTranslations("nav");
   return (
     <section
@@ -30,7 +32,7 @@ export async function EmptyTab({ tab, reason }: EmptyTabProps) {
         <CompassIcon className="size-7" />
       </span>
       <h1 id="screen-title" className="mt-6 text-2xl font-semibold text-ink sm:text-3xl">
-        {t(tab)}
+        {title ?? t(tab)}
       </h1>
       <p className="mt-3 max-w-xl leading-relaxed text-ink-soft">{t(reason)}</p>
     </section>

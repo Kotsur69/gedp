@@ -18,6 +18,12 @@ type Props = {
 const TILE =
   "relative flex h-full min-h-36 flex-col justify-between gap-4 overflow-hidden rounded-2xl border p-4 sm:min-h-40 sm:p-5";
 
+/** The light (surface) tile link, shared with the "Moje informacje" tiles (v2-20). */
+export const SURFACE_TILE = `${TILE} border-line bg-surface text-ink shadow-panel transition-[translate,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-card focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent active:translate-y-0 motion-reduce:transition-none motion-reduce:hover:translate-y-0`;
+
+/** The icon badge of a surface tile. */
+export const SURFACE_TILE_ICON = "flex size-11 items-center justify-center rounded-xl bg-canvas text-accent ring-1 ring-line";
+
 export function HomeTiles({
   labelledBy,
   heading,
@@ -49,14 +55,8 @@ export function HomeTiles({
         </li>
         <li>
           {/* v2-18: opens the document page of the year chosen in the header; the status stays a small chip. */}
-          <Link
-            href="/document"
-            className={`${TILE} border-line bg-surface text-ink shadow-panel transition-[translate,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-card focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent active:translate-y-0 motion-reduce:transition-none motion-reduce:hover:translate-y-0`}
-          >
-            <span
-              aria-hidden="true"
-              className="flex size-11 items-center justify-center rounded-xl bg-canvas text-accent ring-1 ring-line"
-            >
+          <Link href="/document" className={SURFACE_TILE}>
+            <span aria-hidden="true" className={SURFACE_TILE_ICON}>
               <DocumentIcon className="size-6" />
             </span>
             <span className="flex flex-col items-start gap-1.5">

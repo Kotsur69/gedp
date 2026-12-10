@@ -146,6 +146,33 @@ export async function loadRating(
   };
 }
 
+/** One year of the "My information > Ratings" page (v2-20). */
+export interface OwnRating {
+  documentId: number;
+  cycleYear: number;
+  rating: RatingView;
+}
+
+/**
+ * v2-20: every rating of the signed-in person's own documents, newest cycle year first. Scoped by
+ * the viewer's id alone (no id comes from the URL), so nobody else's rating can be reached; the
+ * owner may always see their own rating (D11), in any cycle status.
+ */
+export async function loadOwnRatings(db: Pick<PrismaClient, "rating">, viewer: Viewer): Promise<OwnRating[]> {
+  // Prisma drops an undefined filter value, which would widen this to every rating: refuse instead.
+  if (!Number.isSafeInteger(viewer.id)) throw new Error(`loadOwnRatings: invalid viewer id ${String(viewer.id)}`);
+  const rows = await db.rating.findMany({
+    where: { document: { employeeId: viewer.id } },
+    select: { ...ratingSelect, document: { select: { id: true, cycle: { select: { year: true } } } } },
+    orderBy: { document: { cycle: { year: "desc" } } },
+  });
+  return rows.map(({ document, ...row }) => ({
+    documentId: document.id,
+    cycleYear: document.cycle.year,
+    rating: toRatingView(row),
+  }));
+}
+
 // ---------------------------------------------------------------------------
 // Writing
 // ---------------------------------------------------------------------------

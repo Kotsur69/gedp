@@ -6,7 +6,14 @@ import { HIERARCHY_TX_OPTIONS, rebuildHierarchy } from "./hierarchy";
 import { HR_CORRECTION_MAIL_KIND } from "./mail/hr-correction-mail";
 import { composeRatingMail, RATING_MAIL_KIND } from "./mail/rating-mail";
 import { ForbiddenError, NotFoundError, type Viewer } from "./permissions";
-import { correctRatingAsHr, loadRating, RatingError, RATING_ENTITY, saveRatingAsValidator } from "./ratings";
+import {
+  correctRatingAsHr,
+  loadOwnRatings,
+  loadRating,
+  RatingError,
+  RATING_ENTITY,
+  saveRatingAsValidator,
+} from "./ratings";
 import { listTeam } from "./team";
 import type { TransitionOptions } from "./workflow";
 
@@ -231,6 +238,44 @@ describe.skipIf(!hasTestDb)("[v2-19] ratings - database", () => {
     it("allows one rating per document", async () => {
       await save("M1");
       await expect(db.rating.create({ data: { documentId, noRating: true, ratedById: id("M1") } })).rejects.toThrow();
+    });
+  });
+
+  describe("[v2-20] own ratings page", () => {
+    it("returns only the viewer's own ratings, newest year first, 'No rating' included", async () => {
+      await save("M1");
+      // An older, closed year rated "No rating", and a peer's rating that A must never see.
+      const closed = await db.cycle.create({ data: { year: 2026, status: "ZAMKNIETY" } });
+      const older = await db.gedpDocument.create({
+        data: { employeeId: id("A"), cycleId: closed.id, status: "ZATWIERDZONY" },
+      });
+      await db.rating.create({ data: { documentId: older.id, noRating: true, ratedById: id("M1") } });
+      const peerDocument = await ensureOwnDocument(db, as("P"), { id: cycleId, status: "OTWARTY" });
+      if (!peerDocument) throw new Error("document expected in an open cycle");
+      await save("M1", rating({ documentId: peerDocument.id, performanceRating: 2, performanceComment: "Do poprawy." }));
+
+      const own = await loadOwnRatings(db, as("A"));
+      expect(own.map((entry) => [entry.cycleYear, entry.documentId])).toEqual([
+        [2027, documentId],
+        [2026, older.id],
+      ]);
+      expect(own[0].rating).toMatchObject({ performanceRating: 4, potentialRating: 3, noRating: false });
+      expect(own[0].rating.ratedByName).toMatch(/\S+ \S+/);
+      expect(own[1].rating).toMatchObject({ performanceRating: null, potentialRating: null, noRating: true });
+
+      expect((await loadOwnRatings(db, as("P"))).map((entry) => entry.documentId)).toEqual([peerDocument.id]);
+    });
+
+    it("is empty for someone never rated, even their manager or HR", async () => {
+      await save("M1");
+      expect(await loadOwnRatings(db, as("M1"))).toEqual([]);
+      expect(await loadOwnRatings(db, as("HR"))).toEqual([]);
+    });
+
+    it("refuses a viewer without an id instead of dropping the filter", async () => {
+      await save("M1");
+      const broken = { id: undefined, isHrAdmin: false } as unknown as Viewer;
+      await expect(loadOwnRatings(db, broken)).rejects.toThrow(/invalid viewer id/);
     });
   });
 });

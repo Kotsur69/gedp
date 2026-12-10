@@ -1879,5 +1879,16 @@
     "savedBy": "Zapisano: {name}, {date}",
     "hrCorrect": "Skoryguj ocenę",
     "hrTitle": "Korekta oceny"
+  },
+  "myInformation": {
+    "cv": "CV",
+    "ratings": "Oceny",
+    "ratingsPage": {
+      "title": "Moje oceny",
+      "intro": "Oceny za wyniki i potencjał zapisane przez Twojego przełożonego, ze wszystkich lat – od najnowszego.",
+      "empty": "Nie masz jeszcze żadnej oceny.",
+      "emptyHint": "Gdy przełożony zapisze ocenę za wyniki i potencjał, pojawi się tutaj.",
+      "openDocument": "Zobacz dokument {year}"
+    }
   }
 }

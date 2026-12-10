@@ -243,3 +243,24 @@ export function PrinterIcon({ className = "size-5" }: IconProps) {
     </svg>
   );
 }
+
+/** v2-20: the "CV" tile of "Moje informacje". */
+export function IdCardIcon({ className = "size-6" }: IconProps) {
+  return (
+    <svg {...BASE} className={className}>
+      <rect x="2" y="4" width="20" height="16" rx="2" />
+      <circle cx="8.5" cy="11" r="2.5" />
+      <path d="M5 17a3.5 3.5 0 0 1 7 0M15 9h4M15 13h4" />
+    </svg>
+  );
+}
+
+/** v2-20: the "Oceny" tile of "Moje informacje" (the bar chart of the M1 screenshot). */
+export function BarChartIcon({ className = "size-6" }: IconProps) {
+  return (
+    <svg {...BASE} className={className}>
+      <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+      <path d="M8 17v-4M12 17V9M16 17v-6M20 17V6" />
+    </svg>
+  );
+}
