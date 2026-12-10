@@ -1430,7 +1430,15 @@
         "content_block": "Content",
         "data_export": "Data export",
         "import_batch": "Data import",
-        "rating": "Rating"
+        "rating": "Rating",
+        "cv_profile": "CV – basic details",
+        "cv_experience": "CV – professional experience",
+        "cv_activity": "CV – non professional activity",
+        "cv_language": "CV – language",
+        "cv_education": "CV – academic background",
+        "cv_executive_education": "CV – executive education",
+        "cv_achievement": "CV – key achievement",
+        "cv_management_experience": "CV – management experience"
       },
       "actions": {
         "CREATE": "Created",
@@ -1463,7 +1471,9 @@
         "STATUS_SEND": "Sent for validation",
         "STATUS_APPROVE": "Approved",
         "STATUS_RETURN": "Returned for changes",
-        "STATUS_REVERT": "Status reverted by HR"
+        "STATUS_REVERT": "Status reverted by HR",
+        "COMPLETE": "Marked as complete",
+        "UNCOMPLETE": "Marked as incomplete"
       }
     },
     "documents": {
@@ -1889,6 +1899,133 @@
       "empty": "You have no ratings yet.",
       "emptyHint": "Once your manager saves a performance and potential rating, it appears here.",
       "openDocument": "View the {year} document"
+    }
+  },
+  "cv": {
+    "title": "CV",
+    "intro": "Complete your CV. Your full name, e-mail, position, department and manager come from HR data – you cannot change them here.",
+    "lastUpdated": "Last updated: {date}",
+    "neverUpdated": "Your CV has not been updated yet.",
+    "completedOn": "Marked as complete: {date}",
+    "header": {
+      "title": "Basic details",
+      "fromImport": "From HR data",
+      "fullName": "Full name",
+      "email": "E-mail",
+      "position": "Position",
+      "department": "Department",
+      "manager": "Manager (N+1)",
+      "none": "–",
+      "yours": "Filled in by you",
+      "address": "Address",
+      "addressHint": "Personal data: shown on your CV and in the export of your personal data.",
+      "phone": "Phone",
+      "phoneHint": "For example +48 600 100 200.",
+      "summary": "Professional summary",
+      "summaryHint": "A few sentences about you – up to {max} characters.",
+      "save": "Save basic details",
+      "saved": "Basic details saved.",
+      "unchanged": "No changes – nothing to save."
+    },
+    "sections": {
+      "experience": "Professional experiences",
+      "activity": "Non professional activities",
+      "language": "Languages",
+      "education": "Academic background",
+      "executiveEducation": "Executive education",
+      "achievement": "Key achievements",
+      "managementExperience": "Management experience"
+    },
+    "sectionHints": {
+      "experience": "Your jobs, most important first.",
+      "activity": "For example volunteering, associations, sport, community work.",
+      "language": "Each language with its CEFR level. Mark one language as your native language.",
+      "education": "Universities and schools.",
+      "executiveEducation": "Programmes and courses for managers and executives.",
+      "achievement": "Results, awards and projects you are proud of.",
+      "managementExperience": "Roles in which you lead or led a team."
+    },
+    "count": "{count, plural, =0 {no entries} one {# entry} other {# entries}}",
+    "empty": "No entries in this section yet.",
+    "add": "Add entry",
+    "newEntry": "New entry: {section}",
+    "editEntry": "Editing: {title}",
+    "edit": "Edit",
+    "editLabel": "Edit: {title}",
+    "deleteLabel": "Delete: {title}",
+    "moveUp": "Move up: {title}",
+    "moveDown": "Move down: {title}",
+    "confirmDelete": "Delete the entry “{title}”?",
+    "confirmDeleteYes": "Yes, delete",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "present": "present",
+    "announce": {
+      "saved": "Entry saved.",
+      "unchanged": "No changes – nothing to save.",
+      "deleted": "Entry deleted.",
+      "moved": "Entry “{title}” moved to position {position} of {count}."
+    },
+    "requiredText": "(required field)",
+    "fields": {
+      "company": "Company",
+      "position": "Position",
+      "location": "Location",
+      "fromDate": "From",
+      "toDate": "To",
+      "isCurrent": "I currently work here",
+      "description": "Description",
+      "activityTitle": "Activity",
+      "achievementTitle": "Achievement",
+      "language": "Language",
+      "level": "Level",
+      "school": "University or school",
+      "degree": "Degree or title",
+      "field": "Field of study",
+      "programme": "Programme",
+      "institution": "Institution",
+      "year": "Year",
+      "role": "Role",
+      "teamSize": "Team size (people)"
+    },
+    "levels": {
+      "A1": "A1 – beginner",
+      "A2": "A2 – elementary",
+      "B1": "B1 – intermediate",
+      "B2": "B2 – upper intermediate",
+      "C1": "C1 – advanced",
+      "C2": "C2 – proficient",
+      "NATIVE": "Native language"
+    },
+    "levelPlaceholder": "Choose a level",
+    "native": {
+      "NATIVE_MISSING": "Please specify your native language.",
+      "NATIVE_MULTIPLE": "Only one native language – change the level of the others."
+    },
+    "complete": {
+      "title": "CV completeness",
+      "hint": "When your CV is ready, mark it as complete. Exactly one native language is required.",
+      "button": "Mark CV as complete",
+      "done": "CV marked as complete."
+    },
+    "errors": {
+      "INVALID_INPUT": "Invalid value.",
+      "REQUIRED": "This field is required.",
+      "TEXT_TOO_LONG": "The text is too long.",
+      "DATE_INVALID": "Enter a valid date.",
+      "END_BEFORE_START": "The “To” date cannot be earlier than the “From” date.",
+      "END_REQUIRED": "Enter an end date or tick “I currently work here”.",
+      "CURRENT_WITH_END": "A current job has no end date.",
+      "YEAR_INVALID": "Enter a year from {min} to {max}.",
+      "LEVEL_INVALID": "Choose a level from the list.",
+      "TEAM_SIZE_INVALID": "Enter a number of people from 1 to {max}.",
+      "PHONE_INVALID": "Enter a phone number: digits, spaces, “+”, “-” or brackets, at least {min} digits.",
+      "SECTION_FULL": "This section already has the most entries allowed ({max}).",
+      "NATIVE_MISSING": "Please specify your native language in “Languages”.",
+      "NATIVE_MULTIPLE": "Only one native language – change the level of the others in “Languages”.",
+      "NOT_FOUND": "This entry no longer exists – the list has been refreshed.",
+      "FAILED": "Could not save. Please try again."
     }
   }
 }

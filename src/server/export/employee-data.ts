@@ -2,8 +2,10 @@ import "server-only";
 import { z } from "zod";
 import { EXPORT_DATA_TYPES, type ExportDataType } from "@/domain/data-export";
 import { writeAudit } from "@/server/audit";
+import { loadCvOf, type CvReadDb } from "@/server/cv";
 import { AMEI_PATTERN } from "@/server/import/structure-columns";
 import { requireActiveHrAdmin, scopedEmployeesWhere, type Viewer } from "@/server/permissions";
+import { countCvEntries, cvSheets } from "./cv-sheets";
 import { ExportError, exportEmployeeSelect, MAX_EXPORT_TOTAL_ROWS, type ResolvedScope } from "./scope";
 import { AUDIT_ENTITY, type ExportDb, type ExportFile } from "./service";
 import { employeeSheet, exportHeaders, loadSheets, SHEET_NAMES, type ExportSheet } from "./sheets";
@@ -17,8 +19,14 @@ import { buildXlsx, MIME_TYPES } from "./workbook";
 // HR only, re-checked against the live row. Audited like every export (entity data_export) BEFORE the
 // file leaves the server, with the person in `exportedAmeis`, so the export itself shows up when HR
 // filters the audit log by that person. Retention is open (Q-12): nothing here deletes anything.
+//
+// v2-21: plus the person's CV (two sheets, cv-sheets.ts) - the only export that carries the CV
+// header's address and phone.
 
 export const EMPLOYEE_EXPORT_ACTION = "EXPORT_EMPLOYEE";
+
+/** The HR-08 tables plus the CV (v2-21). */
+export type EmployeeExportDb = ExportDb & CvReadDb;
 
 /** Every type except the employee sheet is loaded per cycle. */
 const PER_CYCLE_TYPES = EXPORT_DATA_TYPES.filter((type) => type !== "employees");
@@ -86,7 +94,7 @@ async function loadEmployeeSheets(db: ExportDb, viewer: Viewer, amei: string) {
 }
 
 export async function exportEmployeeData(
-  db: ExportDb,
+  db: EmployeeExportDb,
   viewer: Viewer,
   amei: string,
   now: Date = new Date(),
@@ -94,8 +102,9 @@ export async function exportEmployeeData(
   await requireActiveHrAdmin(db, viewer);
   const { person, years, sheets } = await loadEmployeeSheets(db, viewer, amei);
   const records = Object.fromEntries(sheets.map((sheet) => [sheet.dataType, sheet.rows.length]));
+  const cv = await loadCvOf(db, person.id);
   const fileName = employeeExportFileName(person.amei, now);
-  const bytes = await buildXlsx(sheets);
+  const bytes = await buildXlsx([...sheets, ...cvSheets(cv)]);
 
   await writeAudit(db, {
     actorId: viewer.id,
@@ -111,6 +120,7 @@ export async function exportEmployeeData(
       peopleCount: 1,
       exportedAmeis: [person.amei],
       records,
+      cvEntries: countCvEntries(cv),
     },
   });
   return { fileName, mimeType: MIME_TYPES.xlsx, bytes, preview: { people: 1, records } };

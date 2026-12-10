@@ -3,6 +3,7 @@ import { createTranslator, type IntlError } from "next-intl";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
 import globalError from "../../messages/global-error.json";
+import { CV_ERROR_CODES, CV_FIELD_SPECS, CV_LANGUAGE_LEVELS, CV_SECTIONS } from "@/domain/cv";
 import { LOCALES } from "./config";
 
 type Tree = { [key: string]: string | Tree };
@@ -137,5 +138,25 @@ describe("glossary / messages (NFR-01, NFR-02)", () => {
     expect(t("reports.overdueFor", { days: 1 })).toBe("Dłużej niż 1 dzień");
     expect(t("reports.overdueFor", { days: 5 })).toBe("Dłużej niż 5 dni");
     expect(t("reports.overdueFor", { days: 22 })).toBe("Dłużej niż 22 dni");
+  });
+});
+
+describe("[v2-21] CV messages", () => {
+  it("every CV section, field, level, error and native-language code has a message in both languages", () => {
+    const keys = [
+      ...CV_SECTIONS.flatMap((section) => [
+        `cv.sections.${section}`,
+        `cv.sectionHints.${section}`,
+        // "title" is labelled per section (cv-form-state.ts useFieldLabel).
+        ...CV_FIELD_SPECS[section].map((spec) => `cv.fields.${spec.name === "title" ? `${section}Title` : spec.name}`),
+      ]),
+      ...CV_LANGUAGE_LEVELS.map((level) => `cv.levels.${level}`),
+      ...[...CV_ERROR_CODES, "SECTION_FULL", "NATIVE_MISSING", "NATIVE_MULTIPLE", "NOT_FOUND", "FAILED"].map((code) => `cv.errors.${code}`),
+      "cv.native.NATIVE_MISSING",
+      "cv.native.NATIVE_MULTIPLE",
+    ];
+    for (const locale of LOCALES) {
+      expect(keys.filter((key) => !flat[locale].has(key)), `missing in ${locale}.json`).toEqual([]);
+    }
   });
 });

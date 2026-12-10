@@ -118,6 +118,9 @@ describe("[HR-09] audit log viewer - where builder", () => {
         // `before` too: a deleted goal only has a before snapshot.
         { entity: { in: ["performance_goal", "development_goal", "group_goal_ack", "rating"] }, before: { path: ["documentId"], equals: 502 } },
         { entity: { in: ["performance_goal", "development_goal", "group_goal_ack", "rating"] }, after: { path: ["documentId"], equals: 501 } },
+        // v2-21: the person's CV rows, by the employeeId in either snapshot.
+        { entity: { in: expect.arrayContaining(["cv_profile", "cv_experience", "cv_language"]) }, after: { path: ["employeeId"], equals: 11 } },
+        { entity: { in: expect.arrayContaining(["cv_profile", "cv_management_experience"]) }, before: { path: ["employeeId"], equals: 11 } },
       ]),
     );
   });
@@ -232,6 +235,10 @@ describe("[HR-09] subject of an entry", () => {
     [{ entity: "employee", action: "HR_UPDATE", entityId: "not-a-number", before: null, after: null }, null],
     [{ entity: "data_export", action: "EXPORT", entityId: "2027", before: null, after: { exportedAmeis: ["AM1"] } }, null],
     [{ entity: "data_export", action: "EXPORT_EMPLOYEE", entityId: "11", before: null, after: {} }, { employeeId: 11 }],
+    // v2-21: CV rows name their owner; a delete has only `before`.
+    [{ entity: "cv_language", action: "CREATE", entityId: "3", before: null, after: { employeeId: 12 } }, { employeeId: 12 }],
+    [{ entity: "cv_experience", action: "DELETE", entityId: "3", before: { employeeId: 12 }, after: null }, { employeeId: 12 }],
+    [{ entity: "cv_profile", action: "UPDATE", entityId: "12", before: null, after: { employeeId: 12, changedFields: ["phone"] } }, { employeeId: 12 }],
   ])("%j -> %j", (row, expected) => {
     expect(subjectRef(row)).toEqual(expected);
   });

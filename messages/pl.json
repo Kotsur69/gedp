@@ -1430,7 +1430,15 @@
         "content_block": "Treść",
         "data_export": "Eksport danych",
         "import_batch": "Import danych",
-        "rating": "Ocena"
+        "rating": "Ocena",
+        "cv_profile": "CV – dane podstawowe",
+        "cv_experience": "CV – doświadczenie zawodowe",
+        "cv_activity": "CV – działalność pozazawodowa",
+        "cv_language": "CV – język",
+        "cv_education": "CV – wykształcenie",
+        "cv_executive_education": "CV – szkolenie menedżerskie",
+        "cv_achievement": "CV – osiągnięcie",
+        "cv_management_experience": "CV – doświadczenie w zarządzaniu"
       },
       "actions": {
         "CREATE": "Utworzenie",
@@ -1463,7 +1471,9 @@
         "STATUS_SEND": "Wysłanie do walidacji",
         "STATUS_APPROVE": "Zatwierdzenie",
         "STATUS_RETURN": "Zwrócenie do poprawy",
-        "STATUS_REVERT": "Cofnięcie statusu przez HR"
+        "STATUS_REVERT": "Cofnięcie statusu przez HR",
+        "COMPLETE": "Oznaczenie jako kompletne",
+        "UNCOMPLETE": "Cofnięcie oznaczenia jako kompletne"
       }
     },
     "documents": {
@@ -1889,6 +1899,133 @@
       "empty": "Nie masz jeszcze żadnej oceny.",
       "emptyHint": "Gdy przełożony zapisze ocenę za wyniki i potencjał, pojawi się tutaj.",
       "openDocument": "Zobacz dokument {year}"
+    }
+  },
+  "cv": {
+    "title": "CV",
+    "intro": "Uzupełnij swoje CV. Imię i nazwisko, e-mail, stanowisko, dział i przełożony pochodzą z danych kadrowych – nie zmienisz ich tutaj.",
+    "lastUpdated": "Ostatnia aktualizacja: {date}",
+    "neverUpdated": "CV nie było jeszcze aktualizowane.",
+    "completedOn": "Oznaczone jako kompletne: {date}",
+    "header": {
+      "title": "Dane podstawowe",
+      "fromImport": "Z danych kadrowych",
+      "fullName": "Imię i nazwisko",
+      "email": "E-mail",
+      "position": "Stanowisko",
+      "department": "Dział",
+      "manager": "Przełożony (N+1)",
+      "none": "–",
+      "yours": "Uzupełniasz Ty",
+      "address": "Adres",
+      "addressHint": "Dane osobowe: widoczne w Twoim CV i w eksporcie Twoich danych osobowych.",
+      "phone": "Telefon",
+      "phoneHint": "Na przykład +48 600 100 200.",
+      "summary": "Podsumowanie zawodowe",
+      "summaryHint": "Kilka zdań o Tobie – do {max} znaków.",
+      "save": "Zapisz dane podstawowe",
+      "saved": "Zapisano dane podstawowe.",
+      "unchanged": "Bez zmian – nie było czego zapisać."
+    },
+    "sections": {
+      "experience": "Doświadczenie zawodowe",
+      "activity": "Działalność pozazawodowa",
+      "language": "Języki",
+      "education": "Wykształcenie",
+      "executiveEducation": "Szkolenia menedżerskie (executive education)",
+      "achievement": "Najważniejsze osiągnięcia",
+      "managementExperience": "Doświadczenie w zarządzaniu"
+    },
+    "sectionHints": {
+      "experience": "Twoje kolejne miejsca pracy, od najważniejszego.",
+      "activity": "Na przykład wolontariat, stowarzyszenia, sport, działalność społeczna.",
+      "language": "Każdy język z poziomem w skali CEFR. Jeden język oznacz jako ojczysty.",
+      "education": "Studia i szkoły.",
+      "executiveEducation": "Programy i szkolenia dla kadry kierowniczej.",
+      "achievement": "Wyniki, nagrody i projekty, które warto pokazać.",
+      "managementExperience": "Role związane z kierowaniem zespołem – obecne i wcześniejsze."
+    },
+    "count": "{count, plural, =0 {brak wpisów} one {# wpis} few {# wpisy} many {# wpisów} other {# wpisu}}",
+    "empty": "Brak wpisów w tej sekcji.",
+    "add": "Dodaj wpis",
+    "newEntry": "Nowy wpis: {section}",
+    "editEntry": "Edycja wpisu: {title}",
+    "edit": "Edytuj",
+    "editLabel": "Edytuj: {title}",
+    "deleteLabel": "Usuń: {title}",
+    "moveUp": "Przenieś wyżej: {title}",
+    "moveDown": "Przenieś niżej: {title}",
+    "confirmDelete": "Usunąć wpis „{title}”?",
+    "confirmDeleteYes": "Tak, usuń",
+    "save": "Zapisz",
+    "saving": "Zapisywanie…",
+    "cancel": "Anuluj",
+    "present": "obecnie",
+    "announce": {
+      "saved": "Zapisano wpis.",
+      "unchanged": "Bez zmian – nie było czego zapisać.",
+      "deleted": "Usunięto wpis.",
+      "moved": "Przeniesiono wpis „{title}” na pozycję {position} z {count}."
+    },
+    "requiredText": "(pole obowiązkowe)",
+    "fields": {
+      "company": "Firma",
+      "position": "Stanowisko",
+      "location": "Miejscowość",
+      "fromDate": "Od",
+      "toDate": "Do",
+      "isCurrent": "Pracuję tu obecnie",
+      "description": "Opis",
+      "activityTitle": "Działalność",
+      "achievementTitle": "Osiągnięcie",
+      "language": "Język",
+      "level": "Poziom",
+      "school": "Uczelnia lub szkoła",
+      "degree": "Stopień lub tytuł",
+      "field": "Kierunek",
+      "programme": "Program",
+      "institution": "Instytucja",
+      "year": "Rok",
+      "role": "Rola",
+      "teamSize": "Wielkość zespołu (osoby)"
+    },
+    "levels": {
+      "A1": "A1 – początkujący",
+      "A2": "A2 – podstawowy",
+      "B1": "B1 – średnio zaawansowany",
+      "B2": "B2 – wyższy średnio zaawansowany",
+      "C1": "C1 – zaawansowany",
+      "C2": "C2 – biegły",
+      "NATIVE": "Język ojczysty"
+    },
+    "levelPlaceholder": "Wybierz poziom",
+    "native": {
+      "NATIVE_MISSING": "Wskaż swój język ojczysty.",
+      "NATIVE_MULTIPLE": "Język ojczysty może być tylko jeden – zmień poziom pozostałych."
+    },
+    "complete": {
+      "title": "Kompletność CV",
+      "hint": "Gdy CV jest gotowe, oznacz je jako kompletne. Potrzebny jest dokładnie jeden język ojczysty.",
+      "button": "Oznacz CV jako kompletne",
+      "done": "CV oznaczone jako kompletne."
+    },
+    "errors": {
+      "INVALID_INPUT": "Nieprawidłowa wartość.",
+      "REQUIRED": "To pole jest obowiązkowe.",
+      "TEXT_TOO_LONG": "Tekst jest za długi.",
+      "DATE_INVALID": "Podaj prawidłową datę.",
+      "END_BEFORE_START": "Data „Do” nie może być wcześniejsza niż data „Od”.",
+      "END_REQUIRED": "Podaj datę zakończenia albo zaznacz „Pracuję tu obecnie”.",
+      "CURRENT_WITH_END": "Obecne miejsce pracy nie ma daty zakończenia.",
+      "YEAR_INVALID": "Podaj rok od {min} do {max}.",
+      "LEVEL_INVALID": "Wybierz poziom z listy.",
+      "TEAM_SIZE_INVALID": "Podaj liczbę osób od 1 do {max}.",
+      "PHONE_INVALID": "Podaj numer telefonu: cyfry, spacje, „+”, „-” lub nawiasy, co najmniej {min} cyfr.",
+      "SECTION_FULL": "Ta sekcja ma już najwięcej wpisów, ile można dodać ({max}).",
+      "NATIVE_MISSING": "Wskaż swój język ojczysty w sekcji „Języki”.",
+      "NATIVE_MULTIPLE": "Język ojczysty może być tylko jeden – zmień poziom pozostałych w sekcji „Języki”.",
+      "NOT_FOUND": "Tego wpisu już nie ma – lista została odświeżona.",
+      "FAILED": "Nie udało się zapisać. Spróbuj ponownie."
     }
   }
 }

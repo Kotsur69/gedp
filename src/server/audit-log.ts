@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { parseIsoDate } from "@/domain/calendar-date";
 import { endOfZonedDay, parseChangeType, startOfZonedDay } from "@/domain/audit-log";
 import { TIME_ZONE } from "@/i18n/format";
+import { CV_AUDIT_ENTITIES } from "@/server/cv";
 import { AMEI_PATTERN } from "@/server/import/structure-columns";
 import { requireActiveHrAdmin, type Viewer } from "@/server/permissions";
 
@@ -82,6 +83,9 @@ export function affectedEmployeeWhere(person: AffectedPerson): Prisma.AuditLogWh
   const or: Prisma.AuditLogWhereInput[] = [
     { entity: EMPLOYEE_ENTITY, entityId: String(person.id) },
     { entity: DATA_EXPORT_ENTITY, after: { path: ["exportedAmeis"], array_contains: [person.amei] } },
+    // v2-21: CV rows carry the owner's employeeId in their snapshots (a delete has only `before`).
+    { entity: { in: [...CV_AUDIT_ENTITIES] }, after: { path: ["employeeId"], equals: person.id } },
+    { entity: { in: [...CV_AUDIT_ENTITIES] }, before: { path: ["employeeId"], equals: person.id } },
   ];
   if (person.documentIds.length > 0) {
     or.push({ entity: DOCUMENT_ENTITY, entityId: { in: person.documentIds.map(String) } });
@@ -231,6 +235,8 @@ const toDbId = (value: unknown): number | null => {
 
 const snapshotDocumentId = (snapshot: unknown): number | null =>
   typeof snapshot === "object" && snapshot !== null && "documentId" in snapshot ? toDbId(snapshot.documentId) : null;
+const snapshotEmployeeId = (snapshot: unknown): number | null =>
+  typeof snapshot === "object" && snapshot !== null && "employeeId" in snapshot ? toDbId(snapshot.employeeId) : null;
 
 type SubjectRef = { employeeId: number } | { documentId: number } | null;
 
@@ -247,6 +253,10 @@ export function subjectRef(row: Pick<ListRow, "entity" | "entityId" | "action" |
   if ((DOCUMENT_CHILD_ENTITIES as readonly string[]).includes(row.entity)) {
     const documentId = snapshotDocumentId(row.after) ?? snapshotDocumentId(row.before);
     return documentId === null ? null : { documentId };
+  }
+  if (CV_AUDIT_ENTITIES.includes(row.entity)) {
+    const employeeId = snapshotEmployeeId(row.after) ?? snapshotEmployeeId(row.before);
+    return employeeId === null ? null : { employeeId };
   }
   return null;
 }

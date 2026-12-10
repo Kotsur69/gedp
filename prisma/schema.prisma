@@ -110,8 +110,153 @@ model Employee {
   loginCredential     LoginCredential?
   notifications       NotificationOutbox[]
 
+  // v2-21: the person's CV (src/domain/cv.ts, src/server/cv.ts).
+  profile                EmployeeProfile?
+  cvExperience           CvExperience[]
+  cvActivities           CvActivity[]
+  cvLanguages            CvLanguage[]
+  cvEducation            CvEducation[]
+  cvExecutiveEducation   CvExecutiveEducation[]
+  cvAchievements         CvAchievement[]
+  cvManagementExperience CvManagementExperience[]
+
   @@index([managerId])
   @@map("employee")
+}
+
+// ---------------------------------------------------------------------------
+// CV (v2-21, NEXT-04; plan v2 D14/D15)
+// ---------------------------------------------------------------------------
+// Full name, e-mail, position, department and manager come from `employee` (import data, read-only
+// here). Only the owner writes (src/server/cv.ts); every change is audited (entity cv_*).
+// Dates are calendar days; list rows are shown in sort_order (ties by id).
+
+// The CV header the employee types. address / phone are personal data (RODO): they appear on the CV
+// and in the personal data export (src/server/export/employee-data.ts), nowhere else - the audit
+// log records which header fields changed, never their values.
+model EmployeeProfile {
+  employeeId  Int       @id @map("employee_id")
+  address     String?
+  phone       String?
+  summary     String?
+  // "Mark CV as complete": set when the CV met the completion rule (exactly one native language).
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  // "Last updated" of the whole CV: bumped by every header or section change.
+  updatedAt   DateTime  @default(dbgenerated("transaction_timestamp()")) @map("updated_at") @db.Timestamptz(3)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@map("employee_profile")
+}
+
+model CvExperience {
+  id          Int       @id @default(autoincrement())
+  employeeId  Int       @map("employee_id")
+  sortOrder   Int       @map("sort_order")
+  company     String
+  position    String
+  location    String?
+  fromDate    DateTime  @map("from_date") @db.Date
+  toDate      DateTime? @map("to_date") @db.Date
+  isCurrent   Boolean   @default(false) @map("is_current")
+  description String?
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, sortOrder])
+  @@map("cv_experience")
+}
+
+// Non-professional activities (volunteering, associations, sport...).
+model CvActivity {
+  id          Int       @id @default(autoincrement())
+  employeeId  Int       @map("employee_id")
+  sortOrder   Int       @map("sort_order")
+  title       String
+  description String?
+  fromDate    DateTime? @map("from_date") @db.Date
+  toDate      DateTime? @map("to_date") @db.Date
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, sortOrder])
+  @@map("cv_activity")
+}
+
+// level: CEFR A1-C2 or NATIVE; "is native" is level = 'NATIVE' (one source of truth, no flag).
+model CvLanguage {
+  id         Int    @id @default(autoincrement())
+  employeeId Int    @map("employee_id")
+  sortOrder  Int    @map("sort_order")
+  language   String
+  level      String
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, sortOrder])
+  @@map("cv_language")
+}
+
+// Academic background.
+model CvEducation {
+  id         Int       @id @default(autoincrement())
+  employeeId Int       @map("employee_id")
+  sortOrder  Int       @map("sort_order")
+  school     String
+  degree     String?
+  field      String?
+  fromDate   DateTime? @map("from_date") @db.Date
+  toDate     DateTime? @map("to_date") @db.Date
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, sortOrder])
+  @@map("cv_education")
+}
+
+model CvExecutiveEducation {
+  id          Int     @id @default(autoincrement())
+  employeeId  Int     @map("employee_id")
+  sortOrder   Int     @map("sort_order")
+  programme   String
+  institution String?
+  year        Int?    @db.SmallInt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, sortOrder])
+  @@map("cv_executive_education")
+}
+
+// Key achievements.
+model CvAchievement {
+  id          Int     @id @default(autoincrement())
+  employeeId  Int     @map("employee_id")
+  sortOrder   Int     @map("sort_order")
+  title       String
+  description String?
+  year        Int?    @db.SmallInt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, sortOrder])
+  @@map("cv_achievement")
+}
+
+model CvManagementExperience {
+  id          Int       @id @default(autoincrement())
+  employeeId  Int       @map("employee_id")
+  sortOrder   Int       @map("sort_order")
+  role        String
+  teamSize    Int?      @map("team_size")
+  fromDate    DateTime? @map("from_date") @db.Date
+  toDate      DateTime? @map("to_date") @db.Date
+  description String?
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, sortOrder])
+  @@map("cv_management_experience")
 }
 
 // Password sign-in for test / demo accounts only (AUTH_PASSWORD_LOGIN). Kept out of `employee`
@@ -395,17 +540,17 @@ model DocumentRevision {
 // by HR (src/server/ratings.ts); visible at once to everyone who may view the document. The CHECKs
 // in the migration keep both ratings in 1-5 and empty when no_rating is set.
 model Rating {
-  id                 Int       @id @default(autoincrement())
-  documentId         Int       @unique @map("document_id")
-  performanceRating  Int?      @map("performance_rating") @db.SmallInt
-  performanceComment String?   @map("performance_comment")
-  potentialRating    Int?      @map("potential_rating") @db.SmallInt
-  potentialComment   String?   @map("potential_comment")
-  noRating           Boolean   @default(false) @map("no_rating")
+  id                 Int      @id @default(autoincrement())
+  documentId         Int      @unique @map("document_id")
+  performanceRating  Int?     @map("performance_rating") @db.SmallInt
+  performanceComment String?  @map("performance_comment")
+  potentialRating    Int?     @map("potential_rating") @db.SmallInt
+  potentialComment   String?  @map("potential_comment")
+  noRating           Boolean  @default(false) @map("no_rating")
   // The validator who last saved it (an HR correction keeps it; the audit log names HR).
-  ratedById          Int       @map("rated_by_id")
-  createdAt          DateTime  @default(dbgenerated("transaction_timestamp()")) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime  @default(dbgenerated("transaction_timestamp()")) @map("updated_at") @db.Timestamptz(3)
+  ratedById          Int      @map("rated_by_id")
+  createdAt          DateTime @default(dbgenerated("transaction_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @default(dbgenerated("transaction_timestamp()")) @map("updated_at") @db.Timestamptz(3)
 
   document GedpDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
   ratedBy  Employee     @relation(fields: [ratedById], references: [id], onDelete: Restrict)

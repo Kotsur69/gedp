@@ -109,7 +109,7 @@ test.describe("[v2-20] My information: tiles and own ratings", () => {
     await expect(ownYear).not.toContainText("Brak oceny");
     await expect(ownYear.getByRole("link", { name: `Zobacz dokument ${year}` })).toBeVisible();
 
-    // Back to the tiles, then the CV screen (its content arrives with v2-21).
+    // Back to the tiles, then the CV screen (its editor is covered by cv.spec.ts).
     await page.getByRole("main").getByRole("link", { name: "Moje informacje", exact: true }).click();
     await page.getByRole("link", { name: "CV", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "CV" })).toBeVisible();
