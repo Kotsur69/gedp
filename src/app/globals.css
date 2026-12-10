@@ -127,8 +127,10 @@ dialog.goal-drawer {
   max-width: 100%;
 }
 
+/* Rest at `none`, not `0 0`: any other translate value makes the drawer the containing block of
+ * its position: fixed popups (target type list, date picker), which then land off screen. */
 dialog.goal-drawer[open] {
-  translate: 0 0;
+  translate: none;
   transition: translate var(--goal-drawer-duration) var(--goal-drawer-ease);
 }
 

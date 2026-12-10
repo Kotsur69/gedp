@@ -98,6 +98,14 @@ test.describe("[v2-08] goals on Goal Centre", () => {
     const title = "E2E GC: przegląd stanowisk pracy";
     await add.click();
     await drawer.locator("#performance-goal-title").fill(title);
+    // The target type list is a fixed popup inside the drawer: it must open on screen, under its
+    // trigger (a translated drawer once moved it ~1000 px right, so only "Tekst" could be kept).
+    const targetType = drawer.getByRole("combobox", { name: /^Typ celu/ });
+    await targetType.click();
+    const percent = drawer.getByRole("option", { name: "Procent" });
+    await expect(percent).toBeInViewport();
+    await percent.click();
+    await expect(targetType).toContainText("Procent");
     await drawer.getByRole("button", { name: "Zapisz i zamknij" }).click();
     await expect(drawer).toBeHidden();
     const card = part2.getByRole("article").filter({ hasText: title });
