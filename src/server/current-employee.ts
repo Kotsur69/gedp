@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { db } from "@/server/db";
 import { decideAccess, parseEmployeeId, type AccessDecision, type CurrentEmployee } from "@/server/access";
+import { isDemoMode } from "@/server/demo-config";
+import { getActiveDemoSandbox } from "@/server/demo-sandbox";
 
 // Data Access Layer entry point: the ONLY way pages and server actions learn who is signed in.
 // Deduplicated per request; always re-reads the employee row, so deactivation applies at once.
@@ -16,6 +18,16 @@ export const getAccess = cache(async (): Promise<AccessDecision> => {
     where: { id: employeeId },
     select: { id: true, firstName: true, lastName: true, isHrAdmin: true, isActive: true, isWhiteCollar: true },
   });
+  if (isDemoMode()) {
+    const sandbox = await getActiveDemoSandbox();
+    // If the temporary sandbox expired or its cookie is gone, redirect cleanly to /login instead of /no-access.
+    if (!employee || !sandbox || !sandbox.allIds.includes(employee.id)) {
+      return { kind: "signed-out" };
+    }
+    const decision = decideAccess(employee);
+    if (decision.kind !== "ok") return decision;
+    return { kind: "ok", employee: { ...decision.employee, demoSandboxIds: sandbox.allIds } };
+  }
   return decideAccess(employee);
 });
 

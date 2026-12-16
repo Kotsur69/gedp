@@ -16,8 +16,11 @@ import {
   LAST_NAMES,
   LOCATIONS,
   SAMPLE_PERFORMANCE_GOALS,
+  START_ANNOUNCEMENT_EN,
+  START_ANNOUNCEMENT_PL,
   TARGET_TYPES,
-  TO_BE_DIRECTED,
+  WELCOME_TEXT_EN,
+  WELCOME_TEXT_PL,
 } from "./seed-data";
 
 type Tx = Prisma.TransactionClient;
@@ -184,12 +187,16 @@ async function seedCycle(tx: Tx, year: number, status: "OTWARTY" | "ZAMKNIETY"):
 }
 
 async function seedReferenceData(tx: Tx): Promise<void> {
-  for (const key of CONTENT_BLOCK_KEYS) {
-    const data = { contentPl: TO_BE_DIRECTED, contentEn: TO_BE_DIRECTED, publishedAt: FIXED_PUBLISHED_AT };
+  const blocks: ReadonlyArray<{ key: (typeof CONTENT_BLOCK_KEYS)[number]; contentPl: string; contentEn: string }> = [
+    { key: "KOMUNIKAT_STARTOWY", contentPl: START_ANNOUNCEMENT_PL, contentEn: START_ANNOUNCEMENT_EN },
+    { key: "TEKST_POWITALNY", contentPl: WELCOME_TEXT_PL, contentEn: WELCOME_TEXT_EN },
+  ];
+  for (const block of blocks) {
+    const data = { contentPl: block.contentPl, contentEn: block.contentEn, publishedAt: FIXED_PUBLISHED_AT };
     await tx.contentBlock.upsert({
-      where: { key_version: { key, version: 1 } },
+      where: { key_version: { key: block.key, version: 1 } },
       update: data,
-      create: { key, version: 1, ...data },
+      create: { key: block.key, version: 1, ...data },
     });
   }
 }

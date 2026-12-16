@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { requireEmployee } from "@/server/current-employee";
 import { db } from "@/server/db";
+import { isDemoGlobalWriteBlocked } from "@/server/demo-guard";
 import { confirmImport, previewImport, type ImportCounts } from "@/server/import/pipeline";
 import { structureImport } from "@/server/import/structure";
 import {
@@ -46,7 +47,7 @@ export async function previewStructureImport(formData: FormData): Promise<Previe
 /** Step 2, "Zatwierdź import": writes the valid rows of the same file HR previewed. */
 export async function confirmStructureImport(formData: FormData): Promise<ConfirmResult> {
   const viewer = await requireEmployee();
-  if (!viewer.isHrAdmin) return { ok: false, code: "FORBIDDEN" };
+  if (!viewer.isHrAdmin || isDemoGlobalWriteBlocked()) return { ok: false, code: "FORBIDDEN" };
   const parsed = confirmSchema.safeParse({ file: formData.get("file"), fingerprint: formData.get("fingerprint") });
   if (!parsed.success) return { ok: false, code: validationCode(parsed.error) };
   try {

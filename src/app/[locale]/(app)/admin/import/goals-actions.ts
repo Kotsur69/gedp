@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { requireEmployee } from "@/server/current-employee";
 import { db } from "@/server/db";
+import { isDemoGlobalWriteBlocked } from "@/server/demo-guard";
 import { goalsImport } from "@/server/import/goals";
 import { parseGoalsImportOptions } from "@/server/import/goals-options";
 import { confirmImport, previewImport, type ImportCounts } from "@/server/import/pipeline";
@@ -62,7 +63,7 @@ export async function previewGoalsImport(formData: FormData): Promise<GoalsPrevi
 /** Step 2, "Zatwierdź import": writes the valid in-scope rows of the file and options HR previewed. */
 export async function confirmGoalsImport(formData: FormData): Promise<GoalsConfirmResult> {
   const viewer = await requireEmployee();
-  if (!viewer.isHrAdmin) return { ok: false, code: "FORBIDDEN" };
+  if (!viewer.isHrAdmin || isDemoGlobalWriteBlocked()) return { ok: false, code: "FORBIDDEN" };
   const parsed = confirmSchema.safeParse({
     file: formData.get("file"),
     options: formData.get("options"),

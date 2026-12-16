@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { isDemoMode } from "@/server/demo-config";
 import {
   getMailer,
   MAIL_SEND_TIMEOUT_MS,
@@ -97,7 +98,7 @@ function toRow(message: OutboxMessage): Prisma.NotificationOutboxCreateManyInput
  * invalid message, which rolls the action back.
  */
 export async function enqueueNotifications(tx: OutboxWriter, messages: readonly OutboxMessage[]): Promise<bigint[]> {
-  if (messages.length === 0) return [];
+  if (messages.length === 0 || isDemoMode()) return [];
   const data = messages.map(toRow);
   // ON CONFLICT DO NOTHING: a failing INSERT would abort the caller's whole transaction.
   const rows = await tx.notificationOutbox.createManyAndReturn({ data, skipDuplicates: true, select: { id: true } });
@@ -294,7 +295,7 @@ async function settleBounded<T, R>(
 
 async function dispatch(db: OutboxDb, ids: readonly bigint[] | null, options: DispatchOptions): Promise<DispatchSummary> {
   const summary: DispatchSummary = { claimed: 0, sent: 0, retrying: 0, failed: 0, fenced: 0 };
-  if (ids !== null && ids.length === 0) return summary;
+  if (isDemoMode() || (ids !== null && ids.length === 0)) return summary;
   // Before claiming: a configuration error must not burn an attempt of every row.
   const mailer = (options.mailer ?? getMailer)();
   // One "now" for the reap and the claim; each result reads the clock again when its send ended.

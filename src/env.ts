@@ -234,6 +234,8 @@ export function parseAppUrl(source: Source): { url: string | null } | { problem:
  * settings, and a link base. Names only, never values.
  */
 function productionMailProblems(source: Source): string[] {
+  // Public demo mode never sends outgoing SMTP mail (outbox enqueue is a no-op).
+  if (trimmed(source, "DEMO_MODE") === "true") return [];
   const problems: string[] = [];
   const transport = parseMailTransport(source);
   if ("problem" in transport) {

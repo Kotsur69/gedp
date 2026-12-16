@@ -5,7 +5,7 @@ import { PRIMARY_ACTION, SECONDARY_ACTION, StatusCard } from "@/components/statu
 import { LOCALE_COOKIE, resolveLocale } from "@/i18n/config";
 import { resolveTheme, THEME_COOKIE } from "@/theme/config";
 import messages from "../../messages/global-error.json";
-import { gilroy } from "./fonts";
+import { brandFont } from "./fonts";
 import "./globals.css";
 
 // Last-resort 500 page: shown only when the root layout ([locale]/layout.tsx) itself fails, so it
@@ -43,7 +43,7 @@ export default function GlobalError({ error, retry }: GlobalErrorProps) {
   const footnote = digest ? t.reference.replace("{digest}", () => digest) : undefined;
 
   return (
-    <html lang={locale} data-theme={theme} className={`${gilroy.variable} h-full antialiased`}>
+    <html lang={locale} data-theme={theme} className={`${brandFont.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans">
         <title>{t.serverError}</title>
         <StatusCard

@@ -105,5 +105,5 @@ export const config = {
   // /api/authorize-x or /api/cronjob is still gated. A cron caller (Vercel Cron, the on-prem timer)
   // has no session; every /api/cron route checks its bearer secret itself (src/server/cron-auth.ts).
   // Every exclusion is anchored, so "/favicon.icoX" or "/_next/staticX" are still gated.
-  matcher: ["/((?!api/(?:auth|cron)(?:/|$)|_next/(?:static|image)(?:/|$)|brand/|favicon\\.ico$).*)"],
+  matcher: ["/((?!api/(?:auth|cron)(?:/|$)|_next/(?:static|image)(?:/|$)|brand/|favicon\\.ico$|icon\\.svg$).*)"],
 };

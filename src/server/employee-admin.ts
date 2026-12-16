@@ -11,6 +11,7 @@ import {
   type EmployeeFieldChange,
 } from "@/domain/employee-edit";
 import { writeAudit } from "@/server/audit";
+import { demoVisibleEmployeeWhere } from "@/server/demo-guard";
 import { HIERARCHY_TX_OPTIONS, HierarchyCycleError, lockHierarchy, rebuildHierarchy } from "@/server/hierarchy";
 import { requireActiveHrAdmin, type Viewer } from "@/server/permissions";
 
@@ -150,7 +151,9 @@ export async function listEmployees(
   filters: EmployeeListFilters,
 ): Promise<EmployeeListPage> {
   await requireActiveHrAdmin(db, viewer);
-  const where = employeeListWhere(filters);
+  const demoFilter = demoVisibleEmployeeWhere(viewer.demoSandboxIds);
+  const baseWhere = employeeListWhere(filters);
+  const where: Prisma.EmployeeWhereInput = demoFilter ? { AND: [baseWhere, demoFilter] } : baseWhere;
   const total = await db.employee.count({ where });
   const pageCount = Math.max(1, Math.ceil(total / EMPLOYEE_PAGE_SIZE));
   // A page past the end (bookmarked URL, list shrank) shows the last page instead of nothing.
@@ -178,15 +181,22 @@ export interface EmployeeFilterOptions {
 
 export async function loadEmployeeFilterOptions(db: EmployeeAdminDb, viewer: Viewer): Promise<EmployeeFilterOptions> {
   await requireActiveHrAdmin(db, viewer);
+  const demoFilter = demoVisibleEmployeeWhere(viewer.demoSandboxIds);
+  const deptWhere: Prisma.EmployeeWhereInput = demoFilter
+    ? { AND: [{ department: { not: null } }, demoFilter] }
+    : { department: { not: null } };
+  const managerWhere: Prisma.EmployeeWhereInput = demoFilter
+    ? { AND: [{ isActive: true }, demoFilter] }
+    : { isActive: true };
   const [departments, managers] = await Promise.all([
     db.employee.findMany({
-      where: { department: { not: null } },
+      where: deptWhere,
       distinct: ["department"],
       select: { department: true },
       orderBy: { department: "asc" },
     }),
     db.employee.findMany({
-      where: { isActive: true },
+      where: managerWhere,
       select: { amei: true, firstName: true, lastName: true },
       orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
     }),

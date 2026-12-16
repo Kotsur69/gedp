@@ -4,6 +4,8 @@ import { z } from "zod";
 import { authConfig, authSettings } from "@/auth.config";
 import { DEV_LOGIN_PROVIDER_ID, PASSWORD_LOGIN_PROVIDER_ID } from "@/server/auth-settings";
 import { db } from "@/server/db";
+import { DEMO_LOGIN_PROVIDER_ID, DEMO_ROLES } from "@/server/demo-config";
+import { employeeIdForDemoRole, findSandboxByToken } from "@/server/demo-sandbox";
 import { authenticateWithPassword } from "@/server/password-login";
 
 // Login providers are chosen by configuration (ACC-03). Today only the dev picker exists;
@@ -38,7 +40,36 @@ const passwordLogin = Credentials({
   authorize: (raw) => authenticateWithPassword(db(), raw),
 });
 
+// Public demo sandbox sign-in: resolves the visitor's own sandbox token + role to one of their
+// temporary personas. Never trusts an arbitrary employeeId from the client.
+const demoLoginInput = z.object({
+  sandboxToken: z.string().min(16).max(200),
+  role: z.enum(DEMO_ROLES),
+});
+
+const demoLogin = Credentials({
+  id: DEMO_LOGIN_PROVIDER_ID,
+  name: "Demo sandbox",
+  credentials: { sandboxToken: {}, role: {} },
+  async authorize(raw) {
+    const parsed = demoLoginInput.safeParse(raw);
+    if (!parsed.success) return null;
+    const sandbox = await findSandboxByToken(db(), parsed.data.sandboxToken);
+    if (!sandbox) return null;
+    const employeeId = employeeIdForDemoRole(sandbox, parsed.data.role);
+    const employee = await db().employee.findUnique({
+      where: { id: employeeId },
+      select: { id: true, email: true, firstName: true, lastName: true },
+    });
+    if (!employee) return null;
+    return { id: String(employee.id), email: employee.email, name: `${employee.firstName} ${employee.lastName}` };
+  },
+});
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
-  providers: [...(authSettings.passwordLogin ? [passwordLogin] : []), ...(authSettings.devLogin ? [devLogin] : [])],
+  // In DEMO_MODE, only the sandbox provider is mounted: password and dev pickers are completely disabled.
+  providers: authSettings.demoMode
+    ? [demoLogin]
+    : [...(authSettings.passwordLogin ? [passwordLogin] : []), ...(authSettings.devLogin ? [devLogin] : [])],
 });

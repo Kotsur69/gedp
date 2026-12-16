@@ -9,6 +9,7 @@ import {
   type GoalEditScope,
 } from "@/domain/document-status";
 import type { CycleGoalLimits } from "@/domain/performance-goal";
+import { isDemoHrTargetAllowed } from "@/server/demo-guard";
 import {
   ForbiddenError,
   NotFoundError,
@@ -221,6 +222,9 @@ export async function lockHrGoalDocument(tx: Tx, viewer: Viewer, documentId: num
   const status = locked ? statusOf(locked) : null;
   if (!locked || status === null) throw new NotFoundError(`document ${documentId}`);
   if (locked.employeeId === viewer.id) throw new ForbiddenError("edit", `document ${documentId}: HR does not correct their own`);
+  if (!isDemoHrTargetAllowed(viewer, locked.employeeId)) {
+    throw new ForbiddenError("edit", `document ${documentId}: demo read-only for shared company documents`);
+  }
   return {
     documentId,
     employeeId: locked.employeeId,

@@ -57,7 +57,7 @@
       "WARTOSCI": "Wartości firmy w praktyce",
       "BHP": "Osobiste zaangażowanie w BHP"
     },
-    "believeInZero": "Believe in Zero",
+    "believeInZero": "Bezpieczeństwo przede wszystkim",
     "documentStatus": {
       "SZKIC": "Szkic",
       "DO_WALIDACJI": "Do walidacji",
@@ -238,7 +238,7 @@
   },
   "groupGoals": {
     "sectionTitle": "Wspólne cele i oczekiwania całej Grupy",
-    "sectionDescription": "Zestaw globalnych standardów i zachowań oczekiwanych od pracowników ArcelorMittal w całej Grupie",
+    "sectionDescription": "Zestaw globalnych standardów i zachowań oczekiwanych od pracowników w całej organizacji",
     "acknowledge": "Potwierdzam zapoznanie",
     "acknowledgedOn": "Potwierdzono {date}",
     "acknowledgedBadge": "Potwierdzony",
@@ -757,11 +757,11 @@
         "REQUIRED": "Pole jest wymagane",
         "TOO_LONG": "Wartość jest za długa",
         "INVALID_TEXT": "Wartość zawiera znaki nowej linii lub niewidoczne znaki sterujące",
-        "INVALID_AMEI": "Nieprawidłowy AMEI",
+        "INVALID_AMEI": "Nieprawidłowe ID pracownika",
         "INVALID_EMAIL": "Nieprawidłowy adres e-mail",
         "INVALID_BOOLEAN": "Wartość musi być TAK lub NIE",
         "INVALID_DATE": "Data musi mieć format RRRR-MM-DD",
-        "DUPLICATE_AMEI": "AMEI powtarza się w pliku",
+        "DUPLICATE_AMEI": "ID pracownika powtarza się w pliku",
         "DUPLICATE_EMAIL": "Adres e-mail powtarza się w pliku lub należy do innej osoby",
         "UNKNOWN_MANAGER": "Przełożonego nie ma ani w pliku, ani w bazie",
         "MANAGER_REJECTED": "Wiersz przełożonego zawiera błędy i nie zostanie zaimportowany",
@@ -789,11 +789,11 @@
         "requiredColumnOnly": "Kolumna tak, wartość może być pusta",
         "optional": "Nie",
         "fields": {
-          "amei": "Numer AMEI pracownika - unikalny w pliku (litery i cyfry, 3-20 znaków).",
+          "amei": "ID pracownika (kolumna `amei`) - unikalne w pliku (litery i cyfry, 3-20 znaków).",
           "email": "Służbowy adres e-mail - unikalny.",
           "firstName": "Imię.",
           "lastName": "Nazwisko.",
-          "managerAmei": "AMEI przełożonego (z pliku albo już w aplikacji). Puste = szczyt struktury.",
+          "managerAmei": "ID przełożonego (z pliku albo już w aplikacji). Puste = szczyt struktury.",
           "department": "Dział.",
           "position": "Stanowisko.",
           "location": "Lokalizacja.",
@@ -875,11 +875,11 @@
           "NO_DATA_SHEETS": "Skoroszyt nie zawiera żadnego arkusza z formatu importu",
           "MISSING_COLUMN": "Brak wymaganej kolumny",
           "DUPLICATE_COLUMN": "Kolumna występuje więcej niż raz",
-          "SCOPE_UNKNOWN_PEOPLE": "Wybrany zakres zawiera AMEI, którego nie ma w aplikacji",
+          "SCOPE_UNKNOWN_PEOPLE": "Wybrany zakres zawiera ID pracownika, którego nie ma w aplikacji",
           "REQUIRED": "Pole jest wymagane",
-          "INVALID_AMEI": "Nieprawidłowy AMEI",
+          "INVALID_AMEI": "Nieprawidłowe ID pracownika",
           "INVALID_YEAR": "Rok musi mieć cztery cyfry",
-          "UNKNOWN_EMPLOYEE": "Nie ma pracownika o tym AMEI",
+          "UNKNOWN_EMPLOYEE": "Nie ma pracownika o tym ID",
           "UNKNOWN_CYCLE": "Nie ma cyklu dla tego roku",
           "DOCUMENT_NOT_DRAFT": "Dokument nie jest szkicem - zaznacz zgodę na zmiany w dokumentach po wysłaniu",
           "GOAL_ID_INVALID": "Identyfikator celu musi być liczbą całkowitą",
@@ -934,7 +934,7 @@
           "rules": {
             "format": "Plik Excel (.xlsx), jeden arkusz na rodzaj danych - nazwy arkuszy jak poniżej (wielkość liter nie ma znaczenia). Inne arkusze są pomijane.",
             "template": "Najprościej: wyeksportuj te same dane w „Eksport danych”, popraw je w Excelu i zaimportuj - nazwy arkuszy i kolumn są takie same. Kolumny tylko do odczytu (imię, nazwisko, dział, daty zmian) są ignorowane.",
-            "key": "Każdy wiersz wskazuje osobę i cykl: AMEI + rok. Wiersz 1 to nagłówki, maksymalnie {maxRows} wierszy w całym pliku.",
+            "key": "Każdy wiersz wskazuje osobę i cykl: ID pracownika + rok. Wiersz 1 to nagłówki, maksymalnie {maxRows} wierszy w całym pliku.",
             "matching": "Cel jest zmieniany, gdy podasz jego id_celu albo gdy osoba ma w tym cyklu dokładnie jeden cel o tym tytule (działaniu); w przeciwnym razie powstaje nowy cel.",
             "optional": "Brak kolumny nieobowiązkowej = wartość pozostaje bez zmian (nowy cel: wartość domyślna). Pusta komórka w istniejącej kolumnie czyści wartość.",
             "values": "Pola sprawdzane są tak samo jak w formularzach celów: waga 1-100, termin w roku cyklu, typ wartości i kompetencja z katalogu cyklu. Cel w stanie W_PLANIE musi mieć wszystkie pola.",
@@ -945,14 +945,14 @@
           "columns": {
             "groupGoals": {
               "year": "Rok cyklu, np. 2027.",
-              "amei": "AMEI pracownika.",
+              "amei": "ID pracownika.",
               "goalType": "PRZYWODZTWO, WARTOSCI albo BHP.",
               "acknowledged": "TAK potwierdza cel. NIE przy celu niepotwierdzonym nic nie zmienia; potwierdzenia nie można cofnąć. Potwierdzenie z importu jest w audycie zapisane jako zmiana HR.",
               "hsCommitment": "Tylko BHP: zobowiązanie pracownika (do 1000 znaków)."
             },
             "performanceGoals": {
               "year": "Rok cyklu, np. 2027.",
-              "amei": "AMEI pracownika.",
+              "amei": "ID pracownika.",
               "goalId": "Identyfikator celu do zmiany (opcjonalny).",
               "title": "Tytuł celu.",
               "description": "Opis.",
@@ -967,7 +967,7 @@
             },
             "developmentGoals": {
               "year": "Rok cyklu, np. 2027.",
-              "amei": "AMEI pracownika.",
+              "amei": "ID pracownika.",
               "goalId": "Identyfikator celu do zmiany (opcjonalny).",
               "competency": "Kompetencja z katalogu cyklu (nazwa PL lub EN). Pusta, gdy podajesz kompetencję własną.",
               "competencyCustom": "Kompetencja wpisana ręcznie, zamiast kompetencji z katalogu (wypełnij jedną z dwóch).",
@@ -984,7 +984,7 @@
       }
     },
     "employeeFields": {
-      "amei": "AMEI",
+      "amei": "ID pracownika",
       "email": "E-mail",
       "firstName": "Imię",
       "lastName": "Nazwisko",
@@ -1003,9 +1003,9 @@
       "intro": "Wyszukaj osobę i popraw jej dane. Każda zmiana trafia do dziennika audytu, a zmiana przełożonego od razu zmienia, kto widzi dane tej osoby.",
       "filtersTitle": "Wyszukiwanie i filtry",
       "search": "Szukaj",
-      "searchHint": "Imię, nazwisko, AMEI lub e-mail",
+      "searchHint": "Imię, nazwisko, ID pracownika lub e-mail",
       "anyDepartment": "Wszystkie działy",
-      "managerFilter": "AMEI przełożonego",
+      "managerFilter": "ID przełożonego",
       "all": "Wszyscy",
       "apply": "Pokaż wyniki",
       "clear": "Wyczyść filtry",
@@ -1020,23 +1020,23 @@
       "page": "Strona {page} z {pages}",
       "edit": {
         "title": "Edycja danych pracownika",
-        "identityHint": "AMEI, e-mail, imię, nazwisko i White Collar zmienia import struktury.",
-        "managerHint": "Wpisz AMEI przełożonego. Puste pole oznacza szczyt struktury.",
+        "identityHint": "ID pracownika, e-mail, imię, nazwisko i White Collar zmienia import struktury.",
+        "managerHint": "Wpisz ID przełożonego. Puste pole oznacza szczyt struktury.",
         "flags": "Uprawnienia i status",
         "auditNote": "Zmiana zostanie zapisana w dzienniku audytu.",
         "saving": "Zapisywanie…",
         "saved": "Zapisano zmiany: {name}.",
         "unchanged": "Bez zmian: {name}.",
         "reload": "Wczytaj aktualne dane",
-        "validatorOverrideHint": "AMEI osoby, która zatwierdza dokumenty tego pracownika obok przełożonego. Potrzebny, gdy pracownik nie ma przełożonego. Puste pole oznacza brak."
+        "validatorOverrideHint": "ID osoby, która zatwierdza dokumenty tego pracownika obok przełożonego. Potrzebny, gdy pracownik nie ma przełożonego. Puste pole oznacza brak."
       },
       "errors": {
         "INVALID_INPUT": "Popraw zaznaczone pola.",
-        "INVALID_AMEI": "AMEI może zawierać tylko litery i cyfry (od 3 do 20 znaków).",
+        "INVALID_AMEI": "ID pracownika może zawierać tylko litery i cyfry (od 3 do 20 znaków).",
         "TEXT_TOO_LONG": "Wpisz maksymalnie 200 znaków.",
         "INVALID_TEXT": "Usuń znaki nowej linii i znaki niewidoczne.",
         "SELF_MANAGER": "Pracownik nie może być swoim własnym przełożonym.",
-        "UNKNOWN_MANAGER": "Nie ma pracownika o tym AMEI.",
+        "UNKNOWN_MANAGER": "Nie ma pracownika o tym ID.",
         "HIERARCHY_CYCLE": "Ta zmiana utworzyłaby pętlę w strukturze: wybrany przełożony podlega tej osobie.",
         "SELF_LOCKOUT": "Nie możesz dezaktywować siebie ani odebrać sobie roli administratora HR.",
         "STALE": "Ktoś zmienił dane tej osoby w międzyczasie. Wczytaj aktualne dane i wprowadź swoje zmiany ponownie.",
@@ -1044,7 +1044,7 @@
         "FORBIDDEN": "Tylko HR może edytować dane pracowników.",
         "FAILED": "Nie udało się zapisać zmian. Spróbuj ponownie.",
         "SELF_VALIDATOR": "Pracownik nie może walidować własnego dokumentu.",
-        "UNKNOWN_VALIDATOR": "Nie ma pracownika o tym AMEI.",
+        "UNKNOWN_VALIDATOR": "Nie ma pracownika o tym ID.",
         "INACTIVE_VALIDATOR": "Ta osoba nie może się zalogować (jest nieaktywna lub spoza White Collar), więc nie zatwierdzi dokumentu."
       },
       "overrideLabel": "Walidator zastępczy:",
@@ -1331,12 +1331,12 @@
         "department": "Dział",
         "all": "Wszyscy"
       },
-      "ameiLabel": "AMEI pracownika",
-      "ameiHint": "Zacznij wpisywać AMEI, aby zobaczyć podpowiedzi.",
-      "addPeopleLabel": "Dodaj osoby (AMEI)",
+      "ameiLabel": "ID pracownika",
+      "ameiHint": "Zacznij wpisywać ID pracownika, aby zobaczyć podpowiedzi.",
+      "addPeopleLabel": "Dodaj osoby (ID pracownika)",
       "addPeople": "Dodaj",
-      "addPeopleHint": "Możesz wkleić kilka AMEI oddzielonych przecinkiem, spacją lub nową linią (maks. {max}).",
-      "invalidAmei": "Nieprawidłowe AMEI (dozwolone litery A–Z i cyfry, 3–20 znaków): {ameis}",
+      "addPeopleHint": "Możesz wkleić kilka ID oddzielonych przecinkiem, spacją lub nową linią (maks. {max}).",
+      "invalidAmei": "Nieprawidłowe ID (dozwolone litery A–Z i cyfry, 3–20 znaków): {ameis}",
       "tooManyPeople": "Można wybrać najwyżej {max} osób. Dla większej grupy wybierz dział albo „Wszyscy”.",
       "selectedCount": "Wybrano: {count, plural, one {# osobę} few {# osoby} many {# osób} other {# osoby}}",
       "removePerson": "Usuń {amei} z wyboru",
@@ -1363,7 +1363,7 @@
         "CSV_SINGLE_TYPE": "Plik CSV może zawierać tylko jeden rodzaj danych. Wybierz jeden albo format Excel.",
         "FORBIDDEN": "Nie masz uprawnień do eksportu danych.",
         "NO_CYCLE": "Nie ma cyklu dla wybranego roku.",
-        "UNKNOWN_PEOPLE": "Nie znaleziono pracowników o AMEI:",
+        "UNKNOWN_PEOPLE": "Nie znaleziono pracowników o ID:",
         "NO_PEOPLE": "W wybranym zakresie nie ma żadnej osoby.",
         "TOO_LARGE": "Zakres jest zbyt duży na jeden plik. Zawęź wybór (np. do działu).",
         "FAILED": "Nie udało się przygotować eksportu. Spróbuj ponownie."
@@ -1379,11 +1379,11 @@
       "exportEmployeeData": "Eksportuj wszystkie dane pracownika",
       "title": "Dziennik audytu",
       "cardHint": "Kto, kiedy i co zmienił; eksport wszystkich danych pracownika (RODO)",
-      "intro": "Przeglądaj zapisane zmiany: kto je wprowadził, kiedy i czego dotyczyły, z wartościami przed i po zmianie. Wpisz AMEI pracownika w polu „Dotyczy pracownika”, aby zobaczyć jego historię i pobrać wszystkie jego dane.",
+      "intro": "Przeglądaj zapisane zmiany: kto je wprowadził, kiedy i czego dotyczyły, z wartościami przed i po zmianie. Wpisz ID pracownika w polu „Dotyczy pracownika”, aby zobaczyć jego historię i pobrać wszystkie jego dane.",
       "readOnlyNote": "Dziennik jest tylko do odczytu: wpisów nie można zmienić ani usunąć.",
       "filtersTitle": "Filtry",
-      "ameiHint": "AMEI osoby, która wprowadziła zmianę",
-      "affectedHint": "AMEI osoby, której dane dotyczą",
+      "ameiHint": "ID osoby, która wprowadziła zmianę",
+      "affectedHint": "ID osoby, której dane dotyczą",
       "from": "Od",
       "to": "Do",
       "anyChange": "Wszystkie zmiany",
@@ -1408,8 +1408,8 @@
       "pagination": "Strony dziennika",
       "page": "Strona {page} z {pages}",
       "problems": {
-        "UNKNOWN_ACTOR": "Nie znaleziono osoby o podanym AMEI w polu „Kto”.",
-        "UNKNOWN_EMPLOYEE": "Nie znaleziono pracownika o podanym AMEI w polu „Dotyczy pracownika”.",
+        "UNKNOWN_ACTOR": "Nie znaleziono osoby o podanym ID w polu „Kto”.",
+        "UNKNOWN_EMPLOYEE": "Nie znaleziono pracownika o podanym ID w polu „Dotyczy pracownika”.",
         "INVALID_TYPE": "Nieznany typ zmiany. Wybierz typ z listy.",
         "INVALID_RANGE": "Data „Od” jest późniejsza niż data „Do”.",
         "INVALID_DATE": "Nieprawidłowa data w zakresie dat. Wybierz datę z kalendarza."
@@ -1484,7 +1484,7 @@
       "noCycle": "Nie ma jeszcze żadnego cyklu.",
       "filtersTitle": "Wyszukiwanie i filtry",
       "search": "Szukaj",
-      "searchHint": "Imię, nazwisko, AMEI lub dział pracownika",
+      "searchHint": "Imię, nazwisko, ID pracownika lub dział pracownika",
       "status": "Status",
       "anyStatus": "Wszystkie statusy",
       "apply": "Pokaż wyniki",
@@ -1573,14 +1573,14 @@
     "tableCaption": "{report} – rok {year}",
     "columns": {
       "name": "Imię i nazwisko",
-      "amei": "AMEI",
+      "amei": "ID pracownika",
       "department": "Dział",
       "location": "Lokalizacja",
       "manager": "Przełożony",
       "status": "Status dokumentu",
       "weightSum": "Suma wag (%)",
       "validator": "Walidator",
-      "validatorAmei": "AMEI walidatora",
+      "validatorAmei": "ID walidatora",
       "inValidationSince": "Do walidacji od",
       "daysWaiting": "Dni oczekiwania",
       "people": "Osoby",
@@ -1630,7 +1630,8 @@
     "errors": {
       "invalid": "Wybierz osobę z listy.",
       "signin": "Nie udało się zalogować. Spróbuj ponownie.",
-      "credentials": "Nieprawidłowy e-mail lub hasło."
+      "credentials": "Nieprawidłowy e-mail lub hasło.",
+      "demoFull": "Wszystkie tymczasowe sesje demo są obecnie zajęte. Spróbuj ponownie za kilka minut."
     },
     "flags": {
       "hr": "HR",
@@ -2027,5 +2028,122 @@
       "NOT_FOUND": "Tego wpisu już nie ma – lista została odświeżona.",
       "FAILED": "Nie udało się zapisać. Spróbuj ponownie."
     }
+  },
+  "demo": {
+    "badge": "Interaktywne demo · Prywatny sandbox 2h",
+    "loginIntro": "Przetestuj pełny proces rocznych celów i rozwoju bez zakładania konta. Każdy odwiedzający otrzymuje własny, odizolowany sandbox, który wygasa automatycznie po 2 godzinach bezczynności.",
+    "loginExpired": "Twoja poprzednia tymczasowa sesja demo wygasła. Uruchom nowy sandbox poniżej.",
+    "startPrimary": "Uruchom interaktywne demo",
+    "starting": "Przygotowywanie sandboxa…",
+    "orPickRole": "Lub zacznij od wybranej roli",
+    "sandboxGuarantee": "Twoje cele, walidacje i wpisy w CV są widoczne wyłącznie w Twojej sesji i nie wpływają na innych odwiedzających.",
+    "roles": {
+      "employee": {
+        "label": "Pracownik",
+        "persona": "Anna Nowak",
+        "description": "Ustaw cele Grupy, wydajnościowe (100%) i rozwojowe na 2027, skopiuj cele z 2026, edytuj CV i wyślij do N+1."
+      },
+      "manager": {
+        "label": "Przełożony (N+1)",
+        "persona": "Piotr Kowalski",
+        "description": "Waliduj przesłane cele Anny i Tomasza, edytuj/zwracaj/zatwierdzaj, kaskaduj cele zespołowe i wystaw ocenę 1–5."
+      },
+      "hr": {
+        "label": "Administrator HR",
+        "persona": "Katarzyna Wiśniewska",
+        "description": "Przeglądaj raporty firmowe, eksporty Excel, dziennik audytu, podgląd importu oraz korekty HR na dokumentach sandboxa."
+      }
+    },
+    "bar": {
+      "regionLabel": "Sterowanie trybem demo",
+      "sandboxTag": "Sandbox demo",
+      "ttlNote": "Prywatna sesja · auto-reset po 2h",
+      "switchRoleLabel": "Zmień perspektywę",
+      "switching": "Przełączanie…",
+      "guideLabel": "Przewodnik",
+      "guideButton": "Przewodnik ({done}/{total})",
+      "guideHide": "Ukryj przewodnik",
+      "resetButton": "Resetuj demo",
+      "resetting": "Resetowanie…",
+      "resetConfirm": "Zresetować swój sandbox demo i zacząć od nowa?"
+    },
+    "guide": {
+      "title": "Co warto przetestować w tym demo",
+      "subtitle": "Przejdź pełny obieg pracownik → przełożony N+1 → HR w swoim tymczasowym sandboxie. Odhaczaj kolejne kroki po drodze.",
+      "progress": "Ukończono {done} z {total}",
+      "openStep": "Otwórz",
+      "switchAndTry": "Przełącz na: {role}",
+      "markDone": "Oznacz krok jako wykonany",
+      "steps": {
+        "setGoals": {
+          "title": "1. Ustal cele na 2027 jako Pracownik",
+          "description": "Potwierdź 3 cele Grupy (w tym zobowiązanie BHP), dodaj cele wydajnościowe sumujące się do 100% (albo użyj Kopiuj z poprzedniego roku, aby skopiować z 2026) i dodaj co najmniej jeden cel rozwojowy."
+        },
+        "submitGoals": {
+          "title": "2. Wyślij pakiet do przełożonego (N+1)",
+          "description": "Gdy lista warunków zamknięcia w Centrum celów będzie spełniona, kliknij Wyślij do walidacji, aby zmienić status dokumentu ze Szkicu na Do walidacji."
+        },
+        "validateAsN1": {
+          "title": "3. Przełącz się na Przełożonego (N+1) i oceń",
+          "description": "Użyj przełącznika ról powyżej, aby wejść jako Piotr Kowalski (N+1). W zakładce Mój zespół zobaczysz dokument Anny (oraz gotowy dokument Tomasza): przetestuj edycję N+1, odesłanie zmian, zatwierdzenie, cel zespołowy i ocenę 1–5."
+        },
+        "documentAndCv": {
+          "title": "4. Sprawdź dokument do druku, oceny i CV",
+          "description": "Otwórz pełny Dokument GEDP (przetestuj Drukuj / Zapisz jako PDF), sprawdź ocenę za 2026 w Moje informacje → Moje oceny i edytuj swoje CV."
+        },
+        "exploreHr": {
+          "title": "5. Przetestuj panel HR, raporty i eksporty",
+          "description": "Przełącz się na Administratora HR, aby obejrzeć raporty organizacji, pobrać pliki Excel, przejrzeć dziennik audytu, przetestować podgląd importu albo wykonać korektę HR / cofnięcie statusu na dokumencie Anny lub Tomasza."
+        }
+      }
+    },
+    "adminNotice": {
+      "title": "Tryb demo: globalna konfiguracja HR jest chroniona",
+      "body": "Przeglądanie, raporty, eksporty Excel / RODO, podgląd importu oraz korekty HR i cofanie statusów dla Twoich dokumentów sandboxa (Anna Nowak i Tomasz Zieliński) działają w pełni. Globalne zmiany cykli, katalogów, treści, pracowników i wspólnych dokumentów firmy są tylko do odczytu, aby każdy odwiedzający startował z czystego stanu."
+    }
+  },
+  "helpGuide": {
+    "title": "Jak działa system GEDP",
+    "subtitle": "Przegląd rocznego procesu wyznaczania celów, walidacji, oceniania i planowania rozwoju.",
+    "overviewTitle": "Główne możliwości",
+    "cards": {
+      "goals": {
+        "title": "Trzyczęściowe Centrum celów",
+        "body": "Każdy cykl łączy obowiązkowe cele Grupy (Przywództwo, Wartości, zobowiązanie BHP), ważone cele wydajnościowe sumujące się do 100% z typami targetu i datami oraz indywidualny plan rozwoju."
+      },
+      "workflow": {
+        "title": "Dwukierunkowa walidacja N+1 i porównanie wersji",
+        "body": "Pracownik wysyła pakiet celów do bezpośredniego przełożonego (N+1), który może go zatwierdzić, zwrócić z komentarzem lub wprowadzić zmiany z automatycznymi migawkami rewizji i podglądem różnic."
+      },
+      "document": {
+        "title": "Oceny roczne, dokument A4 PDF i CV",
+        "body": "Przełożeni wystawiają oceny wyników i potencjału w skali 1–5, pracownicy prowadzą ustrukturyzowane 7-sekcyjne CV, a cały cykl składa się w gotowy do druku dokument A4."
+      },
+      "hr": {
+        "title": "Nadzór HR, raporty i dziennik audytu",
+        "body": "HR zarządza cyklami rocznymi, monitoruje kompletność i opóźnienia walidacji w organizacji, generuje eksporty Excel/RODO, wykonuje audytowane korekty i przegląda niezmienialny dziennik zmian."
+      }
+    },
+    "rolesTitle": "Role i widoczność danych",
+    "roles": {
+      "employee": {
+        "name": "Pracownik",
+        "summary": "Widzi i edytuje wyłącznie własne cele, CV, oceny oraz dokument GEDP; aktualizuje postęp celów w trakcie roku."
+      },
+      "manager": {
+        "name": "Bezpośredni przełożony (N+1)",
+        "summary": "Waliduje pakiety swoich podwładnych, kaskaduje cele zespołowe, wystawia oceny roczne oraz przegląda statystyki i raporty zespołu."
+      },
+      "senior": {
+        "name": "Przełożony wyższego szczebla (N+2+)",
+        "summary": "Posiada wgląd tylko do odczytu w całe poddrzewo organizacyjne oraz raporty postępu dla swojego obszaru."
+      },
+      "hr": {
+        "name": "Administrator HR",
+        "summary": "Nadzoruje cykle firmowe, pracowników, dokumenty, audytowane korekty, eksporty Excel/RODO oraz dziennik audytu."
+      }
+    },
+    "sandboxTitle": "Jak działa ten interaktywny sandbox demo",
+    "sandboxBody": "Każdy odwiedzający otrzymuje własny, odizolowany sandbox (Anna Nowak, Tomasz Zieliński, Piotr Kowalski N+1 oraz Katarzyna Wiśniewska HR), który automatycznie wygasa i jest czyszczony po 2 godzinach bezczynności. Użyj przełącznika ról na górnym pasku, aby na żywo sprawdzić perspektywę pracownika i przełożonego N+1, lub kliknij Resetuj demo w dowolnym momencie."
   }
 }

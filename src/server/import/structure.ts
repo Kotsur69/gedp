@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { ImportKind } from "@/generated/prisma/enums";
+import { DEMO_AMEI_PREFIX, isDemoMode } from "@/server/demo-config";
 import { findManagerCycles, HIERARCHY_TX_OPTIONS, lockHierarchy, type HierarchyNode } from "@/server/hierarchy";
 import type { FieldChange, ImportDb, ImportHandler, ImportIssue, ImportPlan, ImportValue, PlannedChange } from "./pipeline";
 import {
@@ -446,6 +447,7 @@ export function planStructure(table: RawTable, existing: readonly ExistingEmploy
 /** Snapshot of every employee (active or not) in import shape. */
 export async function loadExistingEmployees(db: ImportDb): Promise<ExistingEmployee[]> {
   const rows = await db.employee.findMany({
+    ...(isDemoMode() ? { where: { NOT: { amei: { startsWith: DEMO_AMEI_PREFIX } } } } : {}),
     orderBy: { id: "asc" },
     select: {
       id: true,

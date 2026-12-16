@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { CurrentEmployee } from "@/server/access";
+import { DEMO_AMEI_PREFIX, isDemoAmei, isDemoMode } from "@/server/demo-config";
 
 // The ONLY place that decides who may see, edit or validate whose data (plan sections 3 and 6,
 // ACC-10..13). Pages, server actions, exports and reports call these functions; none of them
@@ -31,7 +32,7 @@ import type { CurrentEmployee } from "@/server/access";
 //   so a manager change committed between check and write cannot slip through.
 // - List queries use scopedEmployeesWhere / scopedDocumentsWhere; never spread a scope object.
 
-export type Viewer = Pick<CurrentEmployee, "id" | "isHrAdmin">;
+export type Viewer = Pick<CurrentEmployee, "id" | "isHrAdmin" | "demoSandboxIds">;
 
 export type DocumentAction = "view" | "edit" | "validate";
 
@@ -46,6 +47,8 @@ export interface AccessSubject {
   employeeId: number;
   managerId: number | null;
   validatorOverrideId: number | null;
+  /** Optional in unit tests; populated by accessSubjectSelect so demo mode isolates sandboxes. */
+  amei?: string;
 }
 
 const NONE: Permissions = Object.freeze({ view: false, edit: false, validate: false });
@@ -60,14 +63,19 @@ const isDbId = (id: number): boolean => Number.isSafeInteger(id) && id >= 1 && i
  * structure (depth >= 1). Callers holding rows should use permissionsFromRow instead.
  */
 export function decidePermissions(viewer: Viewer, subject: AccessSubject, viewerIsAncestor: boolean): Permissions {
+  const demo = isDemoMode();
+  if (demo && subject.amei && isDemoAmei(subject.amei) && !(viewer.demoSandboxIds?.includes(subject.employeeId) ?? false)) {
+    return NONE;
+  }
   const isSelf = viewer.id === subject.employeeId;
   // Nobody validates their own document, even if misconfigured as their own override.
   // managerId is checked directly (not only via the closure), so N+1 rights never lag a rebuild.
   const isValidator =
     !isSelf && (subject.managerId === viewer.id || subject.validatorOverrideId === viewer.id);
+  const hrCanEdit = viewer.isHrAdmin && (!demo || (viewer.demoSandboxIds?.includes(subject.employeeId) ?? false));
   return {
     view: viewer.isHrAdmin || isSelf || viewerIsAncestor || isValidator,
-    edit: viewer.isHrAdmin || isSelf,
+    edit: hrCanEdit || isSelf,
     validate: isValidator,
   };
 }
@@ -88,6 +96,7 @@ export function hasValidator(subject: Pick<AccessSubject, "managerId" | "validat
 export function accessSubjectSelect(viewer: Viewer) {
   return {
     id: true,
+    amei: true,
     managerId: true,
     validatorOverrideId: true,
     ancestors: { where: { ancestorId: viewer.id, depth: { gte: 1 } }, select: { depth: true }, take: 1 },
@@ -96,6 +105,7 @@ export function accessSubjectSelect(viewer: Viewer) {
 
 export interface AccessSubjectRow {
   id: number;
+  amei?: string;
   managerId: number | null;
   validatorOverrideId: number | null;
   ancestors: readonly { depth: number }[];
@@ -105,7 +115,7 @@ export interface AccessSubjectRow {
 export function permissionsFromRow(viewer: Viewer, row: AccessSubjectRow): Permissions {
   return decidePermissions(
     viewer,
-    { employeeId: row.id, managerId: row.managerId, validatorOverrideId: row.validatorOverrideId },
+    { employeeId: row.id, amei: row.amei, managerId: row.managerId, validatorOverrideId: row.validatorOverrideId },
     row.ancestors.length > 0,
   );
 }
@@ -265,17 +275,24 @@ export async function canValidateDocument(db: PermissionReader, viewer: Viewer, 
 // `employee` key would silently replace it. The exported builders always AND the scope in.
 
 function employeeScope(viewer: Viewer): Prisma.EmployeeWhereInput {
-  if (viewer.isHrAdmin) return {};
-  return {
-    OR: [
-      { id: viewer.id },
-      // `ancestors` = closure rows where this employee is the descendant.
-      { ancestors: { some: { ancestorId: viewer.id, depth: { gte: 1 } } } },
-      // Also covered by the closure (depth 1); kept so N+1 never depends on a rebuild.
-      { managerId: viewer.id },
-      { validatorOverrideId: viewer.id },
-    ],
-  };
+  const base: Prisma.EmployeeWhereInput = viewer.isHrAdmin
+    ? {}
+    : {
+        OR: [
+          { id: viewer.id },
+          // `ancestors` = closure rows where this employee is the descendant.
+          { ancestors: { some: { ancestorId: viewer.id, depth: { gte: 1 } } } },
+          // Also covered by the closure (depth 1); kept so N+1 never depends on a rebuild.
+          { managerId: viewer.id },
+          { validatorOverrideId: viewer.id },
+        ],
+      };
+  if (!isDemoMode()) return base;
+  const demoFilter: Prisma.EmployeeWhereInput =
+    viewer.demoSandboxIds && viewer.demoSandboxIds.length > 0
+      ? { OR: [{ NOT: { amei: { startsWith: DEMO_AMEI_PREFIX } } }, { id: { in: [...viewer.demoSandboxIds] } }] }
+      : { NOT: { amei: { startsWith: DEMO_AMEI_PREFIX } } };
+  return { AND: [base, demoFilter] };
 }
 
 /** Employees the viewer may see, combined with the caller's own filter. Mirrors `view`. */

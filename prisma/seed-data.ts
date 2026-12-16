@@ -1,16 +1,21 @@
-// Static reference data for prisma/seed.ts. SYNTHETIC / PLACEHOLDER content only (plan section 6).
-// Group goal texts are the DRAFT texts from "Historia wersji oraz md/Wymagania/10_Tresci_robocze_PL_EN.md"
-// (corrected PL, eGEDP 2026 EN), still awaiting HR approval for 2027 (Q-07). Every text starts with a
-// draft marker line; remove the markers only once HR has approved the wording.
+// Static reference data for prisma/seed.ts. SYNTHETIC / PLACEHOLDER content only.
 
 import type { GroupGoalType } from "../src/generated/prisma/client";
 import { ROLE_DEVELOPMENT_AREAS } from "../src/domain/cycle-config";
 
-export const DRAFT_MARKER_PL = "[PROJEKT - do akceptacji HR (Q-07)]";
-export const DRAFT_MARKER_EN = "[DRAFT - for HR approval (Q-07)]";
-export const TO_BE_DIRECTED = "(to be directed)";
+export const WELCOME_TEXT_PL = `Witaj w systemie **GEDP** – narzędziu do rocznego planowania celów i rozwoju zawodowego.
 
-const LEADERSHIP_PL = `Wzmacniamy w ArcelorMittal kulturę nastawioną na wyniki, tworząc, pielęgnując i podtrzymując różnorodne i inkluzywne środowisko pracy, w którym cenimy i rozwijamy pracowników bez względu na ich pochodzenie i doświadczenia, rasę, płeć czy orientację, tak aby każdy czuł się zachęcony i zmotywowany do jak najlepszego wkładu w realizację naszych celów strategicznych.
+W jednym miejscu określisz **cele Grupy**, **cele wydajnościowe** (sumujące się do 100% wagi) oraz **plan rozwoju**, a następnie przekażesz swój dokument do walidacji przez bezpośredniego przełożonego (N+1).`;
+
+export const WELCOME_TEXT_EN = `Welcome to **GEDP** – the annual performance goals and employee development platform.
+
+In one place you can acknowledge **Group goals**, define **performance goals** (weighted to 100%), and plan **development actions**, then submit your document for validation by your direct manager (N+1).`;
+
+export const START_ANNOUNCEMENT_PL = `Cykl celów na rok **2027** jest otwarty. Uzupełnij swoje cele w **Centrum celów** i wyślij dokument do walidacji przez przełożonego (N+1).`;
+
+export const START_ANNOUNCEMENT_EN = `The **2027** goal-setting cycle is open. Complete your goals in **Goal Centre** and submit your document to your direct manager (N+1) for validation.`;
+
+const LEADERSHIP_PL = `Wzmacniamy w naszej organizacji kulturę nastawioną na wyniki, tworząc, pielęgnując i podtrzymując różnorodne i inkluzywne środowisko pracy, w którym cenimy i rozwijamy pracowników bez względu na ich pochodzenie i doświadczenia, rasę, płeć czy orientację, tak aby każdy czuł się zachęcony i zmotywowany do jak najlepszego wkładu w realizację naszych celów strategicznych.
 Wszyscy jesteśmy liderami w swoich obszarach, dlatego każdy z nas odpowiada za to, by działać i osiągać wyniki: dawać kolegom i zespołom swobodę działania, ufać, że podejmą właściwe decyzje, i rozliczać ich z wyników.
 - Stawiać na pierwszym miejscu zdrowie, bezpieczeństwo i dobrostan wszystkich oraz dawać przykład, dbając o siebie i innych w duchu wzajemnej odpowiedzialności.
 - Wyznaczać jasne kierunki i ambitne cele sobie i osobom wokół nas, zgodnie z kulturą zarządzania przez wyniki i procesem GEDP.
@@ -20,10 +25,7 @@ Wszyscy jesteśmy liderami w swoich obszarach, dlatego każdy z nas odpowiada za
 - Budować i utrwalać kulturę etyki, uczciwości i rzetelności, zgodnie z programem zgodności (compliance) Grupy.
 - Pokazywać i promować wzorowe zachowania, zarówno w firmie, jak i we wszystkich kontaktach z interesariuszami.`;
 
-// Only the beginning (up to "across race,") is visible on the 2026 screenshot (IMG9); the rest is a
-// reconstruction from the PL text and must be replaced by the eGEDP original.
-const LEADERSHIP_EN_RECONSTRUCTION_NOTE = `[Text after "across race," is a reconstruction - HR to verify against eGEDP]`;
-const LEADERSHIP_EN = `Strengthen the performance driven culture in ArcelorMittal, by creating, nurturing and sustaining a diverse and inclusive culture where we value and develop employees of all backgrounds and experiences across race, gender and orientation, so that everyone feels encouraged and motivated to contribute their best to the achievement of our strategic goals.
+const LEADERSHIP_EN = `Strengthen the performance driven culture in our organisation, by creating, nurturing and sustaining a diverse and inclusive culture where we value and develop employees of all backgrounds and experiences across race, gender and orientation, so that everyone feels encouraged and motivated to contribute their best to the achievement of our strategic goals.
 As we are all leaders in our own areas, it is the responsibility of each of us to act and deliver, empowering our colleagues and teams to act, trusting them to make the right decisions and holding them accountable for delivery.
 - Put the health, safety and wellbeing of everyone first and lead by example, caring for ourselves and others in an interdependent way.
 - Set clear direction and ambitious goals for ourselves and those around us, in line with the performance management culture and the GEDP process.
@@ -46,7 +48,7 @@ const VALUES_EN = `1 Safety - Consistently adheres to safety protocols, proactiv
 // The source material has no PL text; this is a new draft translation.
 const BHP_PL = `Aby zbliżać się do celu zero wypadków i zdarzeń śmiertelnych oraz stawiać dobrostan na pierwszym miejscu, każdy pracownik musi ustalić jedno osobiste zobowiązanie w zakresie BHP na dany rok.
 Możesz zainspirować się poniższymi przykładami:
-- Uwzględniać BHP we wszystkich projektach i inicjatywach, w kontaktach z wykonawcami i dostawcami oraz w negocjacjach dotyczących działalności ArcelorMittal.
+- Uwzględniać BHP we wszystkich projektach i inicjatywach, w kontaktach z wykonawcami i dostawcami oraz w negocjacjach dotyczących działalności naszej organizacji.
 - Zgłaszać złe samopoczucie, stres lub nadmierną presję oraz zwracać uwagę na samopoczucie współpracowników i potencjalne zagrożenia.
 - Uważnie obserwować otoczenie i wychwytywać potencjalne zagrożenia, które mogą dotknąć współpracowników.
 - Rozpoznawać zagrożenia związane z ruchem pojazdów, zapinać pasy bezpieczeństwa, dbać o dobrą widoczność, sprawdzać hamulec postojowy i przestrzegać rozdzielenia ruchu pieszego i kołowego.
@@ -56,10 +58,10 @@ Możesz zainspirować się poniższymi przykładami:
 - Włączyć aktywność fizyczną do codziennego planu dnia.
 - Dbać o bezpieczeństwo współpracowników, natychmiast zgłaszać niebezpieczne zachowania lub warunki i zachęcać innych do tego samego.`;
 
-// eGEDP 2026 text with the minor grammar fixes listed in file 10 (block 3), which HR may reject.
+// Health and safety personal commitment prompt.
 const BHP_EN = `To support our journey to zero accidents and fatalities and to prioritize wellbeing, every employee must set one health and safety personal commitment for the year.
 Feel free to take inspiration from the following examples:
-- Consider health and safety (H&S) in all projects and initiatives, interactions with contractors and suppliers, and/or negotiations affecting ArcelorMittal's operations.
+- Consider health and safety (H&S) in all projects and initiatives, interactions with contractors and suppliers, and/or negotiations affecting our organisation's operations.
 - Speak up if feeling unwell, stressed, or under pressure, and remain vigilant for colleagues' wellbeing and potential hazards.
 - Actively observe my surroundings and be vigilant for any potential hazards that could affect my colleagues.
 - Identify vehicle hazards, wear a seatbelt, ensure visibility, check the parking brake, and maintain pedestrian-vehicle separation.
@@ -75,14 +77,9 @@ export const GROUP_GOAL_TEMPLATES: ReadonlyArray<{
   contentPl: string;
   contentEn: string;
 }> = [
-  {
-    type: "PRZYWODZTWO",
-    sortOrder: 1,
-    contentPl: `${DRAFT_MARKER_PL}\n${LEADERSHIP_PL}`,
-    contentEn: `${DRAFT_MARKER_EN} ${LEADERSHIP_EN_RECONSTRUCTION_NOTE}\n${LEADERSHIP_EN}`,
-  },
-  { type: "WARTOSCI", sortOrder: 2, contentPl: `${DRAFT_MARKER_PL}\n${VALUES_PL}`, contentEn: `${DRAFT_MARKER_EN}\n${VALUES_EN}` },
-  { type: "BHP", sortOrder: 3, contentPl: `${DRAFT_MARKER_PL}\n${BHP_PL}`, contentEn: `${DRAFT_MARKER_EN}\n${BHP_EN}` },
+  { type: "PRZYWODZTWO", sortOrder: 1, contentPl: LEADERSHIP_PL, contentEn: LEADERSHIP_EN },
+  { type: "WARTOSCI", sortOrder: 2, contentPl: VALUES_PL, contentEn: VALUES_EN },
+  { type: "BHP", sortOrder: 3, contentPl: BHP_PL, contentEn: BHP_EN },
 ];
 
 // Seeded into every cycle in this order (sort_order 1..n); HR reorders them per cycle (HR-05).

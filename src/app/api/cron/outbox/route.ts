@@ -1,5 +1,7 @@
 import { cronAuthFailure, NO_STORE } from "@/server/cron-auth";
 import { db } from "@/server/db";
+import { isDemoMode } from "@/server/demo-config";
+import { purgeExpiredDemoSandboxes } from "@/server/demo-sandbox";
 import { drainDueNotifications, mailErrorCode, purgeExpiredNotifications } from "@/server/mail/outbox";
 
 // Outbox retry (v2-10a): sends the notification_outbox rows still due after the send that follows
@@ -19,6 +21,15 @@ export async function GET(request: Request): Promise<Response> {
   const refused = cronAuthFailure(request);
   if (refused) return refused;
   try {
+    // Public demo mode never sends outgoing SMTP mail; skip outbox dispatch so the cron works
+    // even when MAIL_TRANSPORT is unset and still cleans up expired sandboxes.
+    if (isDemoMode()) {
+      const purgedSandboxes = await purgeExpiredDemoSandboxes(db());
+      return Response.json(
+        { claimed: 0, sent: 0, retrying: 0, failed: 0, fenced: 0, batches: 0, purged: 0, purgedSandboxes },
+        { headers: NO_STORE },
+      );
+    }
     const { claimed, sent, retrying, failed, fenced, batches } = await drainDueNotifications(db(), {
       maxDurationMs: maxDuration * MS_PER_SECOND,
     });

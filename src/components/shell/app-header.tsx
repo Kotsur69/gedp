@@ -44,7 +44,7 @@ export async function AppHeader() {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
             <div className="order-1 flex shrink-0 items-center gap-4">
               {/* D19: the logo leads to the start page. The link's own label overrides the SVG's
-                  "ArcelorMittal" name; min-h-11 keeps a 44px touch target inside the existing row height. */}
+                  "GEDP" name; min-h-11 keeps a 44px touch target inside the existing row height. */}
               <Link
                 href="/"
                 aria-label={titles.gedpCycle}

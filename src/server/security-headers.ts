@@ -1,4 +1,4 @@
-// Security headers (SEC-05/06 baseline; the ArcelorMittal checklist, Q-01, may add to it).
+// Security headers (SEC-05/06 baseline).
 // No `server-only` and no imports: next.config.ts and proxy.ts both load this module.
 
 /** Headers that never change per request: next.config.ts attaches them to every response. */

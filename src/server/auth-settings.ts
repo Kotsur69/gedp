@@ -1,6 +1,8 @@
 // Auth settings read from the environment. No `server-only` here: proxy.ts imports this too.
 // Fails fast (throws at startup) on unsafe or invalid configuration.
 
+import { isDemoMode } from "@/server/demo-config";
+
 export const DEV_LOGIN_PROVIDER_ID = "dev-login";
 export const PASSWORD_LOGIN_PROVIDER_ID = "password";
 
@@ -21,6 +23,8 @@ export interface AuthSettings {
    * Allowed in production: passwords are random, scrypt-hashed and only exist for test people.
    */
   passwordLogin: boolean;
+  /** Public demo mode: one-click isolated per-visitor sandbox sign-in (DEMO_MODE=true). */
+  demoMode: boolean;
   /** Session ends after this many minutes without a request (SEC-07). */
   idleMinutes: number;
   sessionRefreshSeconds: number;
@@ -51,5 +55,6 @@ export function readAuthSettings(env: Env): AuthSettings {
   }
 
   const passwordLogin = env.AUTH_PASSWORD_LOGIN === "true";
-  return { devLogin, passwordLogin, idleMinutes, sessionRefreshSeconds: SESSION_REFRESH_SECONDS };
+  const demoMode = isDemoMode(env);
+  return { devLogin, passwordLogin, demoMode, idleMinutes, sessionRefreshSeconds: SESSION_REFRESH_SECONDS };
 }

@@ -12,6 +12,7 @@ import {
 import { moveTargetType, saveCatalogItem, saveGroupGoalText, saveTargetType } from "@/server/cycle-catalog";
 import { requireEmployee } from "@/server/current-employee";
 import { db } from "@/server/db";
+import { isDemoGlobalWriteBlocked } from "@/server/demo-guard";
 import { isAccessError, type Viewer } from "@/server/permissions";
 
 // Server Actions of the HR cycle panel (HR-05). Every payload is untrusted: cycle-admin.ts and
@@ -66,7 +67,7 @@ type Write = (viewer: Viewer, input: unknown) => Promise<WriteResult>;
 /** Session HR check, the write, then a re-render when something changed. */
 async function run(write: Write, input: unknown): Promise<CycleActionResult> {
   const viewer = await requireEmployee();
-  if (!viewer.isHrAdmin) return failure("FORBIDDEN");
+  if (!viewer.isHrAdmin || isDemoGlobalWriteBlocked()) return failure("FORBIDDEN");
   let result: WriteResult;
   try {
     result = await write(viewer, input);
@@ -80,7 +81,7 @@ async function run(write: Write, input: unknown): Promise<CycleActionResult> {
 /** "Utwórz cykl": empty or a copy of an existing cycle. The client then opens the new cycle. */
 export async function createCycleAction(input: unknown): Promise<CreateCycleActionResult> {
   const viewer = await requireEmployee();
-  if (!viewer.isHrAdmin) return failure("FORBIDDEN");
+  if (!viewer.isHrAdmin || isDemoGlobalWriteBlocked()) return failure("FORBIDDEN");
   try {
     const created = await createCycle(db(), viewer, input);
     return { ok: true, year: created.year };
@@ -95,7 +96,7 @@ export async function createCycleAction(input: unknown): Promise<CreateCycleActi
  */
 export async function updateCycleSettingsAction(input: unknown): Promise<CycleActionResult> {
   const viewer = await requireEmployee();
-  if (!viewer.isHrAdmin) return failure("FORBIDDEN");
+  if (!viewer.isHrAdmin || isDemoGlobalWriteBlocked()) return failure("FORBIDDEN");
   try {
     const result = await updateCycleSettings(db(), viewer, input);
     if (result.changed && !result.yearChanged) refresh();

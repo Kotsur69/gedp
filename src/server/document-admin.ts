@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { DOCUMENT_STATUSES, type DocumentStatusValue } from "@/domain/document-status";
+import { demoVisibleEmployeeWhere } from "@/server/demo-guard";
 import { hasValidator, requireActiveHrAdmin, type Viewer } from "@/server/permissions";
 
 // HR panel, documents (WF-08, WF-09): every GEDP document of a cycle with its status and who
@@ -124,7 +125,9 @@ export async function listDocumentsForHr(
   filters: DocumentListFilters,
 ): Promise<AdminDocumentList> {
   await requireActiveHrAdmin(db, viewer);
-  const where = documentListWhere(cycleId, filters);
+  const baseWhere = documentListWhere(cycleId, filters);
+  const demoFilter = demoVisibleEmployeeWhere(viewer.demoSandboxIds);
+  const where: Prisma.GedpDocumentWhereInput = demoFilter ? { AND: [baseWhere, { employee: demoFilter }] } : baseWhere;
   const [total, rows] = await Promise.all([
     db.gedpDocument.count({ where }),
     db.gedpDocument.findMany({

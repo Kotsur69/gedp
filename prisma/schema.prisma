@@ -89,6 +89,8 @@ model Employee {
   isWhiteCollar       Boolean   @default(true) @map("is_white_collar")
   isActive            Boolean   @default(true) @map("is_active")
   isHrAdmin           Boolean   @default(false) @map("is_hr_admin")
+  // Immutable DB flag set only on temporary DEMO* sandbox personas (migration 20261216140000_demo_sandbox).
+  isDemo              Boolean   @default(false) @map("is_demo")
   createdAt           DateTime  @default(now()) @map("created_at")
   updatedAt           DateTime  @updatedAt @map("updated_at")
 
@@ -119,6 +121,12 @@ model Employee {
   cvExecutiveEducation   CvExecutiveEducation[]
   cvAchievements         CvAchievement[]
   cvManagementExperience CvManagementExperience[]
+
+  // Public demo edition: per-visitor isolated sandbox references.
+  demoSandboxAsEmployee DemoSandbox? @relation("DemoSandboxEmployee")
+  demoSandboxAsPeer     DemoSandbox? @relation("DemoSandboxPeer")
+  demoSandboxAsManager  DemoSandbox? @relation("DemoSandboxManager")
+  demoSandboxAsHr       DemoSandbox? @relation("DemoSandboxHr")
 
   @@index([managerId])
   @@map("employee")
@@ -665,4 +673,28 @@ model NotificationOutbox {
   @@index([nextAttemptAt, id], map: "notification_outbox_due_idx", where: raw("status = 'PENDING'"))
   @@index([recipientEmployeeId])
   @@map("notification_outbox")
+}
+
+// ---------------------------------------------------------------------------
+// Public demo sandbox (isolated per-visitor temporary personas, TTL 2 hours)
+// ---------------------------------------------------------------------------
+
+model DemoSandbox {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tokenHash    String   @unique @map("token_hash")
+  employeeId   Int      @unique @map("employee_id")
+  peerId       Int      @unique @map("peer_id")
+  managerId    Int      @unique @map("manager_id")
+  hrId         Int      @unique @map("hr_id")
+  createdAt    DateTime @default(dbgenerated("transaction_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  lastActiveAt DateTime @default(dbgenerated("transaction_timestamp()")) @map("last_active_at") @db.Timestamptz(3)
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+
+  employee Employee @relation("DemoSandboxEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+  peer     Employee @relation("DemoSandboxPeer", fields: [peerId], references: [id], onDelete: Cascade)
+  manager  Employee @relation("DemoSandboxManager", fields: [managerId], references: [id], onDelete: Cascade)
+  hr       Employee @relation("DemoSandboxHr", fields: [hrId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("demo_sandbox")
 }

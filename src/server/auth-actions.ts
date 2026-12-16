@@ -1,11 +1,13 @@
 "use server";
 
 import { AuthError } from "next-auth";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { authSettings } from "@/auth.config";
 import { signIn, signOut } from "@/auth";
 import { DEV_LOGIN_PROVIDER_ID, PASSWORD_LOGIN_PROVIDER_ID } from "@/server/auth-settings";
+import { DEMO_SANDBOX_COOKIE, isDemoMode } from "@/server/demo-config";
 
 const employeeIdInput = z.coerce.number().int().positive();
 
@@ -46,5 +48,9 @@ export async function passwordSignInAction(formData: FormData): Promise<void> {
 }
 
 export async function signOutAction(): Promise<void> {
+  if (isDemoMode()) {
+    const store = await cookies();
+    store.delete(DEMO_SANDBOX_COOKIE);
+  }
   await signOut({ redirectTo: "/login" });
 }

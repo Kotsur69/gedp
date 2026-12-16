@@ -6,6 +6,7 @@ describe("readAuthSettings", () => {
     expect(readAuthSettings({})).toEqual({
       devLogin: false,
       passwordLogin: false,
+      demoMode: false,
       idleMinutes: 30,
       sessionRefreshSeconds: 60,
     });

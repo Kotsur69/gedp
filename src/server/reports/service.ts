@@ -43,16 +43,17 @@ export type ReportDb = Pick<
  * Throws ForbiddenError for everyone else.
  */
 export async function resolveReportViewer(db: Pick<PrismaClient, "employee">, viewer: Viewer): Promise<Viewer> {
+  const demo = viewer.demoSandboxIds ? { demoSandboxIds: viewer.demoSandboxIds } : {};
   if (viewer.isHrAdmin) {
     const liveHr = await db.employee.findFirst({
       where: { id: viewer.id, isActive: true, isHrAdmin: true },
       select: { id: true },
     });
-    if (liveHr) return { id: viewer.id, isHrAdmin: true };
+    if (liveHr) return { id: viewer.id, isHrAdmin: true, ...demo };
   }
   const report = await db.employee.findFirst({ where: { managerId: viewer.id }, select: { id: true } });
   if (!report) throw new ForbiddenError("view", "reports: HR or managers only");
-  return { id: viewer.id, isHrAdmin: false };
+  return { id: viewer.id, isHrAdmin: false, ...demo };
 }
 
 const documentIdsOf = (people: readonly ReportPerson[]): number[] =>

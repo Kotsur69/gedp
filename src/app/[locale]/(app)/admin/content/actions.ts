@@ -5,6 +5,7 @@ import type { ContentErrorCode, ContentFieldErrors, LatestContent } from "@/doma
 import { ContentAdminError, publishContent } from "@/server/content-admin";
 import { requireEmployee } from "@/server/current-employee";
 import { db } from "@/server/db";
+import { isDemoGlobalWriteBlocked } from "@/server/demo-guard";
 import { isAccessError } from "@/server/permissions";
 
 // Server Action of the HR content panel (HR-06). The payload is untrusted: content-admin.ts
@@ -26,7 +27,7 @@ function failure(
 
 export async function publishContentAction(input: unknown): Promise<ContentActionResult> {
   const viewer = await requireEmployee();
-  if (!viewer.isHrAdmin) return failure("FORBIDDEN");
+  if (!viewer.isHrAdmin || isDemoGlobalWriteBlocked()) return failure("FORBIDDEN");
   try {
     const result = await publishContent(db(), viewer, input);
     // Re-render the panel (and the header links) with the published version.

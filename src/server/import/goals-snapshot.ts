@@ -1,4 +1,5 @@
 import "server-only";
+import { DEMO_AMEI_PREFIX, isDemoMode } from "@/server/demo-config";
 import type { GoalsSnapshot, SnapshotDocument, StoredGoalState } from "./goals-model";
 import type { ImportDb } from "./pipeline";
 
@@ -81,7 +82,9 @@ export async function loadGoalsSnapshot(
 ): Promise<GoalsSnapshot> {
   const people = await chunked([...new Set(ameis)], (chunk) =>
     db.employee.findMany({
-      where: { amei: { in: chunk } },
+      where: isDemoMode()
+        ? { AND: [{ amei: { in: chunk } }, { NOT: { amei: { startsWith: DEMO_AMEI_PREFIX } } }] }
+        : { amei: { in: chunk } },
       orderBy: { id: "asc" },
       select: { id: true, amei: true, firstName: true, lastName: true, department: true },
     }),

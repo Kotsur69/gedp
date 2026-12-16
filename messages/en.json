@@ -57,7 +57,7 @@
       "WARTOSCI": "Company values in action",
       "BHP": "Personal health and safety commitment"
     },
-    "believeInZero": "Believe in Zero",
+    "believeInZero": "Safety First",
     "documentStatus": {
       "SZKIC": "Draft",
       "DO_WALIDACJI": "Pending validation",
@@ -238,7 +238,7 @@
   },
   "groupGoals": {
     "sectionTitle": "Common goals and expectations for the whole Group",
-    "sectionDescription": "A set of global standards and behaviours expected of ArcelorMittal employees across the Group",
+    "sectionDescription": "A set of global standards and behaviours expected of employees across the organisation",
     "acknowledge": "I acknowledge",
     "acknowledgedOn": "Acknowledged on {date}",
     "acknowledgedBadge": "Acknowledged",
@@ -757,11 +757,11 @@
         "REQUIRED": "The field is required",
         "TOO_LONG": "The value is too long",
         "INVALID_TEXT": "The value contains line breaks or invisible control characters",
-        "INVALID_AMEI": "Invalid AMEI",
+        "INVALID_AMEI": "Invalid Employee ID",
         "INVALID_EMAIL": "Invalid e-mail address",
         "INVALID_BOOLEAN": "The value must be TAK or NIE",
         "INVALID_DATE": "The date must be in the format YYYY-MM-DD",
-        "DUPLICATE_AMEI": "The AMEI appears more than once in the file",
+        "DUPLICATE_AMEI": "The Employee ID appears more than once in the file",
         "DUPLICATE_EMAIL": "The e-mail appears more than once in the file or belongs to someone else",
         "UNKNOWN_MANAGER": "The manager is neither in the file nor in the database",
         "MANAGER_REJECTED": "The manager's row has errors and is not imported",
@@ -789,11 +789,11 @@
         "requiredColumnOnly": "Column yes, value may be empty",
         "optional": "No",
         "fields": {
-          "amei": "Employee AMEI number - unique in the file (letters and digits, 3-20 characters).",
+          "amei": "Employee ID (column `amei`) - unique in the file (letters and digits, 3-20 characters).",
           "email": "Work e-mail address - unique.",
           "firstName": "First name.",
           "lastName": "Last name.",
-          "managerAmei": "Manager's AMEI (in the file or already in the app). Empty = top of the structure.",
+          "managerAmei": "Manager's Employee ID (in the file or already in the app). Empty = top of the structure.",
           "department": "Department.",
           "position": "Position.",
           "location": "Location.",
@@ -875,11 +875,11 @@
           "NO_DATA_SHEETS": "The workbook has none of the import format's sheets",
           "MISSING_COLUMN": "Required column is missing",
           "DUPLICATE_COLUMN": "Column appears more than once",
-          "SCOPE_UNKNOWN_PEOPLE": "The chosen scope has an AMEI that is not in the application",
+          "SCOPE_UNKNOWN_PEOPLE": "The chosen scope has an Employee ID that is not in the application",
           "REQUIRED": "Field is required",
-          "INVALID_AMEI": "Invalid AMEI",
+          "INVALID_AMEI": "Invalid Employee ID",
           "INVALID_YEAR": "Year must have four digits",
-          "UNKNOWN_EMPLOYEE": "No employee with this AMEI",
+          "UNKNOWN_EMPLOYEE": "No employee with this Employee ID",
           "UNKNOWN_CYCLE": "No cycle for this year",
           "DOCUMENT_NOT_DRAFT": "The document is not a draft - allow changes to sent documents",
           "GOAL_ID_INVALID": "Goal id must be a whole number",
@@ -934,7 +934,7 @@
           "rules": {
             "format": "Excel file (.xlsx), one sheet per data type - sheet names as below (case does not matter). Other sheets are skipped.",
             "template": "Easiest: export the same data in “Data export”, edit it in Excel and import it - sheet and column names are the same. Read-only columns (first name, last name, department, change dates) are ignored.",
-            "key": "Each row names a person and a cycle: AMEI + year. Line 1 holds the headers, at most {maxRows} rows in the whole file.",
+            "key": "Each row names a person and a cycle: Employee ID + year. Line 1 holds the headers, at most {maxRows} rows in the whole file.",
             "matching": "A goal is changed when you give its id_celu, or when the person has exactly one goal with that title (action) in the cycle; otherwise a new goal is created.",
             "optional": "Missing optional column = the value stays as it is (new goal: the default). An empty cell in an existing column clears the value.",
             "values": "Fields are checked exactly like in the goal forms: weight 1-100, due date in the cycle year, target type and competency from the cycle catalogue. A goal in state W_PLANIE needs every field.",
@@ -945,14 +945,14 @@
           "columns": {
             "groupGoals": {
               "year": "Cycle year, e.g. 2027.",
-              "amei": "Employee AMEI.",
+              "amei": "Employee ID.",
               "goalType": "PRZYWODZTWO, WARTOSCI or BHP.",
               "acknowledged": "TAK acknowledges the goal. NIE on a goal not acknowledged changes nothing; an acknowledgement cannot be withdrawn. An acknowledgement from the import is audited as a change made by HR.",
               "hsCommitment": "BHP only: the employee's commitment (up to 1000 characters)."
             },
             "performanceGoals": {
               "year": "Cycle year, e.g. 2027.",
-              "amei": "Employee AMEI.",
+              "amei": "Employee ID.",
               "goalId": "Id of the goal to change (optional).",
               "title": "Goal title.",
               "description": "Description.",
@@ -967,7 +967,7 @@
             },
             "developmentGoals": {
               "year": "Cycle year, e.g. 2027.",
-              "amei": "Employee AMEI.",
+              "amei": "Employee ID.",
               "goalId": "Id of the goal to change (optional).",
               "competency": "Competency from the cycle catalogue (Polish or English name). Empty when you give a custom competency.",
               "competencyCustom": "Competency typed by hand, instead of one from the catalogue (fill one of the two).",
@@ -984,7 +984,7 @@
       }
     },
     "employeeFields": {
-      "amei": "AMEI",
+      "amei": "Employee ID",
       "email": "Email",
       "firstName": "First name",
       "lastName": "Last name",
@@ -1003,9 +1003,9 @@
       "intro": "Find a person and correct their data. Every change is recorded in the audit log, and a manager change immediately changes who can see this person's data.",
       "filtersTitle": "Search and filters",
       "search": "Search",
-      "searchHint": "First name, last name, AMEI or email",
+      "searchHint": "First name, last name, Employee ID or email",
       "anyDepartment": "All departments",
-      "managerFilter": "Manager AMEI",
+      "managerFilter": "Manager ID",
       "all": "All",
       "apply": "Show results",
       "clear": "Clear filters",
@@ -1020,23 +1020,23 @@
       "page": "Page {page} of {pages}",
       "edit": {
         "title": "Edit employee data",
-        "identityHint": "AMEI, email, first name, last name and White Collar are changed by the structure import.",
-        "managerHint": "Enter the manager's AMEI. An empty field means the top of the structure.",
+        "identityHint": "Employee ID, email, first name, last name and White Collar are changed by the structure import.",
+        "managerHint": "Enter the manager's Employee ID. An empty field means the top of the structure.",
         "flags": "Permissions and status",
         "auditNote": "The change will be recorded in the audit log.",
         "saving": "Saving…",
         "saved": "Changes saved: {name}.",
         "unchanged": "No changes: {name}.",
         "reload": "Load current data",
-        "validatorOverrideHint": "AMEI of the person who approves this employee's documents alongside the manager. Needed when the employee has no manager. An empty field means none."
+        "validatorOverrideHint": "Employee ID of the person who approves this employee's documents alongside the manager. Needed when the employee has no manager. An empty field means none."
       },
       "errors": {
         "INVALID_INPUT": "Please correct the highlighted fields.",
-        "INVALID_AMEI": "AMEI may contain only letters and digits (3 to 20 characters).",
+        "INVALID_AMEI": "Employee ID may contain only letters and digits (3 to 20 characters).",
         "TEXT_TOO_LONG": "Enter at most 200 characters.",
         "INVALID_TEXT": "Remove line breaks and invisible characters.",
         "SELF_MANAGER": "An employee cannot be their own manager.",
-        "UNKNOWN_MANAGER": "There is no employee with this AMEI.",
+        "UNKNOWN_MANAGER": "There is no employee with this Employee ID.",
         "HIERARCHY_CYCLE": "This change would create a loop in the structure: the chosen manager reports to this person.",
         "SELF_LOCKOUT": "You cannot deactivate yourself or remove your own HR administrator role.",
         "STALE": "Someone changed this person's data in the meantime. Load the current data and make your changes again.",
@@ -1044,7 +1044,7 @@
         "FORBIDDEN": "Only HR can edit employee data.",
         "FAILED": "The changes could not be saved. Please try again.",
         "SELF_VALIDATOR": "An employee cannot validate their own document.",
-        "UNKNOWN_VALIDATOR": "There is no employee with this AMEI.",
+        "UNKNOWN_VALIDATOR": "There is no employee with this Employee ID.",
         "INACTIVE_VALIDATOR": "This person cannot sign in (inactive or not White Collar), so they could not approve the document."
       },
       "overrideLabel": "Override validator:",
@@ -1331,12 +1331,12 @@
         "department": "Department",
         "all": "Everyone"
       },
-      "ameiLabel": "Employee AMEI",
-      "ameiHint": "Start typing an AMEI to see suggestions.",
-      "addPeopleLabel": "Add people (AMEI)",
+      "ameiLabel": "Employee ID",
+      "ameiHint": "Start typing an Employee ID to see suggestions.",
+      "addPeopleLabel": "Add people (Employee ID)",
       "addPeople": "Add",
-      "addPeopleHint": "You can paste several AMEIs separated by commas, spaces or new lines (max. {max}).",
-      "invalidAmei": "Invalid AMEI (letters A–Z and digits, 3–20 characters): {ameis}",
+      "addPeopleHint": "You can paste several Employee IDs separated by commas, spaces or new lines (max. {max}).",
+      "invalidAmei": "Invalid Employee ID (letters A–Z and digits, 3–20 characters): {ameis}",
       "tooManyPeople": "You can select at most {max} people. For a larger group choose a department or “Everyone”.",
       "selectedCount": "Selected: {count, plural, one {# person} other {# people}}",
       "removePerson": "Remove {amei} from the selection",
@@ -1363,7 +1363,7 @@
         "CSV_SINGLE_TYPE": "A CSV file can hold only one data type. Choose one, or the Excel format.",
         "FORBIDDEN": "You are not allowed to export data.",
         "NO_CYCLE": "There is no cycle for the chosen year.",
-        "UNKNOWN_PEOPLE": "No employees found with AMEI:",
+        "UNKNOWN_PEOPLE": "No employees found with Employee ID:",
         "NO_PEOPLE": "There is nobody in the chosen scope.",
         "TOO_LARGE": "The scope is too large for one file. Narrow it (e.g. to a department).",
         "FAILED": "The export could not be prepared. Please try again."
@@ -1379,11 +1379,11 @@
       "exportEmployeeData": "Export all data of this employee",
       "title": "Audit log",
       "cardHint": "Who changed what and when; export all data of an employee (GDPR)",
-      "intro": "Browse recorded changes: who made them, when and what they concerned, with the values before and after. Enter an employee's AMEI in “Affected employee” to see their history and download all of their data.",
+      "intro": "Browse recorded changes: who made them, when and what they concerned, with the values before and after. Enter an employee's ID in “Affected employee” to see their history and download all of their data.",
       "readOnlyNote": "The log is read-only: entries cannot be changed or deleted.",
       "filtersTitle": "Filters",
-      "ameiHint": "AMEI of the person who made the change",
-      "affectedHint": "AMEI of the person the data belongs to",
+      "ameiHint": "Employee ID of the person who made the change",
+      "affectedHint": "Employee ID of the person the data belongs to",
       "from": "From",
       "to": "To",
       "anyChange": "All changes",
@@ -1408,8 +1408,8 @@
       "pagination": "Log pages",
       "page": "Page {page} of {pages}",
       "problems": {
-        "UNKNOWN_ACTOR": "No person with the AMEI entered in “Who” was found.",
-        "UNKNOWN_EMPLOYEE": "No employee with the AMEI entered in “Affected employee” was found.",
+        "UNKNOWN_ACTOR": "No person with the Employee ID entered in “Who” was found.",
+        "UNKNOWN_EMPLOYEE": "No employee with the Employee ID entered in “Affected employee” was found.",
         "INVALID_TYPE": "Unknown change type. Choose a type from the list.",
         "INVALID_RANGE": "The “From” date is later than the “To” date.",
         "INVALID_DATE": "Invalid date in the date range. Pick a date from the calendar."
@@ -1484,7 +1484,7 @@
       "noCycle": "There is no cycle yet.",
       "filtersTitle": "Search and filters",
       "search": "Search",
-      "searchHint": "Employee's first name, last name, AMEI or department",
+      "searchHint": "Employee's first name, last name, Employee ID or department",
       "status": "Status",
       "anyStatus": "All statuses",
       "apply": "Show results",
@@ -1573,14 +1573,14 @@
     "tableCaption": "{report} – year {year}",
     "columns": {
       "name": "Name",
-      "amei": "AMEI",
+      "amei": "Employee ID",
       "department": "Department",
       "location": "Location",
       "manager": "Manager",
       "status": "Document status",
       "weightSum": "Total weight (%)",
       "validator": "Validator",
-      "validatorAmei": "Validator AMEI",
+      "validatorAmei": "Validator ID",
       "inValidationSince": "Waiting since",
       "daysWaiting": "Days waiting",
       "people": "People",
@@ -1630,7 +1630,8 @@
     "errors": {
       "invalid": "Choose a person from the list.",
       "signin": "Sign-in failed. Please try again.",
-      "credentials": "Incorrect email or password."
+      "credentials": "Incorrect email or password.",
+      "demoFull": "All temporary demo sandboxes are currently in use. Please try again in a few minutes."
     },
     "flags": {
       "hr": "HR",
@@ -2027,5 +2028,122 @@
       "NOT_FOUND": "This entry no longer exists – the list has been refreshed.",
       "FAILED": "Could not save. Please try again."
     }
+  },
+  "demo": {
+    "badge": "Interactive Demo · Private 2h Sandbox",
+    "loginIntro": "Explore the full annual goals and employee development workflow without creating an account. Every visitor gets an isolated temporary sandbox that resets automatically after 2 hours of inactivity.",
+    "loginExpired": "Your previous temporary demo sandbox has expired. Start a fresh sandbox below.",
+    "startPrimary": "Enter interactive demo",
+    "starting": "Preparing sandbox…",
+    "orPickRole": "Or jump straight into a role",
+    "sandboxGuarantee": "Your goals, validations and CV edits stay private to your session and never affect other visitors.",
+    "roles": {
+      "employee": {
+        "label": "Employee",
+        "persona": "Anna Nowak",
+        "description": "Set 2027 Group, Performance (100%) and Development goals, copy from 2026, edit CV and submit to N+1."
+      },
+      "manager": {
+        "label": "Manager (N+1)",
+        "persona": "Piotr Kowalski",
+        "description": "Validate Anna's and Tomasz's submitted goals, edit/return/approve, cascade a team goal and rate 1–5."
+      },
+      "hr": {
+        "label": "HR Admin",
+        "persona": "Katarzyna Wiśniewska",
+        "description": "Browse org-wide Reports, Excel exports, Audit Log, Import preview and HR corrections on sandbox docs."
+      }
+    },
+    "bar": {
+      "regionLabel": "Interactive demo controls",
+      "sandboxTag": "Demo sandbox",
+      "ttlNote": "Private session · auto-resets after 2h",
+      "switchRoleLabel": "Switch perspective",
+      "switching": "Switching…",
+      "guideLabel": "Guided tour",
+      "guideButton": "Guided tour ({done}/{total})",
+      "guideHide": "Hide guide",
+      "resetButton": "Reset demo",
+      "resetting": "Resetting…",
+      "resetConfirm": "Reset your demo sandbox and start from scratch?"
+    },
+    "guide": {
+      "title": "What to try in this demo",
+      "subtitle": "Walk through the full employee → N+1 manager → HR cycle in your own temporary sandbox. Check off steps as you go.",
+      "progress": "{done} of {total} completed",
+      "openStep": "Open",
+      "switchAndTry": "Switch to {role}",
+      "markDone": "Mark step as completed",
+      "steps": {
+        "setGoals": {
+          "title": "1. Set your 2027 goals as Employee",
+          "description": "Acknowledge the 3 Group goals (including your H&S commitment), add Performance goals summing to 100% (or click Copy from previous year to import from 2026), and add at least one Development goal."
+        },
+        "submitGoals": {
+          "title": "2. Submit your plan to Manager (N+1)",
+          "description": "Once the closing conditions checklist turns green in Goal Centre, click Send for validation to move your document from Draft to In validation."
+        },
+        "validateAsN1": {
+          "title": "3. Switch to Manager (N+1) and review",
+          "description": "Use the role switcher above to log in as Piotr Kowalski (N+1). Open My team to see Anna's submission (plus Tomasz's pre-submitted plan): try editing a goal, sending changes back, approving, cascading a team goal and entering a 1–5 rating."
+        },
+        "documentAndCv": {
+          "title": "4. Inspect printable Document, Ratings & CV",
+          "description": "Open your full GEDP Document (try Print / Save as PDF), check your 2026 Rating under My information → Ratings, and edit your structured employee CV."
+        },
+        "exploreHr": {
+          "title": "5. Explore HR oversight, Reports & Exports",
+          "description": "Switch to HR Admin to inspect company-wide Reports, download Excel workbooks, browse the Audit Log, preview an import file, or test an HR correction / status revert on Anna's or Tomasz's document."
+        }
+      }
+    },
+    "adminNotice": {
+      "title": "Demo mode: global HR configuration is protected",
+      "body": "Browsing, Reports, Excel / GDPR exports, Import preview, and HR corrections or status reverts on your sandbox documents (Anna Nowak & Tomasz Zieliński) work in full. Global changes to cycles, catalogues, content blocks, employees and shared company documents are read-only so every visitor starts from a clean system."
+    }
+  },
+  "helpGuide": {
+    "title": "How GEDP works",
+    "subtitle": "Overview of the annual goal-setting, validation, rating and development workflow.",
+    "overviewTitle": "Core capabilities",
+    "cards": {
+      "goals": {
+        "title": "Three-part annual Goal Centre",
+        "body": "Each cycle combines mandatory Group goals (Leadership, Values, H&S commitment), weighted Performance goals summing to 100% with target types and dates, and a personal Development plan."
+      },
+      "workflow": {
+        "title": "Two-way N+1 validation & diffs",
+        "body": "Employees submit their package to their direct manager (N+1), who can approve, return with a comment, or propose edits with automatic revision snapshots and side-by-side diffs."
+      },
+      "document": {
+        "title": "Ratings, A4 PDF Document & CV",
+        "body": "Managers record 1–5 Performance and Potential ratings, employees maintain a structured 7-section CV, and every cycle compiles into a clean print-ready A4 GEDP document."
+      },
+      "hr": {
+        "title": "HR governance, Reports & Audit",
+        "body": "HR manages annual cycles, monitors organisation-wide completeness and overdue validations, runs Excel/GDPR exports, performs audited corrections, and reviews an append-only audit trail."
+      }
+    },
+    "rolesTitle": "Roles & visibility",
+    "roles": {
+      "employee": {
+        "name": "Employee",
+        "summary": "Sees and edits only their own goals, CV, ratings and GEDP document; tracks progress throughout the year."
+      },
+      "manager": {
+        "name": "Direct Manager (N+1)",
+        "summary": "Validates direct reports' packages, cascades team goals, records annual ratings, and views team statistics and reports."
+      },
+      "senior": {
+        "name": "Higher-level Manager (N+2+)",
+        "summary": "Has read-only visibility across their entire reporting subtree and subtree progress reports."
+      },
+      "hr": {
+        "name": "HR Administrator",
+        "summary": "Oversees company-wide cycles, employees, documents, audited corrections, Excel/GDPR exports and the audit log."
+      }
+    },
+    "sandboxTitle": "About this interactive demo sandbox",
+    "sandboxBody": "Every visitor receives an isolated temporary sandbox (Anna Nowak, Tomasz Zieliński, Piotr Kowalski N+1, and Katarzyna Wiśniewska HR) that automatically expires and cleans up after 2 hours of inactivity. Use the role switcher in the top bar to experience both employee and N+1 perspectives live, or click Reset demo at any time to start fresh."
   }
 }

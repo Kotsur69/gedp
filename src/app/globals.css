@@ -1,12 +1,10 @@
 @import "tailwindcss";
 
 /*
- * Theme = design tokens only. AM branding is not formally approved yet (Q-09), so it must stay
- * swappable.
+ * Theme = design tokens only.
  *
- * Layer 1 - brand primitives (:root, below): the ONLY raw colour values in the app. Gradient stops
- *   come from Branding/paleta_kolorow.md (sampled from AM_Graphic_Shapes_RGB_A4_4.png); logo orange
- *   comes from AM_Logo_Primary_RGB.svg. Rebranding means replacing these few lines.
+ * Layer 1 - brand primitives (:root, below): the ONLY raw colour values in the app.
+ *   Rebranding means replacing these few lines.
  * Layer 2 - semantic tokens (@theme): every colour the UI uses, derived from the primitives with
  *   color-mix() and exposed to Tailwind as utilities (text-ink, bg-canvas, border-line, ...).
  * Components use layer 2 only. No hex values outside this file.
@@ -50,7 +48,7 @@
   --color-notice: color-mix(in oklab, var(--am-orange) 55%, var(--am-black));
   --color-notice-surface: color-mix(in oklab, var(--am-orange) 14%, var(--am-white));
 
-  /* Chart series (derived from Branding/paleta_kolorow.md; distinct luminance & hue for a11y). */
+  /* Chart series (distinct luminance & hue for a11y). */
   --color-chart-approved: var(--am-purple);
   --color-chart-validation: var(--am-magenta);
   --color-chart-returned: var(--am-coral);
@@ -75,7 +73,7 @@
   /* Logo wordmark (the orange mark is brand-logo in both themes). */
   --color-logo-wordmark: var(--am-logo-grey);
 
-  --font-sans: var(--font-gilroy), -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--font-brand), -apple-system, "Segoe UI", sans-serif;
 
   --shadow-card: 0 30px 70px -30px color-mix(in srgb, var(--am-purple) 45%, transparent);
   --shadow-panel: 0 10px 30px -18px color-mix(in srgb, var(--am-purple) 35%, transparent);

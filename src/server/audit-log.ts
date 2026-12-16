@@ -5,6 +5,7 @@ import { parseIsoDate } from "@/domain/calendar-date";
 import { endOfZonedDay, parseChangeType, startOfZonedDay } from "@/domain/audit-log";
 import { TIME_ZONE } from "@/i18n/format";
 import { CV_AUDIT_ENTITIES } from "@/server/cv";
+import { demoVisibleAuditWhere, demoVisibleEmployeeWhere, isForeignDemoEmployee } from "@/server/demo-guard";
 import { AMEI_PATTERN } from "@/server/import/structure-columns";
 import { requireActiveHrAdmin, type Viewer } from "@/server/permissions";
 
@@ -113,10 +114,15 @@ function dateRangeWhere(from: string, to: string): Prisma.AuditLogWhereInput | "
   };
 }
 
-async function findPersonId(db: AuditReadDb, amei: string): Promise<number | null> {
+async function findPersonId(
+  db: AuditReadDb,
+  amei: string,
+  demoSandboxIds?: readonly number[],
+): Promise<number | null> {
   if (!AMEI_PATTERN.test(amei)) return null;
-  const row = await db.employee.findUnique({ where: { amei }, select: { id: true } });
-  return row?.id ?? null;
+  const row = await db.employee.findUnique({ where: { amei }, select: { id: true, amei: true } });
+  if (!row || isForeignDemoEmployee({ demoSandboxIds }, { employeeId: row.id, amei: row.amei ?? amei })) return null;
+  return row.id;
 }
 
 export interface AffectedEmployee {
@@ -125,13 +131,17 @@ export interface AffectedEmployee {
   name: string;
 }
 
-async function findAffectedPerson(db: AuditReadDb, amei: string): Promise<(AffectedPerson & AffectedEmployee) | null> {
+async function findAffectedPerson(
+  db: AuditReadDb,
+  amei: string,
+  demoSandboxIds?: readonly number[],
+): Promise<(AffectedPerson & AffectedEmployee) | null> {
   if (!AMEI_PATTERN.test(amei)) return null;
   const row = await db.employee.findUnique({
     where: { amei },
     select: { id: true, amei: true, firstName: true, lastName: true, documents: { select: { id: true } } },
   });
-  if (!row) return null;
+  if (!row || isForeignDemoEmployee({ demoSandboxIds }, { employeeId: row.id, amei: row.amei })) return null;
   return {
     id: row.id,
     amei: row.amei,
@@ -147,18 +157,22 @@ interface BuiltWhere {
 }
 
 /** Every filter is ANDed in. Any problem means "no results" plus a message, never a wider list. */
-export async function buildAuditWhere(db: AuditReadDb, filters: AuditFilters): Promise<BuiltWhere> {
+export async function buildAuditWhere(
+  db: AuditReadDb,
+  filters: AuditFilters,
+  demoSandboxIds?: readonly number[],
+): Promise<BuiltWhere> {
   const and: Prisma.AuditLogWhereInput[] = [];
   const problems: AuditFilterProblem[] = [];
   let affected: AffectedEmployee | null = null;
 
   if (filters.actor) {
-    const actorId = await findPersonId(db, filters.actor);
+    const actorId = await findPersonId(db, filters.actor, demoSandboxIds);
     if (actorId === null) problems.push("UNKNOWN_ACTOR");
     else and.push({ actorId });
   }
   if (filters.employee) {
-    const person = await findAffectedPerson(db, filters.employee);
+    const person = await findAffectedPerson(db, filters.employee, demoSandboxIds);
     if (person === null) problems.push("UNKNOWN_EMPLOYEE");
     else {
       affected = { id: person.id, amei: person.amei, name: person.name };
@@ -284,8 +298,10 @@ async function loadSubjects(db: AuditReadDb, refs: readonly SubjectRef[]) {
 
 export async function listAuditEntries(db: AuditReadDb, viewer: Viewer, filters: AuditFilters): Promise<AuditListPage> {
   await requireActiveHrAdmin(db, viewer);
-  const { where, problems, affected } = await buildAuditWhere(db, filters);
+  const { where: baseWhere, problems, affected } = await buildAuditWhere(db, filters, viewer.demoSandboxIds);
   if (problems.length > 0) return { items: [], total: 0, page: 1, pageCount: 1, problems, affected };
+  const demoFilter = demoVisibleAuditWhere(viewer.demoSandboxIds);
+  const where: Prisma.AuditLogWhereInput = demoFilter ? { AND: [baseWhere, demoFilter] } : baseWhere;
 
   const total = await db.auditLog.count({ where });
   const pageCount = Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE));
@@ -322,8 +338,10 @@ export interface AuditChangeType {
 /** The change types that actually occur, for the filter (GROUP BY in the database). */
 export async function loadAuditChangeTypes(db: AuditReadDb, viewer: Viewer): Promise<AuditChangeType[]> {
   await requireActiveHrAdmin(db, viewer);
+  const demoFilter = demoVisibleAuditWhere(viewer.demoSandboxIds);
   const groups = await db.auditLog.groupBy({
     by: ["entity", "action"],
+    ...(demoFilter ? { where: demoFilter } : {}),
     orderBy: [{ entity: "asc" }, { action: "asc" }],
   });
   return groups.map(({ entity, action }) => ({ entity, action }));
@@ -332,7 +350,9 @@ export async function loadAuditChangeTypes(db: AuditReadDb, viewer: Viewer): Pro
 /** Everyone, active or not, for the AMEI suggestions: a GDPR request often comes from a former employee. */
 export async function loadAuditPeople(db: AuditReadDb, viewer: Viewer): Promise<PersonRef[]> {
   await requireActiveHrAdmin(db, viewer);
+  const demoFilter = demoVisibleEmployeeWhere(viewer.demoSandboxIds);
   const people = await db.employee.findMany({
+    ...(demoFilter ? { where: demoFilter } : {}),
     select: { amei: true, firstName: true, lastName: true },
     orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { amei: "asc" }],
   });

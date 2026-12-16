@@ -14,7 +14,7 @@ const MATCHER = new RegExp(`^${matcher}$`);
 const gated = (path: string) => MATCHER.test(path);
 
 describe("proxy matcher", () => {
-  it.each(["/api/cron/outbox", "/api/cron/reminders", "/api/cron", "/api/auth/session", "/_next/static/x.js", "/brand/logo.svg"])(
+  it.each(["/api/cron/outbox", "/api/cron/reminders", "/api/cron", "/api/auth/session", "/_next/static/x.js", "/brand/logo.svg", "/icon.svg"])(
     "lets %s through without the session gate",
     (path) => {
       expect(gated(path)).toBe(false);

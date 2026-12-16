@@ -6,6 +6,8 @@ export interface CurrentEmployee {
   firstName: string;
   lastName: string;
   isHrAdmin: boolean;
+  /** Set only in DEMO_MODE=true: the visitor's own temporary sandbox employee ids. */
+  demoSandboxIds?: readonly number[];
 }
 
 export type NoAccessReason = "UNKNOWN" | "INACTIVE" | "NOT_WHITE_COLLAR";

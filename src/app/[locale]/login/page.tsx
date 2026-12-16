@@ -6,18 +6,19 @@ import { authSettings } from "@/auth.config";
 import { db } from "@/server/db";
 import { getAccess } from "@/server/current-employee";
 import { devSignInAction, passwordSignInAction } from "@/server/auth-actions";
+import { DemoLoginButtons } from "@/components/demo/demo-login-buttons";
 import { BrandCard } from "@/components/brand-card";
 import { SubmitButton } from "@/components/submit-button";
 
-// Layout and styling follow the AMSteel_Quote login (same company, shared brand layer).
-// Which forms appear depends on configuration: e-mail + password for test accounts
-// (AUTH_PASSWORD_LOGIN) and/or the synthetic-employee picker (AUTH_DEV_LOGIN, local only).
+// Which forms appear depends on configuration: public interactive demo sandbox (DEMO_MODE=true),
+// e-mail + password for test accounts (AUTH_PASSWORD_LOGIN), and/or dev picker (AUTH_DEV_LOGIN).
 
-type LoginErrorKey = "invalid" | "signin" | "credentials";
+type LoginErrorKey = "invalid" | "signin" | "credentials" | "demoFull";
 const ERROR_KEYS: Readonly<Record<string, LoginErrorKey>> = {
   invalid: "invalid",
   signin: "signin",
   credentials: "credentials",
+  demoFull: "demoFull",
   // Set by Auth.js itself when a credentials callback is rejected outside the server action.
   CredentialsSignin: "signin",
 };
@@ -28,7 +29,7 @@ const FIELD_CLASSES =
 const LABEL_CLASSES = "mb-2 block text-xs font-semibold tracking-wider text-ink-soft uppercase";
 
 type LoginPageProps = {
-  searchParams: Promise<{ error?: string | string[] }>;
+  searchParams: Promise<{ error?: string | string[]; expired?: string | string[] }>;
 };
 
 /** Own-key lookup only: `?error=constructor` must not resolve to Object.prototype members. */
@@ -40,7 +41,7 @@ function errorKeyFor(error: string | string[] | undefined): LoginErrorKey | unde
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const t = await getTranslations("common");
   return (
-    <BrandCard title={t("appName")} subtitle={t("programName")}>
+    <BrandCard title={t("appName")} subtitle={t("programName")} wide={authSettings.demoMode}>
       <Suspense fallback={<p className="text-sm text-ink-soft">{t("loading")}</p>}>
         <LoginSection searchParams={searchParams} />
       </Suspense>
@@ -51,13 +52,18 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 async function LoginSection({ searchParams }: LoginPageProps) {
   await connection();
   if ((await getAccess()).kind === "ok") redirect("/");
-  const t = await getTranslations("auth");
+  const [t, params] = await Promise.all([getTranslations("auth"), searchParams]);
+  const errorKey = errorKeyFor(params.error);
+
+  if (authSettings.demoMode) {
+    const expired = params.expired === "1";
+    return <DemoLoginSection errorKey={errorKey} expired={expired} />;
+  }
 
   if (!authSettings.passwordLogin && !authSettings.devLogin) {
     return <p className="rounded-xl bg-accent/7 px-4 py-3 text-sm leading-relaxed text-ink">{t("ssoPending")}</p>;
   }
 
-  const errorKey = errorKeyFor((await searchParams).error);
   return (
     <div className="space-y-6">
       {errorKey && (
@@ -78,6 +84,64 @@ async function LoginSection({ searchParams }: LoginPageProps) {
         </div>
       )}
       {authSettings.devLogin && <DevPickerForm hasError={errorKey === "invalid" || errorKey === "signin"} />}
+    </div>
+  );
+}
+
+async function DemoLoginSection({ errorKey, expired }: { errorKey: LoginErrorKey | undefined; expired: boolean }) {
+  const [tAuth, tDemo] = await Promise.all([getTranslations("auth"), getTranslations("demo")]);
+  return (
+    <div className="space-y-5">
+      <div className="inline-flex items-center gap-2 rounded-full border border-brand-magenta/30 bg-accent/10 px-3 py-1 text-xs font-semibold text-accent">
+        <span className="size-2 rounded-full bg-brand-orange" aria-hidden="true" />
+        {tDemo("badge")}
+      </div>
+
+      <p className="text-sm leading-relaxed text-ink-soft">{tDemo("loginIntro")}</p>
+
+      {expired && (
+        <p
+          role="status"
+          className="rounded-xl border border-brand-orange/45 bg-notice-surface px-4 py-3 text-sm font-semibold text-notice"
+        >
+          {tDemo("loginExpired")}
+        </p>
+      )}
+
+      {errorKey && (
+        <p
+          id={ERROR_ID}
+          role="alert"
+          className="rounded-xl border border-danger/40 bg-danger/10 px-4 py-3 text-sm font-semibold text-danger"
+        >
+          {tAuth(`errors.${errorKey}`)}
+        </p>
+      )}
+
+      <DemoLoginButtons
+        startPrimaryLabel={tDemo("startPrimary")}
+        startingLabel={tDemo("starting")}
+        orPickRoleLabel={tDemo("orPickRole")}
+        roles={{
+          employee: {
+            label: tDemo("roles.employee.label"),
+            persona: tDemo("roles.employee.persona"),
+            description: tDemo("roles.employee.description"),
+          },
+          manager: {
+            label: tDemo("roles.manager.label"),
+            persona: tDemo("roles.manager.persona"),
+            description: tDemo("roles.manager.description"),
+          },
+          hr: {
+            label: tDemo("roles.hr.label"),
+            persona: tDemo("roles.hr.persona"),
+            description: tDemo("roles.hr.description"),
+          },
+        }}
+      />
+
+      <p className="text-center text-xs leading-relaxed text-ink-soft">{tDemo("sandboxGuarantee")}</p>
     </div>
   );
 }

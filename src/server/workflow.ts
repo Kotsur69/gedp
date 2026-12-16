@@ -34,6 +34,7 @@ import { writeAudit } from "@/server/audit";
 import { buildPackageSnapshot, summarizeChangesForOwner, writeRevision } from "@/server/document-revisions";
 import { flushNotifications, type DispatchOptions, type OutboxDb } from "@/server/mail/outbox";
 import { enqueueWorkflowMail, type WorkflowMailOptions } from "@/server/mail/workflow-mail";
+import { isDemoHrTargetAllowed } from "@/server/demo-guard";
 import {
   ForbiddenError,
   NotFoundError,
@@ -311,6 +312,9 @@ async function commitTransition(db: WorkflowWriter, viewer: Viewer, input: unkno
     const locked = await lockDocument(tx, documentId);
     // Missing documents fall through to the permission check, which reports them as not found.
     const access = await requireDocumentPermission(tx, viewer, documentId, "view");
+    if (!isDemoHrTargetAllowed(viewer, access.employeeId)) {
+      throw new ForbiddenError("edit", `document ${documentId}: demo read-only for shared company documents`);
+    }
     if (!locked || !isDocumentStatus(locked.documentStatus)) throw new NotFoundError(`document ${documentId}`);
 
     const transition = findTransition(action, locked.documentStatus);
@@ -508,6 +512,9 @@ export async function revertDocumentStatus(
     const locked = await lockDocument(tx, documentId);
     await requireActiveHrAdmin(tx, viewer);
     const access = await requireDocumentPermission(tx, viewer, documentId, "view");
+    if (!isDemoHrTargetAllowed(viewer, access.employeeId)) {
+      throw new ForbiddenError("edit", `document ${documentId}: demo read-only for shared company documents`);
+    }
     if (!locked || !isDocumentStatus(locked.documentStatus)) throw new NotFoundError(`document ${documentId}`);
     if (locked.documentStatus !== from) throw new WorkflowError("STATUS_CHANGED");
     if (locked.cycleStatus !== "OTWARTY") throw new WorkflowError("CYCLE_NOT_OPEN");

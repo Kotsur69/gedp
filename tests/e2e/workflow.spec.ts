@@ -134,7 +134,7 @@ async function fillPart1(page: Page): Promise<void> {
 
   const bhp = "Osobiste zaangażowanie w BHP";
   await page.getByRole("button", { name: `Otwórz: ${bhp}` }).click();
-  const dialog = page.getByRole("dialog", { name: `${bhp} – Believe in Zero` });
+  const dialog = page.getByRole("dialog", { name: `${bhp} – Bezpieczeństwo przede wszystkim` });
   // A BHP goal without a commitment opens straight into the field.
   await dialog.locator("#commitment").fill("Codziennie sprawdzam stan osłon na swoim stanowisku.");
   await dialog.getByRole("button", { name: "Zapisz" }).click();
@@ -282,7 +282,7 @@ test.describe("[WF] document workflow for the four roles", () => {
     ).toBeVisible();
     await expect(statusPanel(employee).getByRole("button", { name: "Wyślij do walidacji" })).toHaveCount(0);
     await employee.getByRole("button", { name: "Otwórz: Osobiste zaangażowanie w BHP" }).click();
-    const bhp = employee.getByRole("dialog", { name: "Osobiste zaangażowanie w BHP – Believe in Zero" });
+    const bhp = employee.getByRole("dialog", { name: "Osobiste zaangażowanie w BHP – Bezpieczeństwo przede wszystkim" });
     await expect(bhp.getByRole("button", { name: "Zamknij" })).toBeVisible();
     await expect(bhp.getByRole("button", { name: "Edytuj" })).toBeVisible();
 

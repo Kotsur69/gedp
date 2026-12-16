@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import type { EmployeeEditErrorCode, EmployeeEditFieldErrors } from "@/domain/employee-edit";
 import { requireEmployee } from "@/server/current-employee";
 import { db } from "@/server/db";
+import { isDemoGlobalWriteBlocked } from "@/server/demo-guard";
 import { EmployeeAdminError, updateEmployee } from "@/server/employee-admin";
 import { isAccessError } from "@/server/permissions";
 
@@ -35,7 +36,7 @@ function failure(error: unknown): EmployeeEditActionResult {
 /** "Zapisz" in the employee edit window. */
 export async function updateEmployeeAction(input: unknown): Promise<EmployeeEditActionResult> {
   const viewer = await requireEmployee();
-  if (!viewer.isHrAdmin) return { ok: false, code: "FORBIDDEN", fieldErrors: {} };
+  if (!viewer.isHrAdmin || isDemoGlobalWriteBlocked()) return { ok: false, code: "FORBIDDEN", fieldErrors: {} };
   let changed: boolean;
   try {
     const result = await updateEmployee(db(), viewer, input);

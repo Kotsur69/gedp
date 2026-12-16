@@ -6,7 +6,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { LOCALES } from "@/i18n/config";
 import { resolveTheme, THEME_COOKIE } from "@/theme/config";
-import { gilroy } from "../fonts";
+import { brandFont } from "../fonts";
 import "../globals.css";
 
 // Both languages are known routes; proxy.ts picks the language from the cookie.
@@ -37,7 +37,7 @@ async function RootDocument({ children }: { children: ReactNode }) {
   // The switcher sets the same attribute after hydration and saves the cookie, so they stay equal.
   const theme = resolveTheme(store.get(THEME_COOKIE)?.value);
   return (
-    <html lang={locale} data-theme={theme} className={`${gilroy.variable} h-full antialiased`}>
+    <html lang={locale} data-theme={theme} className={`${brandFont.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col font-sans">
         {/* Only the errors namespace reaches the client: error.tsx is a Client Component. */}
         <NextIntlClientProvider messages={{ errors: messages.errors }}>{children}</NextIntlClientProvider>
